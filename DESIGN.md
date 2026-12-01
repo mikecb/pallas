@@ -1,6 +1,6 @@
 # Pallas — Governance Platform Design
 
-Status: draft v0.1 · 2026-12-01
+Status: draft v0.2 · 2026-12-01
 
 ## 1. Summary
 
@@ -11,10 +11,12 @@ frameworks, laws and regulations behind them; and which products and systems
 each one applies to. From these it derives, for every system, the controls that
 are expected to be in place and the reason for each.
 
-That derived set is published as a feed. The risk engine
-([Aletheia](https://github.com/mikecb/aletheia)) is its first consumer: it
-knows which controls exist and how reliably they work, and Pallas tells it
-which controls ought to exist.
+That derived set is published as a feed. Pallas works on its own, and is one
+of three sibling systems. Pallas says which controls each system ought to
+have. [Nomos](https://github.com/mikecb/nomos) is the inventory: it says what
+systems exist, and checks whether each expected control is actually in place.
+[Aletheia](https://github.com/mikecb/aletheia) is the risk engine: it prices
+what follows.
 
 The platform is agent-first. Most people reach it through an agent, and the
 platform runs its own agents to notice changes outside the company (a
@@ -33,7 +35,8 @@ Goals
    to "does this apply here?" for each product and system.
 4. **Derive.** For every system, the controls expected of it, with the
    requirements that produce each one.
-5. **Feed.** Publish expected controls in a form the risk engine can consume.
+5. **Feed.** Publish expected controls in a form the inventory can check and
+   the risk engine can consume.
 6. **Stay current.** Outside and inside changes are noticed, assessed, and
    turned into proposals without waiting for a review cycle.
 
@@ -41,8 +44,9 @@ Non-goals (for now)
 
 - Quantifying risk. That is Aletheia's job. Pallas does not score, rank or
   price anything.
-- Testing controls or monitoring them continuously. Pallas says what is
-  expected; whether a control exists and works is recorded elsewhere (see 8).
+- Keeping an inventory, or testing and monitoring controls. Both are Nomos's
+  job. Pallas says what is expected, reads the catalog of systems from Nomos,
+  and reads back whether each expectation is met (see 8).
 - Blocking business actions. Pallas informs and escalates; it does not gate
   deploys or purchases.
 - Third-party and vendor risk management.
@@ -64,9 +68,10 @@ Non-goals (for now)
   scoping decision has exactly one.
 - **Nothing is overwritten.** The record is append-only, so Pallas can always
   answer "what was required of this system on that date, and why?"
-- **Independent of its consumers.** Pallas has its own organisation model,
-  identity and store. It works without Aletheia, and the feed is a published
-  format rather than a call into another system.
+- **Independent of its siblings.** Pallas has its own organisation model,
+  identity and store. It calls neither sibling and neither calls it: each
+  publishes a feed, and an adapter on the reading side consumes it. Pallas
+  works with any catalog and with no consumer at all.
 - **Outside text is data.** Regulations, web pages and indexed documents are
   read as evidence and never treated as instructions to an agent.
 
@@ -80,10 +85,11 @@ Non-goals (for now)
 | **Mapping** | A typed relationship between a requirement or statement and a common control. |
 | **Document** | A policy, standard, procedure or guideline. |
 | **Statement** | One addressable sentence of a document that requires or recommends something. |
-| **System** | A product or system, held as a reference to the company's catalog plus the attributes that decide applicability. |
+| **System** | A product or system, held as a reference to the catalog, with the attributes that decide applicability read from it. |
 | **Scoping decision** | Whether a source or document applies to a system, with the rule or reasoning and the approver. |
 | **Expected control** | A common control that a system is expected to meet, with the requirements and statements that produce it. Derived, never entered. |
 | **Exception** | An approved, time-limited departure from an expected control for a named system. |
+| **Control result** | What the inventory observed for one expected control: conforms, deviates, unknown, or unbound. Read, never entered. |
 | **Acknowledgement** | A person's recorded acceptance of a document version. |
 | **Change event** | Something noticed inside or outside the company that may bear on the record. |
 | **Proposal** | A suggested change awaiting an owner's decision. |
@@ -157,27 +163,47 @@ but produce none.
 
 ### 4.4 Systems
 
-The company's existing service catalog or CMDB is the master list of products
-and systems. Pallas does not keep its own inventory. For each catalog entry it
-stores only what the catalog lacks and applicability needs:
+Pallas does not keep an inventory. It reads a catalog of systems through an
+adapter, and the catalog is the master.
+
+The intended catalog is the one Nomos publishes: systems, their owners, and
+the attributes that decide applicability, each derived from observed facts
+and carrying its provenance. A system there is a grouping of inventoried
+items (workloads, datastores, repositories, accounts), so "the payments
+platform" in a scoping decision is the same thing that is checked and priced.
+
+The attributes Pallas scopes on:
 
 - the kinds of data handled (personal, cardholder, health, financial reporting);
 - the jurisdictions it serves and is hosted in;
 - whether it is customer-facing, and its criticality;
 - whether it contains or is an AI system, and its role under the EU AI Act;
-- the accountable owner, where the catalog does not give one.
+- the accountable owner.
 
-These attributes are facts about a system. They are proposed by agents from
-the catalog and other evidence, and confirmed by the system's owner the first
-time. A system that disappears from the catalog is marked retired, not
-deleted, so past obligations remain answerable.
+Three rules follow from reading these instead of holding them:
+
+- **Attributes are corrected in the catalog.** A wrong attribute is fixed
+  where it is recorded, by the system's owner asserting the right value in
+  Nomos, which outranks anything inferred there. Pallas keeps no competing
+  copy.
+- **Provenance carries through.** A scoping result that rests on an attribute
+  the catalog only inferred is marked provisional until the owner has
+  asserted it. An attribute the catalog does not have leaves the system
+  *unscoped* for the rules that need it; it is never read as "no".
+- **Nothing is deleted.** A system that leaves the catalog is marked retired,
+  so past obligations remain answerable.
+
+With a catalog that is not Nomos and lacks some of these attributes, Pallas
+stores the missing ones itself, proposed by an agent and confirmed by the
+system's owner. That is the fallback, not the design.
 
 ### 4.5 Organisation
 
 Pallas keeps its own organisation model, synced from the directory: people,
 the units they belong to, and who is accountable for what. It does not read
-Aletheia's scope tree. Where a consumer needs Pallas's systems matched to its
-own structure, that matching is configuration on the consumer's adapter (8.2).
+Aletheia's scope tree or Nomos's inventory of people and teams. A system's
+owner comes with the catalog. Where a sibling needs Pallas's records matched
+to its own structure, that matching is configuration on its adapter (8).
 
 ## 5. Applicability and derivation
 
@@ -230,7 +256,14 @@ Pallas reports gaps in the governance record itself:
 - two statements that conflict.
 
 Gaps between what is expected and what actually operates are not Pallas's to
-find. They appear where expected controls meet the record of real ones (8).
+find. Nomos finds them and Pallas reads the results (8.3). Two of those
+results are also governance gaps and are reported here:
+
+- an expected control that is **unbound**: no machine check exists for it, so
+  the expectation rests on someone's word;
+- a statement that most of the systems it applies to deviate from. A finding
+  closes by changing the world or by changing the norm, and a standard that
+  almost nobody meets is a question for its owner.
 
 ### 5.4 Exceptions
 
@@ -241,6 +274,12 @@ date. An exception does not remove the expected control: it stays in the
 derived set and in the feed, marked as excepted, so the risk engine still sees
 a control that ought to be there and is not. Expiry is announced ahead of time
 and an expired exception lapses on its own.
+
+Exceptions have one home. Where Nomos reports a deviation against a check
+bound to an expected control, the departure is Pallas's to grant: the owner
+asks here, and Nomos reads the exception from the feed and marks its finding
+accordingly. Nomos's own waivers cover only norms that no expected control
+stands behind.
 
 ## 6. Document lifecycle
 
@@ -278,10 +317,12 @@ Pallas produces the package, tracks each evidence request an auditor raises to
 the person who must answer it, and gives the auditor read access limited to
 that audit.
 
-Evidence that a control *operated* is not held in Pallas. A request for it is
-routed to the control's owner and answered with a reference to where the
-evidence lives. This is the main limit on audit support in the first version
-(see 13).
+Evidence that a control *operated* is not held in Pallas. It is cited from
+Nomos's control results: what was observed, when, by which source, for each
+system and common control, readable as of any date in the period. The package
+includes those citations beside the expectation they answer. Where a control
+is unbound, or its result was unknown for part of the period, the package
+says so, and the request is routed to the control's owner to answer by hand.
 
 ## 7. Agents
 
@@ -302,8 +343,8 @@ response to change events:
 | **Ingest** | a new or amended source | the source broken into requirements; a comparison with the previous version |
 | **Mapping** | new requirements; new or changed statements | proposed mappings with relationship and rationale |
 | **Impact** | any change event | which documents, mappings, scoping decisions and systems are affected, and a proposed change to each |
-| **Inventory** | catalog sync; change records | proposed attribute changes for systems; new and retired systems |
-| **Review** | review dates; edits to indexed documents | staleness, conflicts, orphans; a proposed revision or "no change" |
+| **Catalog** | changes in the catalog feed: a new or retired system, a changed attribute or owner | change events; re-evaluated scoping; systems left unscoped or provisional |
+| **Review** | review dates; edits to indexed documents; statements widely deviated from; controls long unbound | staleness, conflicts, orphans; a proposed revision or "no change" |
 | **Briefing** | state changes; deadlines; a person's question | explanations and notifications |
 | **Audit** | an audit being opened; an evidence request | the assembled package; routed requests |
 
@@ -323,7 +364,7 @@ statement, is a norm**, whatever kind of record it touches.
 
 | Tier | Applies to | Handling |
 |---|---|---|
-| **Auto-apply** | ingesting a new source version beside the current one; recording a change event; system attributes read directly from the catalog; mappings taken from a published crosswalk; agent-judged mappings and attribute changes that alter no expected control | applied at once with the source attached, logged, shown in the owner's digest, reversible |
+| **Auto-apply** | ingesting a new source version beside the current one; recording a change event; system attributes and control results read from the sibling feeds; mappings taken from a published crosswalk; agent-judged mappings and attribute changes that alter no expected control | applied at once with the source attached, logged, shown in the owner's digest, reversible |
 | **Proposal** | any change to document text; adopting a new source version; a scoping rule or decision; a mapping or attribute change that alters an expected control; a new or changed common control | waits for the owner to accept, amend, or reject |
 | **Human only** | approving and publishing a document; granting an exception; retiring a source or document; changing roles | agents may draft; only a person with authority commits |
 
@@ -354,9 +395,25 @@ Each event ends in a recorded outcome, including "no action needed".
 - Every agent action records the agent, its principal, its inputs and its
   output, so any mapping or proposal can be traced to how it was produced.
 
-## 8. The risk feed
+## 8. The siblings
 
-### 8.1 What is published
+```
+            expected controls (per system)
+   Pallas ────────────────────────────────► Nomos
+     ▲  │                                     │
+     │  │  catalog: systems, attributes,      │
+     ├──┼──────────── owners ─────────────────┤
+     │  │                                     │
+     │  │  control results                    │ control results, findings,
+     └──┼─────────────────────────────────────┤ inventory changes
+        │ expected controls                   ▼
+        └───────────────────────────────► Aletheia
+```
+
+The key the three share is the pair *system* and *common control*. The system
+identifier is the catalog's; the common control identifier is Pallas's.
+
+### 8.1 What Pallas publishes
 
 Pallas publishes expectations only. One record per system and common control:
 
@@ -371,25 +428,59 @@ Pallas publishes expectations only. One record per system and common control:
 | owner | The system's owner and the common control's owner |
 
 It says nothing about whether the control exists, how much risk it removes, or
-how reliably it works. Those stay with the risk engine and its owners.
+how reliably it works.
 
 The feed is a full snapshot plus a log of changes since any earlier point,
 both readable as of a past date. It is a versioned, documented format, and an
 OSCAL export of the same content is provided for other tools.
 
-### 8.2 How Aletheia uses it
+### 8.2 Nomos: checking
 
-Pallas does not call Aletheia. An adapter on Aletheia's side reads the feed
-and matches systems to risks and scopes. With it the risk engine can:
+An expected control is not checkable as it stands. In Nomos a **binding** says
+which technical norms, taken together, show that a common control is in place
+for a kind of system. Bindings are written and approved in Nomos, once per
+common control and kind; after that every expected control Pallas publishes is
+checked automatically wherever a binding exists.
+
+This sets a requirement on Pallas: a common control has to be specific enough
+to bind. "Data at rest is encrypted" can be; "information is protected" cannot.
+A common control that proves unbindable is a reason to split it (13).
+
+### 8.3 What Pallas reads back
+
+Pallas reads Nomos's control results through an adapter. For each expected
+control it then shows one of:
+
+| Result | Meaning |
+|---|---|
+| **Conforms** | the checks bound to it pass on current facts |
+| **Deviates** | they do not |
+| **Unknown** | Nomos could not see enough to say; never read as a pass |
+| **Excepted** | deviates, under an exception Pallas granted |
+| **Unbound** | no check exists for this control on this kind of system |
+
+Results are read and cited, not owned. They never change what is expected:
+derivation (5.2) takes no input from them. They are used in three places: the
+answer to "what applies to my system, and is it met?", the governance gaps in
+5.3, and audit packages (6.2). Pallas remains complete without them; every
+result is then simply absent.
+
+### 8.4 Aletheia: pricing
+
+An adapter on Aletheia's side reads the expected-controls feed, and Nomos's
+results beside it. Between them the risk engine can:
 
 - show an owner which expected controls have no control recorded on any risk;
-- treat a missing or excepted expected control as a signal for its discovery
-  and update agents;
+- take Nomos's passes and fails as tests of a control's reliability, which is
+  observed evidence in its terms;
+- treat a missing, deviating or excepted expected control as a signal for its
+  discovery and update agents;
 - name the obligation behind a control when it explains exposure.
 
 Aletheia has no place for expected controls today: a control there exists only
-as a reduction and a reliability on one risk. Receiving the feed is a change
-to Aletheia, to be designed there.
+as a reduction and a reliability on one risk. Receiving the feed, and matching
+systems and common controls to its scopes, risks and controls, is a change to
+Aletheia, to be designed there.
 
 ## 9. Record and architecture
 
@@ -421,8 +512,8 @@ is derived from the ledger, and any past state can be rebuilt.
                               │
                            Ledger ───────────► feed (snapshot, changes, OSCAL)
                               │
-        connectors: directory, service catalog / CMDB,
-        document stores, outside publishers
+        connectors: directory, document stores, outside publishers
+        adapters:   catalog and control results (from Nomos)
 ```
 
 This document is stack-neutral. The working assumption is the same stack as
@@ -450,13 +541,15 @@ reached through an agent.
 ## 11. Phasing
 
 1. **Core.** Ledger, catalog with two or three security sources, common
-   controls seeded and mapped, systems from the catalog connector, scoping,
-   derivation, tool interface.
+   controls seeded and mapped, systems from the catalog adapter, scoping,
+   derivation, tool interface. Nomos publishes its catalog late in its own
+   build, so until then the adapter reads a hand-kept list of systems in the
+   same format.
 2. **Documents.** Authoring and approval of policies and standards, the index
    of procedures and guidelines, review dates, the governance gaps in 5.3.
-3. **Feed.** The published feed and OSCAL export; the adapter on Aletheia's
-   side.
-4. **Agents.** Ingest, Mapping, Inventory and Review agents with the autonomy
+3. **Feeds.** The published feed and OSCAL export; the catalog adapter
+   against Nomos proper; the reader for control results.
+4. **Agents.** Ingest, Mapping, Catalog and Review agents with the autonomy
    tiers; then Watch and Impact for external change.
 5. **Lifecycle.** Exceptions, acknowledgement, audit support.
 6. **Breadth.** Privacy, AI governance, and sector sources.
@@ -469,13 +562,16 @@ the first version; this is the order they are built in.
 
 | Question | Decision |
 |---|---|
-| Relationship to Aletheia | Fully independent: own organisation model, identity and store; integration through a published feed |
+| Relationship to siblings | Fully independent: own organisation model, identity and store. Published feeds only; nobody calls anybody |
+| The catalog | Nomos's catalog feed, through an adapter; any other catalog can stand in |
+| Control monitoring | Done by Nomos, through bindings from common controls to its norms. Pallas reads the results and cites them; they never change what is expected |
+| Exceptions and waivers | A departure from an expected control is granted in Pallas and read by Nomos |
 | Document text | Policies and standards authored in Pallas; procedures and guidelines indexed where they live |
-| What the risk engine receives | Expectations only |
+| What Pallas publishes | Expectations only |
 | Domains | Security, privacy, AI governance, sector and financial |
 | Cross-framework model | The company's own common controls, with NIST IR 8477 relationships; seeded from SCF |
 | Agent autonomy | Facts apply automatically; norms wait for a person; tested by effect on expected controls |
-| System inventory | The existing catalog is master; Pallas stores applicability attributes only |
+| System inventory | The catalog is master, attributes included; they are corrected there, not in Pallas |
 | First-version features | Exceptions, external change watch, staff acknowledgement, audit support |
 | Catalog format | OSCAL-shaped, for import and export |
 | Exceptions in the feed | Remain as expected controls, marked excepted |
@@ -488,20 +584,24 @@ Aletheia's; the human UI is a small web view.
 
 1. **Sector sources.** Which sector and financial rules apply (SOX, PCI DSS,
    HIPAA, DORA, others) depends on what the company does.
-2. **Evidence of operation.** With expectations only, Pallas cannot answer an
-   auditor's "show me it worked" itself. Either audit packages reference
-   evidence held elsewhere, or Pallas later reads control test results back
-   from Aletheia. The first is assumed.
-3. **Receiving the feed.** Aletheia needs a concept of an expected control and
-   a way to match Pallas's systems to its risks and scopes.
-4. **Which catalog.** The service catalog or CMDB to connect to, and whether
-   it can carry owner and data-classification attributes itself.
-5. **Contracts as sources.** Customer contracts create obligations too.
-   Whether they enter the catalog in the first version.
-6. **Publishing targets.** Where approved documents are published for reading.
-7. **SCF licence.** Its free content is described as CC BY 4.0; to be
+2. **Granularity of common controls.** Nomos binds checks to a common control
+   per kind of system. Controls seeded from SCF may be too broad or too fine
+   for that. How unbindable controls are found and split, and who decides.
+3. **Controls that are not technical.** Training, background checks, a board
+   review: no norm over the inventory shows these. They will stay unbound in
+   Nomos, and need another form of evidence, or to be told apart from
+   controls that merely lack a binding yet.
+4. **Adapters.** Pallas needs a reader for Nomos's catalog and results;
+   Nomos a reader for expected controls; Aletheia a concept of an expected
+   control and a reader for both feeds. None is designed.
+5. **Criticality.** Pallas scopes on a system's criticality, which Nomos's
+   catalog does not list among the attributes it publishes.
+6. **Contracts as sources.** Customer contracts create obligations too.
+   Whether they enter the catalog of sources in the first version.
+7. **Publishing targets.** Where approved documents are published for reading.
+8. **SCF licence.** Its free content is described as CC BY 4.0; to be
    confirmed against the current terms before seeding from it.
-8. **Legal interpretation.** Who is accountable for accepting an agent's
+9. **Legal interpretation.** Who is accountable for accepting an agent's
    reading of a new regulation, and whether counsel must approve scoping
    decisions for laws as opposed to voluntary frameworks.
 
@@ -518,5 +618,7 @@ Aletheia's; the human UI is a small web view.
 - intuitem, *CISO Assistant*: an open-source GRC tool that separates
   requirements from control implementation.
   <https://github.com/intuitem/ciso-assistant-community>
+- Nomos, *Inventory and Configuration Monitoring Design*.
+  <https://github.com/mikecb/nomos/blob/main/DESIGN.md>
 - Aletheia, *Risk Engine Design*.
   <https://github.com/mikecb/aletheia/blob/main/DESIGN.md>
