@@ -364,9 +364,15 @@ statement, is a norm**, whatever kind of record it touches.
 
 | Tier | Applies to | Handling |
 |---|---|---|
-| **Auto-apply** | ingesting a new source version beside the current one; recording a change event; system attributes and control results read from the sibling feeds; mappings taken from a published crosswalk; agent-judged mappings and attribute changes that alter no expected control | applied at once with the source attached, logged, shown in the owner's digest, reversible |
-| **Proposal** | any change to document text; adopting a new source version; a scoping rule or decision; a mapping or attribute change that alters an expected control; a new or changed common control | waits for the owner to accept, amend, or reject |
+| **Auto-apply** | ingesting a new source version beside the current one; recording a change event; system attributes and control results read from the sibling feeds; re-evaluating approved scoping rules when the catalog changes; mappings taken from a published crosswalk; agent-judged mappings that alter no expected control | applied at once with the source attached, logged, shown in the owner's digest, reversible |
+| **Proposal** | any change to document text; adopting a new source version; a scoping rule or decision; a mapping that alters an expected control; a new or changed common control | waits for the owner to accept, amend, or reject |
 | **Human only** | approving and publishing a document; granting an exception; retiring a source or document; changing roles | agents may draft; only a person with authority commits |
+
+One case needs stating. When the catalog reports that a system has changed (it
+now holds cardholder data) and an approved rule brings a source into scope,
+the expected controls change with no further decision: the norm was the rule,
+and it was approved. The system's owner and the owners of the controls
+affected are told at once, with the catalog fact that caused it.
 
 Every proposal that would change expected controls is shown with its effect
 before it is decided: which systems gain or lose which controls. The same
@@ -527,7 +533,7 @@ STACK.md.
 | **Document owner** | Writes and maintains a document; answers proposals against it |
 | **Approver** | Approves a document version; never its author |
 | **Common control owner** | Owns a control objective and its mappings; approves exceptions to it |
-| **System owner** | Confirms a system's attributes; requests exceptions |
+| **System owner** | Asserts a system's attributes in the catalog; requests exceptions |
 | **Governance function** | Owns method: the catalog, the watch list, scoping rules, review intervals |
 | **Audit** | Read access to the whole ledger; external auditors limited to one audit |
 | **Everyone** | Reads what applies to them and acknowledges it |
