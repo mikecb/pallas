@@ -1,0 +1,522 @@
+# Pallas — Governance Platform Design
+
+Status: draft v0.1 · 2026-12-01
+
+## 1. Summary
+
+Pallas is a governance platform for a single company. It is the record of what
+the company has committed to do and where each commitment applies. It holds the
+company's policies, standards, procedures and guidelines; the outside
+frameworks, laws and regulations behind them; and which products and systems
+each one applies to. From these it derives, for every system, the controls that
+are expected to be in place and the reason for each.
+
+That derived set is published as a feed. The risk engine
+([Aletheia](https://github.com/mikecb/aletheia)) is its first consumer: it
+knows which controls exist and how reliably they work, and Pallas tells it
+which controls ought to exist.
+
+The platform is agent-first. Most people reach it through an agent, and the
+platform runs its own agents to notice changes outside the company (a
+regulation, a framework version) and inside it (a system, a team, a document
+past its review date) and to propose what should change as a result.
+
+## 2. Goals and non-goals
+
+Goals
+
+1. **Record.** One current, versioned copy of every policy and standard, and an
+   index of every procedure and guideline, each with an owner and a review date.
+2. **Trace.** Every internal requirement can be followed up to the outside
+   obligation it serves and down to the systems it applies to.
+3. **Scope.** For every framework and regulation, a stated and reasoned answer
+   to "does this apply here?" for each product and system.
+4. **Derive.** For every system, the controls expected of it, with the
+   requirements that produce each one.
+5. **Feed.** Publish expected controls in a form the risk engine can consume.
+6. **Stay current.** Outside and inside changes are noticed, assessed, and
+   turned into proposals without waiting for a review cycle.
+
+Non-goals (for now)
+
+- Quantifying risk. That is Aletheia's job. Pallas does not score, rank or
+  price anything.
+- Testing controls or monitoring them continuously. Pallas says what is
+  expected; whether a control exists and works is recorded elsewhere (see 8).
+- Blocking business actions. Pallas informs and escalates; it does not gate
+  deploys or purchases.
+- Third-party and vendor risk management.
+- Legal advice. An agent's reading of a regulation is a proposal to a person
+  who is accountable for the interpretation.
+- Multi-tenancy. One company, deployed internally.
+
+## 3. Principles
+
+- **Facts and norms are different things.** A fact is what an outside source
+  says or what a system is. A norm is what the company requires of itself.
+  Agents may keep facts current; only a person with authority changes a norm.
+- **Every requirement has a reason.** An internal statement with no outside
+  obligation or stated company intent behind it is flagged, and so is an
+  outside obligation with nothing internal that meets it.
+- **Applicability is a decision, and is recorded.** "Out of scope" is stored
+  with its reasoning and its approver just as "in scope" is.
+- **One accountable owner per thing.** Each document, common control, and
+  scoping decision has exactly one.
+- **Nothing is overwritten.** The record is append-only, so Pallas can always
+  answer "what was required of this system on that date, and why?"
+- **Independent of its consumers.** Pallas has its own organisation model,
+  identity and store. It works without Aletheia, and the feed is a published
+  format rather than a call into another system.
+- **Outside text is data.** Regulations, web pages and indexed documents are
+  read as evidence and never treated as instructions to an agent.
+
+## 4. Core concepts
+
+| Concept | Meaning |
+|---|---|
+| **Source** | An outside authority the company answers to: a law, regulation, framework, standard, or contract. Versioned. |
+| **Requirement** | One addressable clause of a source (ISO 27001 A.8.15, GDPR Art. 32(1)(b)). |
+| **Common control** | A control objective in the company's own words, independent of any one framework. The spine everything maps to. |
+| **Mapping** | A typed relationship between a requirement or statement and a common control. |
+| **Document** | A policy, standard, procedure or guideline. |
+| **Statement** | One addressable sentence of a document that requires or recommends something. |
+| **System** | A product or system, held as a reference to the company's catalog plus the attributes that decide applicability. |
+| **Scoping decision** | Whether a source or document applies to a system, with the rule or reasoning and the approver. |
+| **Expected control** | A common control that a system is expected to meet, with the requirements and statements that produce it. Derived, never entered. |
+| **Exception** | An approved, time-limited departure from an expected control for a named system. |
+| **Acknowledgement** | A person's recorded acceptance of a document version. |
+| **Change event** | Something noticed inside or outside the company that may bear on the record. |
+| **Proposal** | A suggested change awaiting an owner's decision. |
+
+### 4.1 Sources and requirements
+
+Sources are held in a catalog, one entry per version, broken into requirements.
+The catalog follows the shape of NIST OSCAL catalogs and profiles so that
+published catalogs can be imported and Pallas's own can be exported.
+
+The first version covers four domains:
+
+| Domain | Starting sources |
+|---|---|
+| Security | SOC 2, ISO 27001, NIST CSF 2.0, NIST SP 800-53 |
+| Privacy | GDPR, CCPA/CPRA |
+| AI governance | EU AI Act, ISO 42001, NIST AI RMF |
+| Sector and financial | To be named (see 13) |
+
+Some sources may not be redistributed (ISO standards in particular). For those
+Pallas stores the requirement identifiers, titles, and the company's own
+summary, and links to the licensed text. A source's licence is recorded on its
+catalog entry and decides what is stored.
+
+A new version of a source is ingested beside the old one. The company stays on
+the version it has adopted until someone with authority adopts the new one;
+before they do, Pallas shows what would change (7.3).
+
+### 4.2 Common controls and mappings
+
+The company keeps its own set of common controls. Each has an owner, a
+statement of the objective, and a type (preventive, detective, or responsive)
+so that a consumer knows what kind of effect to expect from it.
+
+Requirements and statements map to common controls. A mapping carries one of
+the five relationships from NIST IR 8477: *subset of*, *superset of*, *equal
+to*, *intersects with*, *no relationship*, plus a rationale and its origin (a
+published crosswalk, an agent, or a person). The relationship matters: a
+common control that is only a subset of a requirement does not satisfy it, and
+Pallas reports the remainder as a gap.
+
+The set is seeded from the Secure Controls Framework and its published
+crosswalks, then owned and edited by the company. The seed is a starting
+point, not a dependency: after import, nothing reads from it.
+
+### 4.3 Documents
+
+| Kind | What it is | Binding | Where the text lives |
+|---|---|---|---|
+| **Policy** | Intent and accountability | Mandatory | Pallas |
+| **Standard** | Specific, testable requirements | Mandatory | Pallas |
+| **Procedure** | How a team meets a standard | Mandatory for that team | The team's own tool; indexed |
+| **Guideline** | Recommended practice | Advisory | The team's own tool; indexed |
+
+Policies and standards are written, versioned and approved in Pallas as
+structured text. Each is a list of statements, and each statement has a stable
+identifier, so a mapping or an exception points at one sentence and survives
+edits around it. Approved versions are published out to wherever people read
+them; the published copy is never the master.
+
+Procedures and guidelines stay where their teams keep them. Pallas holds a
+reference, the owner, the standard each one implements, a review date, and the
+version it last read. An agent re-reads them and reports when one has changed,
+gone missing, or no longer matches the standard above it.
+
+Each document names the document above it. A standard with no policy behind
+it, or a procedure with no standard, is flagged.
+
+Only mandatory statements produce expected controls. Guidelines are traceable
+but produce none.
+
+### 4.4 Systems
+
+The company's existing service catalog or CMDB is the master list of products
+and systems. Pallas does not keep its own inventory. For each catalog entry it
+stores only what the catalog lacks and applicability needs:
+
+- the kinds of data handled (personal, cardholder, health, financial reporting);
+- the jurisdictions it serves and is hosted in;
+- whether it is customer-facing, and its criticality;
+- whether it contains or is an AI system, and its role under the EU AI Act;
+- the accountable owner, where the catalog does not give one.
+
+These attributes are facts about a system. They are proposed by agents from
+the catalog and other evidence, and confirmed by the system's owner the first
+time. A system that disappears from the catalog is marked retired, not
+deleted, so past obligations remain answerable.
+
+### 4.5 Organisation
+
+Pallas keeps its own organisation model, synced from the directory: people,
+the units they belong to, and who is accountable for what. It does not read
+Aletheia's scope tree. Where a consumer needs Pallas's systems matched to its
+own structure, that matching is configuration on the consumer's adapter (8.2).
+
+## 5. Applicability and derivation
+
+### 5.1 Scoping
+
+A source or document applies to a system by a **rule** or by a **decision**.
+
+- A rule is a condition over system attributes: "PCI DSS applies to any system
+  that stores, processes or transmits cardholder data." Rules are approved
+  once and then evaluated automatically as systems change.
+- A decision is a recorded judgement for one system where no rule fits, with
+  its reasoning.
+
+Both in-scope and out-of-scope results are stored. A system that no rule or
+decision covers for a given source is reported as *unscoped*, which is
+different from out of scope.
+
+A profile narrows a source to the requirements the company has selected, as an
+OSCAL profile does (for example the moderate baseline of 800-53, or the SOC 2
+criteria in the current audit).
+
+### 5.2 Expected controls
+
+For each system, the expected controls are derived:
+
+1. Take every source and mandatory document in scope for the system.
+2. Take their selected requirements and statements.
+3. Follow the mappings to common controls.
+4. For each common control reached, record every path that reached it.
+
+The result for one system and one common control is an expected control with:
+
+- its provenance (each requirement and statement, and the scoping that brought
+  it in);
+- the date it is effective from;
+- whether an exception currently covers it, and until when.
+
+Derivation is deterministic and is re-run whenever an input changes. It can be
+read as of any past date.
+
+### 5.3 Gaps Pallas can see
+
+Pallas reports gaps in the governance record itself:
+
+- an in-scope requirement with no mapping, or only a partial one;
+- a common control required by a source but with no internal standard;
+- a standard with no procedure for a team it applies to;
+- a document past its review date, or with no owner;
+- an unscoped system;
+- two statements that conflict.
+
+Gaps between what is expected and what actually operates are not Pallas's to
+find. They appear where expected controls meet the record of real ones (8).
+
+### 5.4 Exceptions
+
+An exception is requested by a system's owner against one expected control. It
+states why, what is done instead, and when it ends. It is approved by the
+owner of the common control, never by the requester, and always has an end
+date. An exception does not remove the expected control: it stays in the
+derived set and in the feed, marked as excepted, so the risk engine still sees
+a control that ought to be there and is not. Expiry is announced ahead of time
+and an expired exception lapses on its own.
+
+## 6. Document lifecycle
+
+A policy or standard moves through *draft*, *in review*, *approved*,
+*published*, and *retired*. Approval is by the document's approver, who is not
+its author. Each published version has an effective date, which may be later
+than approval to give teams time to comply.
+
+Every document has a review interval. Review can end in "no change", which is
+recorded as a decision with its date.
+
+### 6.1 Acknowledgement
+
+A document names its audience as a rule over the organisation (all staff,
+engineering, anyone with production access). When a version is published, each
+person in the audience is asked to acknowledge it, and is asked again when a
+later version changes a mandatory statement. People who join the audience
+later are asked then. Pallas records who acknowledged which version and when,
+reminds those who have not, and reports the outstanding to their manager.
+
+### 6.2 Audit support
+
+Pallas is the system of record for much of what an audit asks for, and
+assembles it:
+
+- the documents in force during the audit period, with approvals;
+- scoping decisions and their reasoning;
+- the expected controls for each in-scope system, as of any date in the period;
+- exceptions granted, with approvals and expiry;
+- acknowledgement records;
+- the change history of all of the above.
+
+For an audit, a person defines the period, the sources and the systems.
+Pallas produces the package, tracks each evidence request an auditor raises to
+the person who must answer it, and gives the auditor read access limited to
+that audit.
+
+Evidence that a control *operated* is not held in Pallas. A request for it is
+routed to the control's owner and answered with a reference to where the
+evidence lives. This is the main limit on audit support in the first version
+(see 13).
+
+## 7. Agents
+
+### 7.1 Two directions
+
+**Agents call the platform.** Every capability is a typed tool (Model Context
+Protocol is the intended carrier), and there is nothing a human UI can do that
+an agent cannot reach. A person's agent can ask "what applies to my system,
+and why?", "what changed in our obligations this month?", "which policies do I
+still need to acknowledge?", or draft an exception request.
+
+**The platform calls agents.** Pallas runs agents as jobs, on a schedule or in
+response to change events:
+
+| Role | Triggered by | Produces |
+|---|---|---|
+| **Watch** | schedules over a list of regulators, standards bodies and official journals | change events, each with its source and a summary of what changed |
+| **Ingest** | a new or amended source | the source broken into requirements; a comparison with the previous version |
+| **Mapping** | new requirements; new or changed statements | proposed mappings with relationship and rationale |
+| **Impact** | any change event | which documents, mappings, scoping decisions and systems are affected, and a proposed change to each |
+| **Inventory** | catalog sync; change records | proposed attribute changes for systems; new and retired systems |
+| **Review** | review dates; edits to indexed documents | staleness, conflicts, orphans; a proposed revision or "no change" |
+| **Briefing** | state changes; deadlines; a person's question | explanations and notifications |
+| **Audit** | an audit being opened; an evidence request | the assembled package; routed requests |
+
+### 7.2 Contract
+
+A platform-invoked agent receives a bounded context and returns a structured
+result: proposed changes, the evidence for each, and a stated confidence. It
+does not write to the record directly. It uses the same tools as any other
+agent, under an identity tied to its job, and the platform validates and
+routes each proposal.
+
+### 7.3 Autonomy
+
+The line is between facts and norms, and it is tested by effect: **a change
+that would alter any system's expected controls, or the text of a mandatory
+statement, is a norm**, whatever kind of record it touches.
+
+| Tier | Applies to | Handling |
+|---|---|---|
+| **Auto-apply** | ingesting a new source version beside the current one; recording a change event; system attributes read directly from the catalog; mappings taken from a published crosswalk; agent-judged mappings and attribute changes that alter no expected control | applied at once with the source attached, logged, shown in the owner's digest, reversible |
+| **Proposal** | any change to document text; adopting a new source version; a scoping rule or decision; a mapping or attribute change that alters an expected control; a new or changed common control | waits for the owner to accept, amend, or reject |
+| **Human only** | approving and publishing a document; granting an exception; retiring a source or document; changing roles | agents may draft; only a person with authority commits |
+
+Every proposal that would change expected controls is shown with its effect
+before it is decided: which systems gain or lose which controls. The same
+what-if is available for any hypothetical ("what if we adopt ISO 27001:2022
+for the payments platform?").
+
+Proposals that sit unanswered are reported, and anything derived from a stale
+input is marked as such wherever it is shown.
+
+### 7.4 External change watch
+
+Watching outside sources is where agents earn their place. The watch list
+names each source's authoritative publisher. For each change found, the chain
+is: Watch records the event; Ingest brings in the new text and compares it;
+Impact says what it touches and drafts the changes; owners decide.
+
+An event records where it was found and when. Events from anywhere other than
+the source's named publisher are held as unconfirmed until matched to it.
+Each event ends in a recorded outcome, including "no action needed".
+
+### 7.5 Identity and safety
+
+- Every agent has its own identity and acts for a principal: a person, or the
+  platform in a named role. It can never do more than its principal.
+- Text from regulations, documents, tickets and the web is untrusted data.
+- Every agent action records the agent, its principal, its inputs and its
+  output, so any mapping or proposal can be traced to how it was produced.
+
+## 8. The risk feed
+
+### 8.1 What is published
+
+Pallas publishes expectations only. One record per system and common control:
+
+| Field | Meaning |
+|---|---|
+| system | The catalog identifier |
+| common control | Identifier, name, objective, and type (preventive, detective, responsive) |
+| provenance | The requirements and statements that produce it |
+| binding | Whether it comes from an outside obligation, company policy, or both |
+| effective from | The date it applies from |
+| exception | None, or the approved exception and its end date |
+| owner | The system's owner and the common control's owner |
+
+It says nothing about whether the control exists, how much risk it removes, or
+how reliably it works. Those stay with the risk engine and its owners.
+
+The feed is a full snapshot plus a log of changes since any earlier point,
+both readable as of a past date. It is a versioned, documented format, and an
+OSCAL export of the same content is provided for other tools.
+
+### 8.2 How Aletheia uses it
+
+Pallas does not call Aletheia. An adapter on Aletheia's side reads the feed
+and matches systems to risks and scopes. With it the risk engine can:
+
+- show an owner which expected controls have no control recorded on any risk;
+- treat a missing or excepted expected control as a signal for its discovery
+  and update agents;
+- name the obligation behind a control when it explains exposure.
+
+Aletheia has no place for expected controls today: a control there exists only
+as a reduction and a reliability on one risk. Receiving the feed is a change
+to Aletheia, to be designed there.
+
+## 9. Record and architecture
+
+### 9.1 The ledger
+
+All changes are appended to a ledger: sources, mappings, documents, scoping,
+exceptions, acknowledgements, change events, proposals, agent runs. Each entry
+has the time it was recorded and the time it is effective from. Current state
+is derived from the ledger, and any past state can be rebuilt.
+
+### 9.2 Components
+
+```
+            people's agents          platform-invoked agents
+                   │                          ▲   │
+                   ▼                          │   ▼
+            ┌───────────────────────────────────────────┐
+            │      Tool interface  ·  authority check    │
+            └───────────────────────────────────────────┘
+                   │                          │
+   ┌──────────┬────┴─────┬─────────────┬──────┴─────┬───────────┐
+   ▼          ▼          ▼             ▼            ▼           ▼
+ Catalog   Documents   Scoping     Derivation    Lifecycle    Agent
+ (sources, (text,      (systems,   (expected     (review,     orchestrator
+  common    statements, rules,      controls,     exceptions,  (jobs, routing,
+  controls, index)      decisions)  gaps,         acknowledg., autonomy)
+  mappings)                         what-if)      audits)
+   └──────────┴──────────┴─────────────┴────────────┴───────────┘
+                              │
+                           Ledger ───────────► feed (snapshot, changes, OSCAL)
+                              │
+        connectors: directory, service catalog / CMDB,
+        document stores, outside publishers
+```
+
+This document is stack-neutral. The working assumption is the same stack as
+Aletheia (Python, PostgreSQL, an MCP tool interface), to be set out in a
+STACK.md.
+
+### 9.3 Roles
+
+| Role | Does |
+|---|---|
+| **Document owner** | Writes and maintains a document; answers proposals against it |
+| **Approver** | Approves a document version; never its author |
+| **Common control owner** | Owns a control objective and its mappings; approves exceptions to it |
+| **System owner** | Confirms a system's attributes; requests exceptions |
+| **Governance function** | Owns method: the catalog, the watch list, scoping rules, review intervals |
+| **Audit** | Read access to the whole ledger; external auditors limited to one audit |
+| **Everyone** | Reads what applies to them and acknowledges it |
+
+## 10. Human interface
+
+A small web view for what should be done in person: reading a document,
+acknowledging it, and committing human-only actions. Everything else is
+reached through an agent.
+
+## 11. Phasing
+
+1. **Core.** Ledger, catalog with two or three security sources, common
+   controls seeded and mapped, systems from the catalog connector, scoping,
+   derivation, tool interface.
+2. **Documents.** Authoring and approval of policies and standards, the index
+   of procedures and guidelines, review dates, the governance gaps in 5.3.
+3. **Feed.** The published feed and OSCAL export; the adapter on Aletheia's
+   side.
+4. **Agents.** Ingest, Mapping, Inventory and Review agents with the autonomy
+   tiers; then Watch and Impact for external change.
+5. **Lifecycle.** Exceptions, acknowledgement, audit support.
+6. **Breadth.** Privacy, AI governance, and sector sources.
+
+Security comes first because the open catalogs and crosswalks are most
+complete there and it matches Aletheia's pilot domain. All four domains are in
+the first version; this is the order they are built in.
+
+## 12. Decisions taken
+
+| Question | Decision |
+|---|---|
+| Relationship to Aletheia | Fully independent: own organisation model, identity and store; integration through a published feed |
+| Document text | Policies and standards authored in Pallas; procedures and guidelines indexed where they live |
+| What the risk engine receives | Expectations only |
+| Domains | Security, privacy, AI governance, sector and financial |
+| Cross-framework model | The company's own common controls, with NIST IR 8477 relationships; seeded from SCF |
+| Agent autonomy | Facts apply automatically; norms wait for a person; tested by effect on expected controls |
+| System inventory | The existing catalog is master; Pallas stores applicability attributes only |
+| First-version features | Exceptions, external change watch, staff acknowledgement, audit support |
+| Catalog format | OSCAL-shaped, for import and export |
+| Exceptions in the feed | Remain as expected controls, marked excepted |
+| Deployment | One company, internal |
+
+Assumed, not yet confirmed: Pallas informs and never blocks; the stack matches
+Aletheia's; the human UI is a small web view.
+
+## 13. Open questions
+
+1. **Sector sources.** Which sector and financial rules apply (SOX, PCI DSS,
+   HIPAA, DORA, others) depends on what the company does.
+2. **Evidence of operation.** With expectations only, Pallas cannot answer an
+   auditor's "show me it worked" itself. Either audit packages reference
+   evidence held elsewhere, or Pallas later reads control test results back
+   from Aletheia. The first is assumed.
+3. **Receiving the feed.** Aletheia needs a concept of an expected control and
+   a way to match Pallas's systems to its risks and scopes.
+4. **Which catalog.** The service catalog or CMDB to connect to, and whether
+   it can carry owner and data-classification attributes itself.
+5. **Contracts as sources.** Customer contracts create obligations too.
+   Whether they enter the catalog in the first version.
+6. **Publishing targets.** Where approved documents are published for reading.
+7. **SCF licence.** Its free content is described as CC BY 4.0; to be
+   confirmed against the current terms before seeding from it.
+8. **Legal interpretation.** Who is accountable for accepting an agent's
+   reading of a new regulation, and whether counsel must approve scoping
+   decisions for laws as opposed to voluntary frameworks.
+
+## 14. References
+
+- NIST, *OSCAL*: catalog, profile, component definition and control mapping
+  models. <https://pages.nist.gov/OSCAL/>
+- NIST IR 8477, *Mapping Relationships Between Documentary Standards,
+  Regulations, Frameworks, and Guidelines*. The relationship types in 4.2.
+- Secure Controls Framework, set theory relationship mapping.
+  <https://securecontrolsframework.com/set-theory-relationship-mapping-strm>
+- OSCAL Compass, *compliance-trestle*: compliance as code over OSCAL.
+  <https://github.com/oscal-compass/compliance-trestle>
+- intuitem, *CISO Assistant*: an open-source GRC tool that separates
+  requirements from control implementation.
+  <https://github.com/intuitem/ciso-assistant-community>
+- Aletheia, *Risk Engine Design*.
+  <https://github.com/mikecb/aletheia/blob/main/DESIGN.md>
