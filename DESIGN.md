@@ -1,6 +1,6 @@
 # Pallas — Governance Platform Design
 
-Status: draft v0.5 · 2026-12-02
+Status: draft v0.6 · 2026-12-02
 
 ## 1. Summary
 
@@ -262,8 +262,11 @@ associate, DORA on being a financial entity or a critical provider to one.
 Pallas holds the company's legal entities with those facts, set by the
 governance function with their reasoning. The governance function also
 assigns each system to the entity that operates it; that link is kept in
-Pallas and is not read from the catalog. A system with no entity assigned is
-unscoped for every rule that tests one. A scoping rule can then test both: "DORA applies to
+Pallas and is not read from the catalog. What the catalog does carry is the
+evidence for it: the cloud organisation, billing account and tenants a
+system's items sit in. An agent proposes the entity from that and the
+governance function sets it. A system with no entity assigned is unscoped for
+every rule that tests one. A scoping rule can then test both: "DORA applies to
 systems operated by a financial entity that support a critical function."
 
 These are legal facts, decided by people, so they are norms in the sense of
@@ -530,9 +533,15 @@ written against those.
 
 An expected control is not checkable as it stands. In Nomos a **binding** says
 which norms, taken together, show that a sub-control is in place for a kind of
-system. Bindings are written and approved in Nomos, once per sub-control and
-kind; after that every expected control Pallas publishes is checked
-automatically wherever a binding exists.
+system: "datastores are encrypted with a company-managed key" binds to
+different norms for a managed database, a bucket and a disk.
+
+A binding is written in Nomos and approved, once per sub-control and kind, by
+the sub-control's owner here, who answers for whether those checks really
+show the control is in place. The feed names that owner so Nomos can route
+the approval. Nomos's own part is to refuse a binding it cannot evaluate.
+After that every expected control Pallas publishes is checked automatically
+wherever a binding exists.
 
 Sub-controls exist to make this possible. One that still cannot be bound is
 either too vague, and goes back to its owner to be rewritten, or needs a
@@ -548,7 +557,7 @@ control it then shows one of:
 | **Conforms** | the checks bound to it pass on current facts |
 | **Deviates** | they do not |
 | **Unknown** | Nomos could not see enough to say; never read as a pass |
-| **Excepted** | deviates, under an exception Pallas granted |
+| **Excepted** | deviates, under an exception Pallas granted. Nomos sends a deviation with the exception named; Pallas shows it as this |
 | **Unbound** | no check exists yet for this sub-control on this kind of system |
 
 Results arrive per sub-control and are rolled up: a common control conforms
@@ -580,25 +589,24 @@ Aletheia, to be designed there.
 
 ### 8.5 What this asks of the siblings
 
-Nomos's design was written against an earlier draft of this one. Four things
-here go beyond it:
+**Nomos.** Four things were asked of Nomos, and its design (v0.5, section
+11.4) takes all four:
 
-- **Sub-controls.** Nomos binds and reports per common control; it would do so
-  per sub-control.
-- **Criticality.** Its catalog would publish a system's criticality, asserted
-  by the owner, with the other attributes.
-- **Sources about people.** Checking training, screening and reviews means
-  reading four kinds of system: HR and the training platform (products not
-  yet chosen), tickets and change records (GitHub issues and pull requests),
-  and the records of meetings and sign-offs (Google Workspace). Nomos already
-  reads the last two. Nomos holds people only
-  for ownership and custody and attaches nothing else to them. The exception
-  asked for is narrow: per person, only whether each required item is met and
-  since when. No scores, no content, no history beyond that. Records of
-  reviews and meetings are facts about the control, not about a person.
-- **The acknowledgement feed** as one more source.
+- it binds and reports per sub-control;
+- its catalog publishes a system's criticality, asserted by the owner;
+- it reads HR and the training platform (products not yet chosen), change
+  and review records (GitHub issues and pull requests) and governance records
+  (Google Workspace), keeping per person only whether each required item is
+  met and since when;
+- it reads the acknowledgement feed as a source.
 
-Of Aletheia: a concept of an expected control, and readers for both feeds.
+It also publishes its catalog in its second phase, so that scoping here does
+not wait on the rest of it. That catalog starts thin: mostly owner-asserted
+attributes, many absent, and only systems an owner has confirmed.
+
+**Aletheia.** Still to be designed there: a concept of an expected control,
+readers for Pallas's feed and Nomos's, and a way to match systems and
+sub-controls to its scopes, risks and controls.
 
 ## 9. Record and architecture
 
@@ -644,7 +652,7 @@ STACK.md.
 |---|---|
 | **Document owner** | Writes and maintains a document; answers proposals against it |
 | **Approver** | Approves a document version; never its author |
-| **Common control owner** | Owns a control objective, its sub-controls and its mappings; approves exceptions to them |
+| **Common control owner** | Owns a control objective, its sub-controls and its mappings; approves exceptions to them, and approves in Nomos the bindings that check them |
 | **System owner** | Asserts a system's attributes in the catalog; requests exceptions |
 | **Governance function** | Owns method: the catalog, the watch list, review intervals. Approves every scoping rule and decision, for laws as for voluntary frameworks, and consults counsel when it judges it necessary |
 | **Audit** | Read access to the whole ledger; external auditors limited to one audit |
@@ -661,23 +669,30 @@ reached through an agent.
 1. **Core.** Ledger, the source catalog with two or three security sources,
    common controls seeded and mapped, sub-controls drafted and approved, the
    tool interface.
-2. **Documents.** Authoring and approval of policies and standards,
+2. **Scoping and derivation.** The catalog adapter, legal entities, scoping
+   rules and decisions, expected controls, what-if, the published feed with
+   its FEEDS.md and the OSCAL export. Needs Nomos's catalog, which Nomos
+   publishes in its own second phase.
+3. **Documents.** Authoring and approval of policies and standards,
    publishing to Git, the index of procedures and guidelines, review dates,
-   acknowledgement and its feed, the document gaps in 5.3.
-3. **Agents.** Ingest, Mapping and Review agents with the autonomy tiers;
-   then Watch and Impact for external change.
-4. **Breadth.** Privacy, AI governance, and the sector sources.
-5. **Scoping and derivation.** The catalog adapter, scoping rules and
-   decisions, expected controls, what-if, the Catalog agent, the published
-   feed and OSCAL export. **This phase waits for Nomos's catalog feed**, which
-   comes late in Nomos's own build.
+   acknowledgement and its feed, the document gaps in 5.3. Standards join the
+   sources as inputs to derivation.
+4. **Agents.** Ingest, Mapping, Catalog and Review agents with the autonomy
+   tiers; then Watch and Impact for external change.
+5. **Breadth.** Privacy, AI governance, and the sector sources.
 6. **Results and lifecycle.** The reader for control results, exceptions,
-   audit support.
+   audit support. Needs Nomos's bindings and results, which come in its sixth
+   phase.
 
-Everything before phase 5 is the part of Pallas that needs no inventory: what
-the company is bound by and what it says about itself. Nothing is scoped to a
-system, and nothing reaches Aletheia, until Nomos publishes a catalog. No
-interim list of systems is kept in the meantime.
+Scoping comes straight after the core so that the feed exists early: from
+phase 2 the risk engine and the inventory have real expectations to read,
+drawn from the outside sources alone, and the documents add to them in
+phase 3.
+
+The first catalog will be thin, so the first scoping will be too: many
+systems unscoped or provisional for want of an attribute. That is reported as
+it is and improves as the catalog fills in. No interim list of systems is
+kept.
 
 Security comes first among the domains because the open catalogs and
 crosswalks are most complete there and it matches Aletheia's pilot domain.
@@ -700,7 +715,7 @@ crosswalks are most complete there and it matches Aletheia's pilot domain.
 | Entity of a system | Assigned in Pallas by the governance function |
 | Change and review records | GitHub issues and pull requests |
 | Governance records | Google Workspace |
-| Carrying asks to the siblings | Listed in 8.5; taken up when those designs are next revised |
+| Asks of the siblings | Nomos has taken all four (8.5); Aletheia's intake is still to be designed there |
 | Size of the control set | The seed is reference; a common control is activated only when a source or standard maps to it |
 | Approving drafted sub-controls | The governance function approves the first set; owners take later changes |
 | Facts about the company | Legal entities held in Pallas, set by the governance function; systems linked to the entity that operates them |
@@ -712,7 +727,9 @@ crosswalks are most complete there and it matches Aletheia's pilot domain.
 | Publishing | Markdown to a Git repository, beside the web view; acknowledgement in Pallas |
 | Scoping approval | The governance function, for laws and voluntary frameworks alike |
 | Feed formats | Each platform specifies what it publishes in its own repository |
-| Systems before Nomos's catalog | None. Scoping and derivation wait for it |
+| Systems before Nomos's catalog | None. Scoping and derivation wait for it; no interim list |
+| Catalog timing | Nomos publishes a thin catalog in its phase 2; Pallas scopes in its own phase 2 |
+| Approving a binding | The sub-control's owner in Pallas approves it in Nomos |
 | Agent autonomy | Facts apply automatically; norms wait for a person; tested by effect on expected controls |
 | System inventory | The catalog is master, attributes included; they are corrected there, not in Pallas |
 | First-version features | Exceptions, external change watch, staff acknowledgement, audit support |
@@ -725,14 +742,13 @@ Aletheia's; the human UI is a small web view.
 
 ## 13. Open questions
 
-1. **Waiting on Nomos.** Scoping, derivation and every feed to Aletheia sit
-   behind Nomos's catalog, which is late in its build. Whether Nomos brings a
-   minimal catalog forward is to be decided once Nomos is under way and its
-   real schedule is known.
-2. **HR and training products.** Not yet chosen. The design names only the
+1. **HR and training products.** Not yet chosen. The design names only the
    kind of system.
+2. **Aletheia's intake.** The risk engine has no concept of an expected
+   control and no reader for either feed. Until it does, the feed has one
+   consumer.
 
-Neither blocks the first four phases.
+Neither blocks building.
 
 ## 14. References
 
