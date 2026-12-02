@@ -160,6 +160,24 @@ def main(argv: list[str] | None = None) -> None:
     p = command("feed", "print a feed's snapshot as JSON Lines")
     p.add_argument("name", choices=["acknowledgements"])
 
+    p = command("queue-mapping", "cut a source's unmapped requirements into mapping jobs", who=True)
+    p.add_argument("source_id")
+    p.add_argument("--limit", type=int, help="at most this many jobs")
+    p = command("jobs", "platform agents' jobs and what each wrote", who=True)
+    p.add_argument("--status")
+    p = command("run-jobs", "run queued jobs with Claude Code, under this machine's login")
+    p.add_argument("--limit", type=int)
+    p.add_argument("--model")
+    p = command("eval", "evaluate an agent; empties PALLAS_EVAL_DATABASE_URL")
+    p.add_argument("what", choices=["mapping", "crosswalk"])
+    p.add_argument("--scenario", help="only scenarios whose file name contains this")
+    p.add_argument("--repeat", type=int, default=1)
+    p.add_argument("--model")
+    p.add_argument("--instructions", type=Path, help="try these instructions instead")
+    p.add_argument("--oscal-dir", type=Path, help="crosswalk: folder with NIST's two catalogs")
+    p.add_argument("--workbook", type=Path, help="crosswalk: NIST's CSF 2.0 workbook")
+    p.add_argument("--sample", type=int, default=8, help="crosswalk: requirements to hold back")
+
     command("index", "bring the search index up to date")
     command("serve", "run the tool interface on stdio, acting for PALLAS_PRINCIPAL")
     p = command("search", "find requirements and controls by words or meaning")
@@ -177,7 +195,52 @@ def main(argv: list[str] | None = None) -> None:
         sys.exit(f"{e.code}: {e.message}")
 
 
+def _eval(args) -> None:
+    from . import evals
+    from .agents import ClaudeCodeRunner
+
+    dsn = os.environ.get("PALLAS_EVAL_DATABASE_URL")
+    if not dsn:
+        sys.exit("Set PALLAS_EVAL_DATABASE_URL to a database whose name ends in _eval.")
+    # The agent's own server process must open the same record.
+    os.environ["PALLAS_DATABASE_URL"] = dsn
+    instructions = args.instructions.read_text() if args.instructions else None
+
+    def runner(_service):
+        return ClaudeCodeRunner(model=args.model)
+
+    def say(line: str) -> None:
+        print(line, file=sys.stderr, flush=True)
+
+    if args.what == "crosswalk":
+        if not (args.oscal_dir and args.workbook):
+            sys.exit("--oscal-dir and --workbook are needed")
+        _show(
+            evals.crosswalk_eval(
+                evals.empty_store(dsn),
+                runner,
+                args.oscal_dir,
+                args.workbook,
+                args.sample,
+                instructions,
+                say,
+            )
+        )
+        return
+    results = evals.run_scenarios(
+        evals.load_scenarios(args.what, args.scenario),
+        lambda: evals.empty_store(dsn),
+        runner,
+        repeat=args.repeat,
+        instructions=instructions,
+        progress=say,
+    )
+    _show(evals.summarize(results) | {"results": results})
+
+
 def _run(args) -> None:
+    if args.command == "eval":
+        return _eval(args)
     service = _service()
     match args.command:
         case "init-db":
@@ -346,10 +409,18 @@ def _run(args) -> None:
         case "feed":
             for line in service.acknowledgement_feed():
                 print(json.dumps(line))
+        case "queue-mapping":
+            _show(service.queue_mapping_jobs(_person(args), args.source_id, args.limit))
+        case "jobs":
+            _show(service.list_jobs(_person(args), status=args.status))
+        case "run-jobs":
+            from .agents import ClaudeCodeRunner, run_queued
+
+            _show(run_queued(service, ClaudeCodeRunner(model=args.model), args.limit))
         case "serve":
             from .tools import build_server, principal_from_env
 
-            build_server(service, principal_from_env()).run("stdio")
+            build_server(service, principal_from_env(service)).run("stdio")
         case "search":
             for hit in service.search(args.query, limit=args.limit)["items"]:
                 label = hit.get("name") or hit.get("statement") or f"{hit['ref']}  {hit['title']}"

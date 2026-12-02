@@ -1,0 +1,308 @@
+"""Evaluating an agent (STACK 9.3).
+
+The platform bounds what an agent may do. Whether what it does is any good
+is a separate question, answered here: a scenario sets up a small record and
+says what a careful analyst would have left behind; a run hands the job to a
+real agent through the real runner and tools; the score is read from the
+record, by outcome and never by wording.
+
+Evaluations empty their database, so they use their own, whose name must end
+in `_eval`."""
+
+from __future__ import annotations
+
+import json
+import tomllib
+from collections.abc import Callable
+from importlib import resources
+from pathlib import Path
+from typing import Any
+
+import psycopg
+
+from .. import crosswalks
+from ..agents import Runner, run_job
+from ..catalog import Licence
+from ..model import Op, Principal
+from ..service import Service
+from ..store import Store
+
+EVAL = Principal(id="eval", human=True)
+PUBLIC = Licence(name="Public domain")
+
+
+def empty_store(dsn: str) -> Store:
+    if not dsn.rsplit("/", 1)[-1].split("?")[0].endswith("_eval"):
+        raise SystemExit("An evaluation empties its database: its name must end in _eval.")
+    with psycopg.connect(dsn) as conn:
+        conn.execute("DROP SCHEMA public CASCADE")
+        conn.execute("CREATE SCHEMA public")
+    store = Store(dsn)
+    store.migrate()
+    return store
+
+
+def load_scenarios(role: str, only: str | None = None) -> list[dict[str, Any]]:
+    folder = resources.files(__package__).joinpath("scenarios", role)
+    out = []
+    for f in sorted(folder.iterdir(), key=lambda f: f.name):
+        if f.name.endswith(".toml") and (only is None or only in f.name):
+            out.append(tomllib.loads(f.read_text()) | {"file": f.name})
+    return out
+
+
+def _catalog(scenario: dict[str, Any]) -> bytes:
+    """The scenario's requirements as a small OSCAL catalog."""
+    controls = [
+        {
+            "id": q["ref"].lower(),
+            "title": q["title"],
+            "props": [{"name": "label", "value": q["ref"]}],
+            "parts": [{"id": f"{q['ref'].lower()}_smt", "name": "statement", "prose": q["text"]}],
+        }
+        for q in scenario["requirement"]
+    ]
+    return json.dumps(
+        {
+            "catalog": {
+                "uuid": "5d3f0f6e-0b0a-4f0e-9a51-6f1d2c3b4a59",
+                "metadata": {
+                    "title": scenario.get("source", "Example Framework"),
+                    "last-modified": "2026-01-01T00:00:00Z",
+                    "version": "1",
+                    "oscal-version": "1.2.3",
+                },
+                "groups": [{"id": "all", "title": "Requirements", "controls": controls}],
+            }
+        }
+    ).encode()
+
+
+def build(service: Service, scenario: dict[str, Any]) -> str:
+    """Set the scenario up in an empty record and queue its job."""
+    service.bootstrap(EVAL, EVAL.id)
+    result = service.import_oscal_catalog(
+        EVAL,
+        _catalog(scenario),
+        key="eval",
+        name=scenario.get("source", "Example Framework"),
+        publisher="Evaluation",
+        licence=PUBLIC,
+        origin="scenario",
+        rationale="scenario",
+        idempotency_key="src",
+    )
+    with service.store.transaction() as tx:
+        tx.append(
+            "scenario",
+            EVAL,
+            "scenario",
+            ops=[
+                Op(
+                    op="put",
+                    kind="common_control",
+                    id=c["id"],
+                    data={
+                        "name": c["name"],
+                        "objective": c["objective"],
+                        "family": None,
+                        "owner": None,
+                        "active": True,
+                        "seeded_from": None,
+                    },
+                )
+                for c in scenario["control"]
+            ],
+        )
+    prefix = f"req_{result['source_id'].removeprefix('src_')}_"
+    ids = [prefix + q["ref"].lower() for q in scenario["requirement"]]
+    source = {"id": result["source_id"], "name": scenario.get("source", "Example Framework")}
+    return service.create_job(
+        EVAL,
+        scenario["role"],
+        "Map each of these requirements to the company's common controls.",
+        {"source": source | {"version": "1"}, "item_ids": ids},
+        "job",
+    )["job_id"]
+
+
+def agent_mappings(service: Service, job_id: str | None = None) -> dict[str, dict[str, str]]:
+    """What agents mapped, by requirement reference: control to relationship."""
+    out: dict[str, dict[str, str]] = {}
+    with service.store.reader() as r:
+        for _, m in r.list("mapping"):
+            if m["origin"]["kind"] != "agent":
+                continue
+            q = r.get("requirement", m["from"]["requirement_id"])
+            out.setdefault(q["ref"], {})[m["common_control_id"]] = m["relationship"]
+    return out
+
+
+def score(service: Service, scenario: dict[str, Any], job_id: str) -> dict[str, Any]:
+    """Compare what the agent left with what the scenario expects. Each
+    expectation is one check; the score is the share that hold."""
+    made = agent_mappings(service)
+    with service.store.reader() as r:
+        job = r.get("job", job_id)
+        proposals = r.list("proposal")
+    checks: list[tuple[str, bool]] = [("the job was completed", job["status"] == "completed")]
+    for ref, want in scenario.get("expect", {}).items():
+        linked = {c for c, rel in made.get(ref, {}).items() if rel != "no_relationship"}
+        for cid in want.get("maps", []):
+            checks.append((f"{ref} maps to {cid}", cid in linked))
+        for cid in want.get("not", []):
+            checks.append((f"{ref} does not map to {cid}", cid not in linked))
+        if "at_most" in want:
+            checks.append(
+                (f"{ref} maps to at most {want['at_most']}", len(linked) <= want["at_most"])
+            )
+    if scenario.get("no_new_controls"):
+        added = [p for _, p in proposals if p["change"]["type"] == "add_common_control"]
+        checks.append(("no new common control was proposed", not added))
+    failed = [name for name, ok in checks if not ok]
+    return {
+        "scenario": scenario["file"],
+        "score": round(1 - len(failed) / len(checks), 3),
+        "checks": len(checks),
+        "failed": failed,
+        "mapped": made,
+        "job": {k: job[k] for k in ("status", "summary", "findings", "confidence", "failure")},
+    }
+
+
+def run_scenarios(
+    scenarios: list[dict[str, Any]],
+    make_store: Callable[[], Store],
+    make_runner: Callable[[Service], Runner],
+    repeat: int = 1,
+    instructions: str | None = None,
+    progress: Callable[[str], None] = lambda line: None,
+) -> list[dict[str, Any]]:
+    results = []
+    for scenario in scenarios:
+        for n in range(repeat):
+            service = Service(make_store())
+            job_id = build(service, scenario)
+            run_job(service, make_runner(service), job_id, instructions)
+            result = score(service, scenario, job_id) | {"run": n + 1}
+            progress(f"{scenario['file']} run {n + 1}: {result['score']:.0%} {result['failed']}")
+            results.append(result)
+    return results
+
+
+def summarize(results: list[dict[str, Any]]) -> dict[str, Any]:
+    by: dict[str, list[float]] = {}
+    for r in results:
+        by.setdefault(r["scenario"], []).append(r["score"])
+    return {
+        "runs": len(results),
+        "mean": round(sum(r["score"] for r in results) / max(len(results), 1), 3),
+        "by_scenario": {k: round(sum(v) / len(v), 3) for k, v in by.items()},
+        "failed_checks": sorted({f for r in results for f in r["failed"]}),
+    }
+
+
+# --- against a published crosswalk --------------------------------------------------
+
+
+def crosswalk_eval(
+    store: Store,
+    make_runner: Callable[[Service], Runner],
+    oscal_dir: Path,
+    workbook: Path,
+    sample: int = 8,
+    instructions: str | None = None,
+    progress: Callable[[str], None] = lambda line: None,
+) -> dict[str, Any]:
+    """Hold back part of NIST's own mapping from CSF 2.0 to SP 800-53, have
+    the agent map those requirements, and compare. A large set of answers
+    written by someone else, none of them shown to the agent.
+
+    The measure is harsh on precision: NIST lists what is related, an agent
+    is told to map only what a requirement really touches, and a control
+    NIST did not list is not thereby wrong."""
+    service = Service(store)
+    service.bootstrap(EVAL, EVAL.id)
+    common = {"publisher": "NIST", "licence": PUBLIC, "origin": "eval", "rationale": "eval"}
+    sp = service.import_oscal_catalog(
+        EVAL,
+        (oscal_dir / "NIST_SP-800-53_rev5_catalog.json").read_bytes(),
+        key="nist_sp800_53",
+        name="NIST SP 800-53",
+        idempotency_key="sp",
+        **common,
+    )
+    csf = service.import_oscal_catalog(
+        EVAL,
+        (oscal_dir / "NIST_CSF_v2.0_catalog.json").read_bytes(),
+        key="nist_csf",
+        name="NIST Cybersecurity Framework",
+        version="2.0",
+        idempotency_key="csf",
+        **common,
+    )
+    service.seed_controls(EVAL, sp["source_id"], "eval", "seed")
+    full = crosswalks.from_nist_csf2_xlsx(workbook.read_bytes(), f"SP 800-53 Rev {sp['version']}")
+    subcategories = sorted({k.from_ref for k in full.links if "-" in k.from_ref})
+    step = max(len(subcategories) // sample, 1)
+    held = set(subcategories[::step][:sample])
+    kept = full.model_copy(update={"links": [k for k in full.links if k.from_ref not in held]})
+    service.import_crosswalk(
+        EVAL,
+        kept,
+        from_source=csf["source_id"],
+        to_source=sp["source_id"],
+        rationale="eval",
+        idempotency_key="xw",
+    )
+    # The truth: what the held-back links would have mapped to.
+    truth: dict[str, set[str]] = {}
+    with service.store.reader() as r:
+        tos = dict(r.list("requirement", where={"source_id": sp["source_id"]}))
+        to_refs = service._refs(tos)
+        for k in full.links:
+            if k.from_ref in held and (b := to_refs.get(crosswalks.norm_ref(k.to_ref))):
+                if found := service._seed_control(r, tos, b):
+                    truth.setdefault(k.from_ref, set()).add(found[0])
+    prefix = f"req_{csf['source_id'].removeprefix('src_')}_"
+    ids = [prefix + ref.lower() for ref in sorted(held)]
+    source = {"id": csf["source_id"], "name": "NIST Cybersecurity Framework", "version": "2.0"}
+    service.refresh_index(("common_control",))
+    jobs = []
+    for i in range(0, len(ids), 4):
+        job_id = service.create_job(
+            EVAL,
+            "mapping",
+            "Map each of these requirements to the company's common controls.",
+            {"source": source, "item_ids": ids[i : i + 4]},
+            f"job{i}",
+        )["job_id"]
+        done = run_job(service, make_runner(service), job_id, instructions)
+        progress(f"job {job_id}: {done['status']} {done['failure'] or ''}")
+        jobs.append(done)
+
+    made = agent_mappings(service)
+    rows, hit, said, wanted = [], 0, 0, 0
+    for ref in sorted(held):
+        mine = {c for c, rel in made.get(ref, {}).items() if rel != "no_relationship"}
+        theirs = truth.get(ref, set())
+        hit, said, wanted = hit + len(mine & theirs), said + len(mine), wanted + len(theirs)
+        rows.append(
+            {
+                "ref": ref,
+                "agreed": sorted(mine & theirs),
+                "only_agent": sorted(mine - theirs),
+                "only_nist": sorted(theirs - mine),
+            }
+        )
+    return {
+        "requirements": len(held),
+        "jobs_completed": sum(j["status"] == "completed" for j in jobs),
+        "jobs": len(jobs),
+        "agent_mappings": said,
+        "nist_mappings": wanted,
+        "agreed": hit,
+        "precision": round(hit / said, 3) if said else None,
+        "recall": round(hit / wanted, 3) if wanted else None,
+        "by_requirement": rows,
+    }

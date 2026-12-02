@@ -256,7 +256,10 @@ def map_(service, who=None, key="m1", **kw):
 def test_a_mapping_from_a_source_that_binds_nothing_applies_at_once(seeded):
     result = map_(seeded, confidence=0.7)
     assert result["outcome"] == "applied" and "not adopted" in result["reason"]
-    assert "remainder" in result and not result["replaces_existing"]
+    # The control covers all the requirement asks, so nothing is left over.
+    assert "remainder" not in result and not result["replaces_existing"]
+    wider = map_(seeded, key="m1b", requirement_id=B2, relationship="superset_of")
+    assert "remainder" in wider
     mapping = next(m for m in seeded.get_control("cc_ac-1")["mappings"] if m["ref"] == "ID.AM-01")
     assert (mapping["relationship"], mapping["origin"]) == ("subset_of", {"kind": "agent"})
     assert map_(seeded, person("gia"), key="m2", relationship="equal_to")["replaces_existing"]

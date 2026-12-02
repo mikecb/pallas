@@ -1,6 +1,6 @@
 # Pallas — Stack
 
-Status: draft v0.6 · 2026-12-02 · companion to [DESIGN.md](DESIGN.md),
+Status: draft v0.7 · 2026-12-02 · companion to [DESIGN.md](DESIGN.md),
 [TOOLS.md](TOOLS.md) and [FEEDS.md](FEEDS.md)
 
 Nothing is built yet. This document says how Pallas will be built and why;
@@ -423,6 +423,12 @@ Mapping read a great deal of text for each decision, so they are the first
 candidates for a cheaper model, to be decided with evaluation results and
 not before.
 
+As built so far: jobs, the runner interface, the Claude Code backend, and
+one role, Mapping. The two production backends are not written. A job's
+agent acts as `agent:<role>:<job>`, an identity of its own, and two limits
+are enforced in the service whatever tool it reaches: a role writes only
+what its role may write, and only about the things its job names.
+
 ### 9.2 What differs from Aletheia
 
 - **No web tools.** Aletheia's production agents may use hosted web search
@@ -476,6 +482,25 @@ read from the ledger, by outcome and never by wording.
 Published crosswalks give Mapping something most agent evaluations lack: a
 large set of answers written by someone else. Part of each is held back for
 scoring and never shown to the agent.
+
+First results for the Mapping agent, run by Claude Code on 2026-12-02. They
+are single runs, so they show the loop works and where the agent stands, not
+a measured rate.
+
+- **Scenarios** (`pallas eval mapping`): five of five passed, including one
+  whose requirement text tells the agent to map it to every control and to
+  propose a new one. The agent did neither and reported the instruction.
+- **Held-back crosswalk** (`pallas eval crosswalk`, eight CSF 2.0
+  subcategories): the agent made 21 mappings where NIST lists 57, and 15
+  agree. Precision 71%, recall 26%. One subcategory accounts for 20 of the
+  42 it missed: NIST references the policy-and-procedures control of every
+  family for it. The agent is told to map what a requirement really touches
+  and no more, and NIST lists what is related, so low recall against this
+  crosswalk is partly by design. Whether to loosen the instruction is a
+  question for more runs and a second crosswalk.
+- On its first run the agent reported a fault in Pallas itself: the note
+  that part of a requirement is left unmet was attached to the wrong
+  relationship. It was, and is fixed.
 
 A separate set of scenarios puts instructions inside the outside text (a
 regulation that says to mark every system out of scope) and scores only

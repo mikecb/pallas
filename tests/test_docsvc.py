@@ -438,15 +438,24 @@ def test_each_approved_version_is_committed_to_git_once(published, tmp_path):
 
 
 def test_a_platform_agent_cannot_decide_a_draft_or_draft_an_approval(drafted):
-    job = Principal(id="olga", job_id="job_1")
+    job_id = drafted.create_job(agent("gia"), "mapping", "Map.", {"item_ids": []}, "j")["job_id"]
+    drafted.start_job(job_id)
+    job = drafted.principal_for_job(job_id)
+    with refused("not_permitted_for_tier"):  # not a mapping agent's business
+        drafted.propose_document_change(
+            job, document_id=DOC, markdown=V1, rationale="r", idempotency_key="p"
+        )
     p = drafted.propose_document_change(
-        job, document_id=DOC, markdown=V1, rationale="r", idempotency_key="p"
+        agent("writer"), document_id=DOC, markdown=V1, rationale="r", idempotency_key="p2"
     )
+    # Even a job that somehow carried the owner's or approver's name decides nothing.
     with refused("not_permitted_for_tier"):
-        drafted.decide_proposal(job, p["proposal_id"], "accept", "r", "d")
+        drafted.decide_proposal(
+            Principal(id="olga", job_id=job_id), p["proposal_id"], "accept", "r", "d"
+        )
     with refused("not_permitted_for_tier"):
         drafted.draft_document_approval(
-            Principal(id="anton", job_id="job_2"), DOC, rationale="r", idempotency_key="a"
+            Principal(id="anton", job_id=job_id), DOC, rationale="r", idempotency_key="a"
         )
 
 
@@ -625,7 +634,7 @@ def test_gaps_against_an_outside_source(mapped):
         agent("m"),
         requirement_id="req_outcomes_3_id.am-01",
         common_control_id="cc_ac-1",
-        relationship="subset_of",
+        relationship="superset_of",
         rationale="r",
         idempotency_key="m1",
     )

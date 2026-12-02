@@ -263,6 +263,7 @@ class DocumentsMixin:
         with self.store.transaction() as tx:
             if done := tx.entry_for_key(principal.id, idempotency_key):
                 return done.payload["result"]
+            self._within_job(tx, principal, "propose_document_change", None)
             if new is not None:
                 kind = new.get("kind")
                 if kind not in AUTHORED:
@@ -417,6 +418,7 @@ class DocumentsMixin:
         with self.store.transaction() as tx:
             if done := tx.entry_for_key(principal.id, idempotency_key):
                 return done.payload["result"]
+            self._within_job(tx, principal, "register_document", None)
             self._check_parent(tx, kind, spec.get("implements"))
             did = f"doc_{kind[:3]}_{slug(title)}"
             if tx.get("document", did) is not None:
@@ -872,7 +874,8 @@ class DocumentsMixin:
         source or one document. Sources are checked if they are adopted, or
         if asked for by name."""
         today = self.store.clock().date().isoformat()
-        partial = ("subset_of", "intersects_with")
+        # Relationships under which the control leaves part of the requirement unmet.
+        partial = ("superset_of", "intersects_with")
         with self.store.reader() as r:
             maps = [m for _, m in r.list("mapping") if m["relationship"] != "no_relationship"]
             docs = dict(r.list("document"))

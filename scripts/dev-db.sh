@@ -12,7 +12,7 @@ q() { su postgres -c "psql -tAc \"$1\""; }
 
 q "select 1 from pg_roles where rolname = 'pallas'" | grep -q 1 ||
   q "create role pallas login password 'pallas' createdb" >/dev/null
-for db in pallas pallas_test; do
+for db in pallas pallas_test pallas_eval; do
   q "select 1 from pg_database where datname = '$db'" | grep -q 1 ||
     su postgres -c "createdb -O pallas $db"
   # pgvector can only be installed by a superuser. It goes in its own schema,

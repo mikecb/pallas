@@ -1,6 +1,6 @@
 # Pallas — Tool Interface
 
-Status: draft v0.4 · 2026-12-02 · companion to [DESIGN.md](DESIGN.md) and
+Status: draft v0.5 · 2026-12-02 · companion to [DESIGN.md](DESIGN.md) and
 [STACK.md](STACK.md)
 
 The tool interface is how every agent, a person's or the platform's, works
@@ -8,13 +8,14 @@ with Pallas. It is served over the Model Context Protocol. There are 55
 tools, each named for a task someone actually has. Each is marked with the
 phase of DESIGN 11 it arrives in.
 
-**Built so far (phases 1 and 3):** `whoami`, `list_my_actions`, `search`,
+**Built so far (phases 1 and 3, and part of 4):** `whoami`, `list_my_actions`, `search`,
 `list_sources`, `get_source`, `get_requirement`, `get_control`,
 `find_mapping_candidates`, `propose_mapping`, `propose_control`,
 `get_proposal`, `decide_proposal`, `list_documents`, `get_document`,
 `compare_document_versions`, `propose_document_change`, `register_document`,
 `record_review`, `draft_document_approval`, `list_my_acknowledgements`,
-`get_acknowledgement_status`, `list_gaps`. They are served on stdio by `pallas serve`,
+`get_acknowledgement_status`, `list_gaps`, and for platform agents
+`get_job`, `complete_job` and `list_jobs`. They are served on stdio by `pallas serve`,
 acting for the person named in `PALLAS_PRINCIPAL`. Serving over HTTP to
 anyone signed in through the identity provider is not built yet.
 
@@ -28,6 +29,11 @@ Differences from the catalogue below, as built:
 - `draft_document_approval` returns the command a person types to commit,
   `pallas approve`, where it will later return a link to the web view. The
   same goes for accepting a document, `pallas acknowledge`.
+- One platform role exists, Mapping. Its agent is offered the read tools,
+  `find_mapping_candidates`, `propose_mapping`, `propose_control`, `get_job`
+  and `complete_job`, and can map only the requirements its job names.
+  `submit_requirements`, `record_change_event` and `post_briefing` wait for
+  their roles.
 - `list_gaps` reports the gaps that need no systems: those about sources,
   mappings, statements and documents. It names the ones it cannot report
   yet (unscoped systems, conflicts, unbound controls, wide deviation).

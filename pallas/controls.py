@@ -408,12 +408,14 @@ class ControlsMixin:
                     },
                 }
                 extra = {"mapping_id": mid, "replaces_existing": tx.get("mapping", mid) is not None}
-                if relationship in ("subset_of", "intersects_with"):
+                # The requirement asks for more than the control covers.
+                if relationship in ("superset_of", "intersects_with"):
                     extra["remainder"] = (
                         "The control does not cover all of the requirement; "
                         "what is left over will be reported as a gap."
                     )
 
+            self._within_job(tx, principal, "propose_mapping", requirement_id or statement_id)
             cc = self._control(tx, common_control_id)
             if statement_id:
                 found = self._statement(tx, statement_id)
@@ -481,6 +483,7 @@ class ControlsMixin:
         with self.store.transaction() as tx:
             if done := tx.entry_for_key(principal.id, idempotency_key):
                 return done.payload["result"]
+            self._within_job(tx, principal, "propose_control", None)
             cc: dict[str, Any] | None = None
             if kind == "add_common_control":
                 name = self._text(change.get("name", ""), "name")

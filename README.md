@@ -17,7 +17,8 @@ and [Aletheia](https://github.com/mikecb/aletheia) (risk).
 
 ## Status
 
-Phase 1 is built, and most of phase 3 (documents). Phase 2, scoping and
+Phase 1 is built, most of phase 3 (documents), and the first platform agent
+of phase 4. Phase 2, scoping and
 derivation, waits for Nomos's catalog.
 
 - **The ledger and versioned records.** An append-only ledger, and every
@@ -63,6 +64,14 @@ derivation, waits for Nomos's catalog.
   requirements nothing answers, statements that lead nowhere, mappings made
   before a statement was reworded, standards with no policy or procedure,
   overdue reviews.
+- **Jobs and the Mapping agent.** The platform cuts a source's unmapped
+  requirements into jobs and hands each to an agent that maps them to the
+  common controls. The agent acts under an identity tied to its job: it is
+  offered only its role's tools, and can write only about what its job
+  names. It is run by Claude Code for now.
+- **Evaluation.** Scenarios with a known right answer, run by a real agent
+  through the real tools and scored from the record; and a larger test that
+  holds back part of NIST's own mapping and compares.
 - **The tool interface.** Twenty-two tools over the Model Context Protocol,
   on stdio, each call made as the person the agent acts for. An agent can
   read and search the record, map requirements, propose changes to controls
@@ -73,7 +82,8 @@ derivation, waits for Nomos's catalog.
 Not built yet: the tool interface and feeds over HTTP with sign-in, the web
 view (the command line stands in for what a person does in person), scoping
 and derivation, the connectors that read indexed documents and the directory,
-platform agents.
+the other platform agents (ingest, review, watch, impact), the production
+agent runners, and a worker to run jobs on a schedule.
 
 ## Run it
 
@@ -188,6 +198,28 @@ uv run pallas gaps --source src_nist_csf_2.0 --full
 
 `approve` and `acknowledge` are the two things only a person does. Until the
 web view exists they are typed by the person named in `--as`.
+
+## Platform agents
+
+Queue mapping jobs for a source and run them. This uses Claude Code in
+headless mode under this machine's Claude login, with Pallas's tools for the
+role and nothing else:
+
+```sh
+uv run pallas queue-mapping src_nist_csf_2.0 --as alice --limit 2
+uv run pallas run-jobs
+uv run pallas jobs --as alice
+```
+
+Evaluate the agent. This empties its database, which must be named
+`..._eval`:
+
+```sh
+export PALLAS_EVAL_DATABASE_URL=postgresql://pallas:pallas@localhost/pallas_eval
+uv run pallas eval mapping                      # the scenarios
+uv run pallas eval mapping --repeat 3 --instructions draft.md
+uv run pallas eval crosswalk --oscal-dir . --workbook csf2.xlsx --sample 8
+```
 
 ## Connect an agent
 
