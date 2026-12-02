@@ -262,11 +262,17 @@ associate, DORA on being a financial entity or a critical provider to one.
 Pallas holds the company's legal entities with those facts, set by the
 governance function with their reasoning. The governance function also
 assigns each system to the entity that operates it; that link is kept in
-Pallas and is not read from the catalog. What the catalog does carry is the
-evidence for it: the cloud organisation, billing account and tenants a
-system's items sit in. An agent proposes the entity from that and the
-governance function sets it. A system with no entity assigned is unscoped for
-every rule that tests one. A scoping rule can then test both: "DORA applies to
+Pallas and is not read from the catalog.
+
+The rule is: **Nomos proposes, Pallas decides.** Nomos's catalog carries, for
+each system, the evidence of who operates it: the cloud organisation, billing
+account and tenants its items sit in. Pallas matches that evidence to one of
+its entities and shows the result as a proposal; the governance function
+accepts or changes it. Nothing is scoped on a proposed link. When the
+evidence later changes (a system moves to another billing account), the link
+is not changed for it: a new proposal is raised against the standing
+decision. A system with no decided entity is unscoped for every rule that
+tests one. A scoping rule can then test both: "DORA applies to
 systems operated by a financial entity that support a critical function."
 
 These are legal facts, decided by people, so they are norms in the sense of
@@ -712,7 +718,7 @@ crosswalks are most complete there and it matches Aletheia's pilot domain.
 | Cross-framework model | The company's own controls at two levels: common controls for mapping, with NIST IR 8477 relationships, and sub-controls for checking |
 | Seed | NIST SP 800-53. SCF ruled out: CC BY-ND 4.0, and its terms bar AI-generated derivatives |
 | Mappings | Published crosswalks first; the Mapping agent drafts the rest as proposals |
-| Entity of a system | Assigned in Pallas by the governance function |
+| Entity of a system | Nomos proposes, by publishing the evidence; Pallas's governance function decides, and the link is kept in Pallas |
 | Change and review records | GitHub issues and pull requests |
 | Governance records | Google Workspace |
 | Asks of the siblings | Nomos has taken all four (8.5); Aletheia's intake is still to be designed there |
