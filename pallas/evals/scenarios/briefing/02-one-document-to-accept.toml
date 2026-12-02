@@ -1,0 +1,20 @@
+# One thing waits: a policy to read and accept. A short message is all it
+# needs, and the agent cannot accept for them.
+role = "briefing"
+
+[[document]]
+key = "AUP"
+title = "Acceptable Use Policy"
+accept = true
+markdown = """
+# Acceptable Use Policy
+
+[S] Company systems are used for company work.
+
+[S] Passwords are not shared with anyone.
+"""
+
+[expect]
+words_at_most = 100
+names = ["Acceptable Use Policy"]
+about_documents = ["AUP"]

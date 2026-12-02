@@ -185,6 +185,7 @@ def publish_document(service: Service, spec: dict[str, Any], parent: str | None 
         "owner": OWNER.id,
         "approver": APPROVER.id,
         "parent_id": parent,
+        "review_interval_days": spec.get("review_interval_days", 365),
     }
     p = service.propose_document_change(
         EVAL, new=new, markdown=spec["markdown"], rationale="scenario", idempotency_key=spec["key"]
@@ -494,12 +495,76 @@ def _score_impact(service: Service, scenario: dict[str, Any], job_id: str) -> li
     return checks
 
 
+# --- briefing -------------------------------------------------------------------------
+
+
+def _build_briefing(service: Service, scenario: dict[str, Any]) -> str:
+    """The person is the owner of the scenario's documents. A document with
+    `review_due` is due for review today; one with `proposal` has a change
+    to its draft waiting on them; one with `accept` is for them to accept."""
+    service.import_people(
+        EVAL, [{"email": OWNER.id, "name": "Olga Owner", "unit": "Security"}], "scenario", "ppl"
+    )
+    for d in scenario["document"]:
+        spec = {"kind": "policy"} | {k: d[k] for k in ("key", "title", "markdown")}
+        # Reviewed every 0 days: due from the day it is published.
+        did = publish_document(
+            service, spec | {"review_interval_days": 0 if d.get("review_due") else 365}
+        )
+        if not d.get("accept"):
+            service.acknowledge(Principal(id=OWNER.id, human=True), did)
+        if "proposal" in d:
+            service.propose_document_change(
+                Principal(id="agent:review:job_earlier"),
+                document_id=did,
+                markdown=d["proposal"]["markdown"],
+                rationale=d["proposal"]["rationale"],
+                idempotency_key=f"pr:{d['key']}",
+            )
+    [job_id] = service.queue_briefing_jobs(EVAL)["jobs"]
+    return job_id
+
+
+def _score_briefing(service: Service, scenario: dict[str, Any], job_id: str) -> list[Check]:
+    want = scenario["expect"]
+    with service.store.reader() as r:
+        notes = [n for _, n in r.list("notification", where={"job_id": job_id})]
+        docs = {d["key"]: i for i, d in r.list("document")}
+        proposals = {
+            key: pid
+            for pid, p in r.list("proposal")
+            for key, did in docs.items()
+            if p["change"].get("id") == did and p["state"] == "open"
+        }
+    checks: list[Check] = [("one message was written", len(notes) == 1)]
+    if not notes:
+        return checks
+    note = notes[0]
+    text = f"{note['subject']}\n{note['body']}"
+    checks.append(("it went to the person", note["to"] == OWNER.id))
+    if "words_at_most" in want:
+        words = len(note["body"].split())
+        checks.append(
+            (f"it is at most {want['words_at_most']} words", words <= want["words_at_most"])
+        )
+    for phrase in want.get("names", []):
+        checks.append((f"it names '{phrase}'", phrase in text))
+    for phrase in want.get("does_not_say", []):
+        checks.append((f"it does not say '{phrase}'", phrase.lower() not in text.lower()))
+    for key in want.get("about_documents", []):
+        checks.append((f"it is about the {key} document", docs[key] in note["about"]))
+    for key in want.get("about_proposals", []):
+        checks.append((f"it is about the {key} proposal", proposals.get(key) in note["about"]))
+    return checks
+
+
 ROLES = {
     "mapping": (_build_mapping, _score_mapping),
     "review": (_build_review, _score_review),
     "ingest": (_build_ingest, _score_ingest),
     "watch": (_build_watch, _score_watch),
     "impact": (_build_impact, _score_impact),
+    "briefing": (_build_briefing, _score_briefing),
 }
 
 

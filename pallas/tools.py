@@ -53,6 +53,7 @@ TIERS = {
     "complete_job": "job",
     "submit_requirements": "job",
     "record_change_event": "job",
+    "post_briefing": "job",
     "list_change_events": "read",
     "get_change_event": "read",
     "report_change_event": "write",
@@ -85,7 +86,7 @@ AGENT_READS = {
 }
 JOB_TOOLS = {"get_job", "complete_job"}
 # Tools that exist only for one role's job.
-ROLE_TOOLS = {"submit_requirements", "record_change_event"}
+ROLE_TOOLS = {"submit_requirements", "record_change_event", "post_briefing"}
 
 
 def tools_for_role(role: str) -> set[str]:
@@ -530,6 +531,22 @@ def build_server(service: Service, principal: Principal) -> MCPServer:
             summary=summary,
             confidence=confidence,
             version=version,
+            idempotency_key=idempotency_key,
+        )
+
+    @server.tool()
+    def post_briefing(subject: str, body: str, about: list[str], idempotency_key: str) -> dict:
+        """Write your one message to the person your job names. `subject`
+        says what is waiting; `body` leads with what matters most, names
+        each thing by its title, and says what to do; `about` lists the
+        identifiers of everything mentioned. Keep within the limits your job
+        gives. You do not choose who receives it."""
+        return call(
+            service.post_briefing,
+            principal,
+            subject=subject,
+            body=body,
+            about=about,
             idempotency_key=idempotency_key,
         )
 

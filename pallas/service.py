@@ -8,6 +8,7 @@ from typing import Any
 
 from . import authority, catalog, oscal
 from .authority import GOVERNANCE, ROLES
+from .briefsvc import BriefingMixin
 from .catalog import Licence
 from .controls import ControlsMixin
 from .docsvc import DocumentsMixin
@@ -20,7 +21,15 @@ from .store import Reader, Store
 from .watchsvc import WatchMixin
 
 
-class Service(ControlsMixin, DocumentsMixin, JobsMixin, IngestMixin, WatchMixin, ImpactMixin):
+class Service(
+    ControlsMixin,
+    DocumentsMixin,
+    JobsMixin,
+    IngestMixin,
+    WatchMixin,
+    ImpactMixin,
+    BriefingMixin,
+):
     def __init__(self, store: Store, embedder: Embedder | None = None):
         self.store = store
         self._embedder = embedder

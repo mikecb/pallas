@@ -197,6 +197,11 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("event_id")
     p.add_argument("old")
     p.add_argument("new")
+    p = command(
+        "queue-briefings", "a briefing job for each person with something waiting", who=True
+    )
+    p.add_argument("--quiet-days", type=int, default=7)
+    command("notifications", "what you have been told", who=True)
     p = command("queue-mapping", "cut a source's unmapped requirements into mapping jobs", who=True)
     p.add_argument("source_id")
     p.add_argument("--limit", type=int, help="at most this many jobs")
@@ -503,6 +508,10 @@ def _run(args) -> None:
         case "queue-impact":
             key = f"cli:impact:{args.event_id}:{args.new}"
             _show(service.queue_impact_job(_person(args), args.event_id, args.old, args.new, key))
+        case "queue-briefings":
+            _show(service.queue_briefing_jobs(_person(args), args.quiet_days))
+        case "notifications":
+            _show(service.list_notifications(_person(args)))
         case "queue-mapping":
             _show(service.queue_mapping_jobs(_person(args), args.source_id, args.limit))
         case "queue-reviews":
