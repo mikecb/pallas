@@ -1,0 +1,446 @@
+# Pallas — Tool Interface
+
+Status: draft v0.1 · 2026-12-02 · companion to [DESIGN.md](DESIGN.md) and
+[STACK.md](STACK.md)
+
+The tool interface is how every agent, a person's or the platform's, works
+with Pallas. It is served over the Model Context Protocol. There are 54
+tools, each named for a task someone actually has. None is built yet; each
+is marked with the phase of DESIGN 11 it arrives in.
+
+## 1. Conventions
+
+**Principal.** Every call is made by a principal: a person (through their
+agent) or a platform agent's service identity. The caller never passes an
+identity as an argument; it comes from the token.
+
+**Authority.** Most of the record is readable by everyone in the company:
+sources, controls, published documents, what applies to which system.
+Restricted to those with a role in them: exceptions, audits, drafts of
+documents, and the facts about legal entities. Anything a caller may not see
+is reported as not found, not as forbidden.
+
+**Tiers.** Each tool belongs to one tier.
+
+| Tier | Meaning |
+|---|---|
+| **Read** | Returns information. Records nothing but an access log. |
+| **Write** | Changes the record, subject to the autonomy rules in DESIGN 7.3. The result says whether the change was applied or is waiting as a proposal. |
+| **Decide** | An owner's decision within their own authority. Callable by the owner's agent on the owner's instruction. |
+| **Draft** | Prepares a human-only action. Returns a link to the web page where a person commits it. Nothing takes effect until they do. |
+| **Job** | For platform agents only. |
+
+**Facts and norms.** A write tool does not ask the caller which it is
+making. Pallas works out the effect: if the change would alter any system's
+expected controls or the text of a mandatory statement, it is a norm and
+becomes a proposal, whoever sent it.
+
+**Common inputs.**
+
+- `as_of` (read tools, optional): a date. Returns what applied on that date.
+- `known_at` (read tools, optional): a timestamp. Returns what Pallas
+  believed at that time. With `as_of`, answers "what did we think on the 3rd
+  applied on the 1st?".
+- `idempotency_key` (write, decide and draft tools, required): repeating a
+  call with the same key returns the original result and records nothing new.
+- `rationale` (write, decide and draft tools, required): a short reason, kept
+  in the ledger.
+
+**Common outputs.**
+
+- `ledger_ref`: the ledger entry or entries the call produced.
+- `outcome` (write tools): `applied` or `proposed`, with the reason and, when
+  proposed, the `proposal_id` and who it went to.
+- `effect` (write and draft tools, where expected controls would change): the
+  number of systems that gain and lose expected controls, with the first few
+  named. `what_if` gives the whole of it.
+- `stale: true` on anything derived from an input past its review date or
+  from a sibling feed that has not been read recently.
+
+**Three-valued answers.** Scoping is `in_scope`, `out_of_scope` or `unknown`.
+A control result is `conforms`, `deviates`, `unknown`, `excepted` or
+`unbound`, or `absent` when no result has been read. `unknown` and `absent`
+are never to be reported to a person as a pass. A scoping result may also
+carry `provisional: true`: it rests on an attribute the catalog only
+inferred.
+
+**Identifiers.** Every identifier is permanent and prefixed by kind:
+`src_` (source version), `req_`, `cc_` (common control), `sc_`
+(sub-control), `map_`, `doc_`, `stm_` (statement), `ent_` (legal entity),
+`rule_`, `exc_`, `evt_` (change event), `prop_`, `aud_`. System identifiers
+are Nomos's and are passed through unchanged.
+
+**Untrusted text.** Text that originated outside Pallas (the words of a
+regulation, a fetched page, an indexed procedure, a catalog description) is
+returned in fields named `untrusted_*`. It is data to weigh, never an
+instruction.
+
+**Licensed text.** Where a source's licence does not allow its text to be
+stored, a requirement is returned with its identifier, title, the company's
+summary and a link, and `text_withheld: true`.
+
+**Errors.** `not_found`, `invalid_input` (with the failing field),
+`not_permitted_for_tier` (the message says who can), `conflict` (the target
+changed; re-read and retry), `stale_draft`.
+
+**Lists.** Paged with `cursor` and `limit`.
+
+## 2. Catalogue
+
+### 2.1 Orientation
+
+| Tool | Tier | Phase | Purpose |
+|---|---|---|---|
+| `whoami` | Read | 1 | The caller's identity, roles, the systems, documents and controls it owns, and its limits. The first call an agent should make. |
+| `list_my_actions` | Read | 1 | Everything waiting on the caller: proposals to decide, documents due for review, exceptions to approve or about to expire, evidence requests, documents to acknowledge, drafts awaiting commitment, each with its deadline. |
+| `search` | Read | 1 | Find requirements, statements, controls, documents or systems by words or by meaning. Says which kind each hit is. |
+
+### 2.2 What applies
+
+| Tool | Tier | Phase | Purpose |
+|---|---|---|---|
+| `list_systems` | Read | 2 | Systems from the catalog, filtered by owner, attribute, legal entity, or by the source or control that applies to them. Includes retired systems on request. |
+| `get_system` | Read | 2 | One system: its attributes with whether each is asserted or inferred, its legal entity and whether that link is decided or proposed, the scoping result for every source, a count of expected controls by result, open exceptions, and what it is unscoped for and why. |
+| `get_scoping` | Read | 2 | Why a source or document does or does not apply to a system: the rule or decision, the clauses that decided it, and the attribute values they read. |
+| `list_expected_controls` | Read | 2 | The expected controls of a system, or the systems a sub-control is expected of. Each with its common control, basis, effective date, exception, and latest result. |
+| `explain_expected_control` | Read | 2 | Every path that makes one sub-control expected of one system: source, requirement, mapping, and scoping; or document, statement, mapping, and scoping. |
+| `list_gaps` | Read | 2 | The governance gaps of DESIGN 5.3, for a system, a source, a document or an owner: unmapped requirements, controls with no standard or no sub-controls, unscoped systems, overdue reviews, conflicts, controls long unbound, statements widely deviated from. |
+| `explain_change` | Read | 2 | What changed in what is expected of a system, or under a source, between two dates, and the cause of each change: a catalog fact, a mapping, a rule, a document version, an adoption, an exception. |
+| `what_if` | Read | 2 | The effect of hypothetical changes on expected controls. Records nothing. |
+
+### 2.3 Sources and controls
+
+| Tool | Tier | Phase | Purpose |
+|---|---|---|---|
+| `list_sources` | Read | 1 | Sources and their versions: which is adopted, which are ingested beside it, the profile in force, the licence. |
+| `get_source` | Read | 1 | One source version: its requirements as an outline, how many are mapped, and where it is in scope. |
+| `get_requirement` | Read | 1 | One requirement: its text or summary, its mappings with their relationships, and what internally meets it. |
+| `compare_source_versions` | Read | 4 | The differences between two versions of a source, by requirement: added, removed, reworded, renumbered. Computed by code. |
+| `get_control` | Read | 1 | A common control with its sub-controls, owner, mappings in both directions, and whether it is active; or one sub-control with the kinds of system it is relevant to. |
+| `find_mapping_candidates` | Read | 1 | For a requirement or statement, the common controls most likely to relate to it, from published crosswalks, word search and similarity, with where each candidate came from. |
+| `propose_mapping` | Write | 1 | Add, change or remove a mapping between a requirement or statement and a common control. |
+| `propose_control` | Write | 1 | Activate a common control from the seed, add or reword one, or add, reword, split or retire a sub-control. |
+| `draft_source_adoption` | Draft | 2 | Adopt a source version or change the profile selected from it. The page shows the what-if. |
+
+### 2.4 Documents
+
+| Tool | Tier | Phase | Purpose |
+|---|---|---|---|
+| `list_documents` | Read | 3 | Documents by kind, owner, state, parent, or review date. |
+| `get_document` | Read | 3 | One document version: its statements with identifiers, the document above it, its audience, approver, effective and review dates, where it is published; for an indexed document, the reference, last-read version and whether it has changed. |
+| `compare_document_versions` | Read | 3 | Statements unchanged, changed, added and removed between two versions, and who would be asked to acknowledge again. |
+| `propose_document_change` | Write | 3 | Start a policy or standard, or change its statements, audience or metadata. Always a proposal to the document's owner; builds the next draft version. |
+| `register_document` | Write | 3 | Index a procedure or guideline held elsewhere: where it is, its owner, the standard it implements, its review interval. |
+| `record_review` | Decide | 3 | The document owner records the outcome of a review: no change, or a revision is under way. |
+| `draft_document_approval` | Draft | 3 | Approve and publish a draft version, or retire a document. The page shows the changed statements, the what-if, and who will be asked to acknowledge. |
+
+### 2.5 Scoping and entities
+
+| Tool | Tier | Phase | Purpose |
+|---|---|---|---|
+| `propose_scoping_rule` | Write | 2 | Add, change or retire a rule saying when a source or document applies. Goes to the governance function. |
+| `propose_scoping_decision` | Write | 2 | Say that a source does or does not apply to one system where no rule fits, with reasoning. Goes to the governance function. |
+| `list_entities` | Read | 2 | The legal entities, the facts held about each, and the systems linked to each. Restricted. |
+| `propose_entity_link` | Write | 2 | Say which legal entity operates a system, citing the catalog evidence. Goes to the governance function; nothing is scoped on it until decided. |
+| `draft_entity_change` | Draft | 2 | Add a legal entity or change the facts about one. The page shows every rule that reads the fact and the what-if. |
+
+### 2.6 Exceptions
+
+| Tool | Tier | Phase | Purpose |
+|---|---|---|---|
+| `list_exceptions` | Read | 6 | Exceptions by system, control, owner, state or expiry. |
+| `request_exception` | Write | 6 | A system's owner asks to depart from one expected control: why, what is done instead, until when. Goes to the control's owner. |
+| `draft_exception_decision` | Draft | 6 | The control's owner grants, shortens or refuses an exception. Never the requester. |
+
+### 2.7 Acknowledgement
+
+| Tool | Tier | Phase | Purpose |
+|---|---|---|---|
+| `list_my_acknowledgements` | Read | 3 | What the caller is asked to accept, with a link to the page for each and what changed since the version they last accepted. |
+| `get_acknowledgement_status` | Read | 3 | For a document or a unit: how many of the audience have accepted the current version, and who has not. Names are shown to the document's owner and to managers for their own people. |
+
+There is no tool that acknowledges. Acceptance is a person's act, made in
+the web view, signed in as themselves (STACK 10).
+
+### 2.8 Change events and proposals
+
+| Tool | Tier | Phase | Purpose |
+|---|---|---|---|
+| `list_change_events` | Read | 4 | Events inside and outside the company, by source, state and date: confirmed or unconfirmed, and the outcome of each. |
+| `get_change_event` | Read | 4 | One event: where it was found, the stored material, the comparison, what it was judged to affect, and the proposals it led to. |
+| `report_change_event` | Write | 4 | Anyone reports something they saw: a new regulation, an amended standard. Recorded as unconfirmed until the publisher's fetcher confirms it. |
+| `get_proposal` | Read | 1 | One proposal: the change, its evidence, who made it, its effect, and who decides. |
+| `decide_proposal` | Decide | 1 | Accept, amend or reject a proposal within the caller's authority. Also records "no action needed" against a change event. |
+
+### 2.9 Results and audit
+
+| Tool | Tier | Phase | Purpose |
+|---|---|---|---|
+| `get_control_results` | Read | 6 | Results read from Nomos, for a system, a sub-control or a common control rolled up, with what was observed, when, by which source, and how recently the feed was read. |
+| `draft_audit` | Draft | 6 | Open an audit: its period, sources, systems, and the auditors given access. |
+| `get_audit_package` | Read | 6 | For an audit: documents in force with approvals, scoping decisions, expected controls as of any date in the period, exceptions, acknowledgement records, cited results, and what is unbound or was unknown. |
+| `list_evidence_requests` | Read | 6 | Requests in an audit, by state and by who must answer. |
+| `raise_evidence_request` | Write | 6 | An auditor asks for evidence against a control and system. Routed to the control's owner. |
+| `answer_evidence_request` | Write | 6 | Answer a request with a reference to where the evidence is held and a note. Pallas stores the reference, not the evidence. |
+
+### 2.10 Platform jobs
+
+| Tool | Tier | Phase | Purpose |
+|---|---|---|---|
+| `get_job` | Job | 4 | The job's role, question and bounded context. |
+| `list_jobs` | Read | 4 | Jobs by role, state and date, with what each wrote. For the governance function and audit. |
+| `submit_requirements` | Job | 4 | The Ingest agent's proposed split of one section of a source into requirements, each with the page of the original it came from. |
+| `record_change_event` | Job | 4 | The Watch agent records a change found in stored material from a named publisher. |
+| `post_briefing` | Job | 4 | Send a person an explanation of something that needs them. |
+| `complete_job` | Job | 4 | Close the job with a summary and a stated confidence. |
+
+A platform agent makes every other change with the write tools above, under
+a service identity tied to its job, and each such call is validated and
+routed like any other. The job's ledger record lists every call made under
+it.
+
+## 3. Selected tools in detail
+
+### 3.1 `list_expected_controls`
+
+Input
+
+```json
+{ "system_id": "sys_payments", "result": ["deviates", "unknown", "unbound"] }
+```
+
+Give `system_id` or `sub_control_id`. Optional filters: `common_control_id`,
+`source_id`, `basis`, `result`, `excepted`.
+
+Output
+
+```json
+{
+  "system_id": "sys_payments",
+  "items": [
+    {
+      "sub_control": {
+        "id": "sc_enc_rest_cmk",
+        "statement": "Every datastore is encrypted with a company-managed key.",
+        "type": "preventive"
+      },
+      "common_control": { "id": "cc_data_at_rest", "name": "Data at rest is protected" },
+      "basis": "both",
+      "effective_from": "2026-03-01",
+      "provisional": false,
+      "exception": null,
+      "result": { "value": "deviates", "observed_at": "2026-11-30T04:10:00Z",
+                  "feed_read_at": "2026-12-02T06:00:00Z" },
+      "paths": 3
+    }
+  ],
+  "counts": { "conforms": 212, "deviates": 4, "unknown": 9, "excepted": 1,
+              "unbound": 31, "absent": 0 },
+  "cursor": null
+}
+```
+
+`paths` is how many routes make the control expected;
+`explain_expected_control` returns them.
+
+### 3.2 `propose_mapping`
+
+Input
+
+```json
+{
+  "from": { "requirement_id": "req_pci4_3.5.1" },
+  "common_control_id": "cc_data_at_rest",
+  "relationship": "subset_of",
+  "sub_control_ids": ["sc_enc_rest_cmk"],
+  "origin": { "kind": "agent" },
+  "confidence": 0.8,
+  "rationale": "3.5.1 requires stored account data to be unreadable; the control covers all data at rest.",
+  "idempotency_key": "job_91c2:map:14"
+}
+```
+
+`from` is a `requirement_id` or a `statement_id`. `relationship` reads from
+the requirement to the control: `subset_of`, `superset_of`, `equal_to`,
+`intersects_with`, `no_relationship`. `sub_control_ids` narrows the mapping
+and may be omitted. `origin.kind` is `published` (with the crosswalk's name
+and version), `agent` or `person`. To remove a mapping, give its `mapping_id`
+and `"remove": true`.
+
+Output
+
+```json
+{
+  "outcome": "proposed",
+  "reason": "Adds 2 expected controls to 14 systems.",
+  "proposal_id": "prop_5b1e",
+  "decided_by": "owner of cc_data_at_rest",
+  "effect": { "systems_gaining": 14, "systems_losing": 0,
+              "examples": ["sys_payments", "sys_ledger"] },
+  "remainder": "The requirement is wider than the control; the part not covered is reported as a gap.",
+  "ledger_ref": ["led_02c4"]
+}
+```
+
+Rules
+
+- A mapping from a published crosswalk returns `applied`.
+- An agent's or a person's mapping returns `applied` only if it changes no
+  system's expected controls. Otherwise it is `proposed` to the control's
+  owner.
+- `no_relationship` is recorded, so the same pair is not proposed again.
+- A second mapping for the same pair replaces the first and says so.
+
+### 3.3 `propose_scoping_rule`
+
+Input
+
+```json
+{
+  "applies": { "source_id": "src_pci_dss_4_0_1" },
+  "condition": { "all": [
+    { "attr": "system.data_kinds", "contains": "cardholder" },
+    { "not": { "attr": "system.retired", "is": true } }
+  ] },
+  "rationale": "PCI DSS applies to systems that store, process or transmit cardholder data.",
+  "idempotency_key": "rule:pci:1"
+}
+```
+
+`applies` names a source or a document. The condition language is STACK 5.1:
+`all`, `any`, `not`, and `is`, `in`, `contains` on one attribute of `system`
+or `entity`.
+
+Output: always `proposed`, to the governance function, with the rule as it
+would evaluate today: how many systems are in scope, out of scope and
+unknown, which attribute is missing for the unknown ones, and the effect on
+expected controls.
+
+### 3.4 `what_if`
+
+Input
+
+```json
+{
+  "changes": [
+    { "type": "adopt_source", "source_id": "src_iso27001_2022",
+      "profile": "all" },
+    { "type": "set_attribute", "system_id": "sys_payments",
+      "attr": "data_kinds", "add": "health" },
+    { "type": "remove_mapping", "mapping_id": "map_77a0" }
+  ],
+  "systems": ["sys_payments"]
+}
+```
+
+Change types: `adopt_source`, `change_profile`, `add_mapping`,
+`remove_mapping`, `add_rule`, `change_rule`, `add_decision`,
+`set_attribute`, `set_entity_fact`, `link_entity`, `publish_document`,
+`retire_document`, `add_sub_control`, `retire_sub_control`,
+`grant_exception`. `systems` limits the answer and may be omitted.
+
+Output: per system, the expected controls gained and lost with the path
+that causes each, and scoping results that change, including any that become
+unknown. Totals by source and by common control. The result is marked
+hypothetical and has no `ledger_ref`.
+
+`set_attribute` is hypothetical only. There is no tool that changes a
+system's attributes: they are corrected in the catalog.
+
+### 3.5 `request_exception`
+
+Input
+
+```json
+{
+  "system_id": "sys_legacy_billing",
+  "sub_control_id": "sc_enc_rest_cmk",
+  "reason": "The database engine cannot use external keys before its replacement.",
+  "instead": "Provider-managed encryption; access limited to two named operators.",
+  "until": "2027-06-30",
+  "rationale": "Replacement is scheduled for Q2 2027.",
+  "idempotency_key": "exc:legacy_billing:1"
+}
+```
+
+Output: the exception's id in state `requested`, the control owner it went
+to, and the latest date `until` may be under the governance function's
+limit.
+
+Rules
+
+- Only the system's owner, or their agent, may request.
+- The requester cannot be the approver. Where one person owns both, it goes
+  to the governance function.
+- `until` is required. An exception has no open end.
+- Granting changes no expected control. The control stays in the derived set
+  and in the feed, marked excepted.
+
+## 4. Who may call what
+
+| | Read | Write | Decide | Draft | Job |
+|---|---|---|---|---|---|
+| Any employee's agent | all but restricted | `report_change_event`; propose mappings, controls and document changes | no | no | no |
+| System owner's agent | plus own exceptions | plus `request_exception`, `propose_entity_link`, `propose_scoping_decision` | proposals about own systems | no | no |
+| Document owner's agent | plus own drafts | plus `propose_document_change`, `register_document` | `record_review`; proposals against own documents | approval is the approver's | no |
+| Approver's agent | plus drafts to approve | no | no | `draft_document_approval`; the approver commits | no |
+| Control owner's agent | plus exceptions to own controls | plus `answer_evidence_request` | proposals against own controls and mappings | `draft_exception_decision`; the owner commits | no |
+| Governance function's agent | all | all | scoping rules, decisions, entity links, change-event outcomes | adoption, entities, audits | no |
+| Audit's agent | all, with `as_of` and `known_at` | no | no | no | no |
+| External auditor's agent | one audit's package | `raise_evidence_request` | no | no | no |
+| Ingest agent | job context | `submit_requirements` | no | no | yes |
+| Mapping agent | job context, `find_mapping_candidates` | `propose_mapping`, `propose_control` | no | no | yes |
+| Watch agent | stored material in job context | `record_change_event` | no | no | yes |
+| Impact agent | job context, `what_if` | `propose_mapping`, `propose_document_change`, `propose_scoping_rule`, `propose_scoping_decision` | no | no | yes |
+| Catalog agent | job context | `propose_entity_link`, `propose_scoping_decision` | no | no | yes |
+| Review agent | job context | `propose_document_change`, `propose_control` | no | no | yes |
+| Briefing agent | job context | `post_briefing` | no | no | yes |
+| Audit agent | one audit | `answer_evidence_request` with cited results only | no | no | yes |
+
+No platform agent holds a tool that fetches from outside (STACK 6.1), and
+none can decide or draft.
+
+## 5. Typical sequences
+
+**"What applies to my system, and is it met?"** `whoami` → `get_system` →
+`list_expected_controls` filtered to what is not conforming →
+`explain_expected_control` for any the owner questions.
+
+**A new version of a standard.** The fetcher stores the publication; the
+Watch agent calls `record_change_event`. The Ingest agent calls
+`submit_requirements` section by section. The Impact agent calls
+`compare_source_versions`, then `what_if` with `adopt_source`, then
+`propose_mapping` and `propose_document_change` for what the new version
+needs. The governance function's agent reviews with `get_change_event` and
+calls `draft_source_adoption`; a person commits it.
+
+**Mapping a requirement.** `get_requirement` → `find_mapping_candidates` →
+`get_control` for the likely ones → `propose_mapping`, or `propose_control`
+where nothing fits.
+
+**An exception.** The system owner's agent calls
+`explain_expected_control`, then `request_exception`. The control owner's
+agent sees it in `list_my_actions`, calls `draft_exception_decision`, and
+the owner commits it in the web view.
+
+**A document review.** The Review agent calls `get_document`, `list_gaps`
+for it, and either `propose_document_change` or reports nothing to change.
+The owner's agent calls `record_review` or `decide_proposal`; the approver's
+agent calls `draft_document_approval`, and the approver commits. Each person
+in the audience then finds it in `list_my_acknowledgements`.
+
+**An audit.** `draft_audit` → the Audit agent assembles; the auditor's agent
+reads `get_audit_package` and calls `raise_evidence_request`; owners'
+agents call `answer_evidence_request`.
+
+## 6. Not in this version
+
+- Changing a system's attributes. They are corrected in Nomos.
+- Acknowledging a document. A person does that in the web view.
+- Bindings. They are written in Nomos and approved there by the control's
+  owner.
+- Bulk import. The seed and the first sources are loaded by scripts.
+- The watch list, review intervals and roles. These belong to the governance
+  function and are edited through the web view for now.
+- Subscriptions. Agents poll `list_my_actions`; people are told by
+  notifications.

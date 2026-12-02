@@ -1,6 +1,7 @@
 # Pallas — Stack
 
-Status: draft v0.3 · 2026-12-02 · companion to [DESIGN.md](DESIGN.md)
+Status: draft v0.4 · 2026-12-02 · companion to [DESIGN.md](DESIGN.md),
+[TOOLS.md](TOOLS.md) and [FEEDS.md](FEEDS.md)
 
 Nothing is built yet. This document says how Pallas will be built and why;
 where it says "is", read "will be".
@@ -20,7 +21,7 @@ where it says "is", read "will be".
 | Mapping candidates | Embeddings in Postgres (pgvector) beside full-text search, from the start |
 | Shared code with the siblings | Copied; a piece is extracted when the same fix is needed in all three |
 | Outside text | Fetched and stored by deterministic code; agents read the stored copy |
-| Tool interface | MCP server, task-level tools (a TOOLS.md to follow) |
+| Tool interface | MCP server, task-level tools; see [TOOLS.md](TOOLS.md) |
 | Agent runtime | Pluggable, as Aletheia's: Claude Code for testing; Claude API and Claude Managed Agents for production |
 | Authentication | Company single sign-on through OpenID Connect |
 | Human UI | Small server-rendered web view: reading, acknowledging, committing |
@@ -349,8 +350,7 @@ its own, for the other two designs, in
 - The OSCAL export of expected controls is a third representation of the
   same snapshot, for tools outside the family.
 
-The record formats are specified in a FEEDS.md in this repository, written
-with the first endpoint in phase 2.
+The record formats are specified in [FEEDS.md](FEEDS.md).
 
 **Read**, by adapters in `feeds/`: Nomos's catalog and Nomos's control
 results. Each adapter is written against Nomos's FEEDS.md, pulls by cursor,

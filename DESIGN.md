@@ -1,6 +1,6 @@
 # Pallas — Governance Platform Design
 
-Status: draft v0.6 · 2026-12-02
+Status: draft v0.7 · 2026-12-02
 
 ## 1. Summary
 
@@ -456,8 +456,8 @@ statement, is a norm**, whatever kind of record it touches.
 | Tier | Applies to | Handling |
 |---|---|---|
 | **Auto-apply** | ingesting a new source version beside the current one; recording a change event; system attributes and control results read from the sibling feeds; re-evaluating approved scoping rules when the catalog changes; mappings taken from a published crosswalk; agent-judged mappings that alter no expected control | applied at once with the source attached, logged, shown in the owner's digest, reversible |
-| **Proposal** | any change to document text; adopting a new source version; a scoping rule or decision; a mapping that alters an expected control; a new or changed common control | waits for the owner to accept, amend, or reject |
-| **Human only** | approving and publishing a document; granting an exception; retiring a source or document; changing roles | agents may draft; only a person with authority commits |
+| **Proposal** | any change to document text; a scoping rule or decision; a mapping that alters an expected control; a new or changed common control | waits for the owner to accept, amend, or reject |
+| **Human only** | approving and publishing a document; adopting a source version; granting an exception; setting the facts about a legal entity; retiring a source or document; changing roles | agents may draft; only a person with authority commits |
 
 One case needs stating. When the catalog reports that a system has changed (it
 now holds cardholder data) and an approved rule brings a source into scope,
@@ -520,7 +520,7 @@ Pallas publishes expectations only. One record per system and common control:
 | sub-control | Identifier, statement, and type (preventive, detective, responsive) |
 | common control | The objective it belongs to: identifier and name |
 | provenance | The requirements and statements that produce it |
-| binding | Whether it comes from an outside obligation, company policy, or both |
+| basis | Whether it comes from an outside obligation, company policy, or both |
 | effective from | The date it applies from |
 | exception | None, or the approved exception and its end date |
 | owner | The system's owner and the common control's owner |
@@ -531,8 +531,8 @@ how reliably it works.
 The feed is a full snapshot plus a log of changes since any earlier point,
 both readable as of a past date. It is a versioned, documented format, and an
 OSCAL export of the same content is provided for other tools. The formats of
-this feed and the acknowledgement feed are specified in a FEEDS.md in this
-repository; each sibling does the same for what it publishes, and readers are
+this feed and the acknowledgement feed are specified in
+[FEEDS.md](FEEDS.md); each sibling does the same for what it publishes, and readers are
 written against those.
 
 ### 8.2 Nomos: checking
@@ -649,7 +649,8 @@ is derived from the ledger, and any past state can be rebuilt.
 ```
 
 This document is stack-neutral; implementation choices are in
-[STACK.md](STACK.md).
+[STACK.md](STACK.md), the tool interface in [TOOLS.md](TOOLS.md), and the
+published feeds in [FEEDS.md](FEEDS.md).
 
 ### 9.3 Roles
 

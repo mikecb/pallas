@@ -1,0 +1,310 @@
+# Pallas — Feeds
+
+Status: draft v0.1 · 2026-12-02 · companion to [DESIGN.md](DESIGN.md),
+[STACK.md](STACK.md) and [FEED-CONVENTION.md](FEED-CONVENTION.md)
+
+Pallas publishes two feeds. This document is what a reader is written
+against. Neither feed is built yet; schema version 1 below is a draft until
+the first reader exists.
+
+| Feed | Says | Readers |
+|---|---|---|
+| **Expected controls** | which sub-controls each system is expected to meet, and why | Nomos, Aletheia |
+| **Acknowledgements** | who is required to have accepted which document, and whether they have | Nomos |
+
+Both follow the family convention: read-only HTTP, JSON Lines, a snapshot
+and a change log by cursor.
+
+## 1. Common to both feeds
+
+### 1.1 Endpoints
+
+```
+GET /feeds/<feed>/snapshot[?as_of=<date>][&known_at=<timestamp>]
+GET /feeds/<feed>/changes?after=<cursor>[&limit=<n>]
+```
+
+`<feed>` is `expected-controls` or `acknowledgements`. Responses are
+`application/x-ndjson`, UTF-8, one JSON object per line, and may be
+compressed with gzip.
+
+### 1.2 Authentication
+
+A reader is a service identity from the company's identity provider. It
+sends a bearer token on every request and is granted one feed at a time. A
+feed endpoint accepts no writes.
+
+### 1.3 Lines
+
+Every response is a header line, zero or more record lines, and an end
+line.
+
+```json
+{"type":"header","feed":"expected-controls","schema":1,"kind":"snapshot","cursor":"184223","as_of":"2026-12-02","generated_at":"2026-12-02T06:00:04Z"}
+{"type":"record", ...}
+{"type":"end","cursor":"184223","count":41877,"more":false}
+```
+
+- `schema` is the schema version of every line in the response.
+- A response without its end line was cut short and must be discarded.
+- In a snapshot, `cursor` is the position the snapshot is consistent with.
+  A reader that takes a snapshot and then asks for changes after that cursor
+  misses nothing and sees nothing twice.
+- In a change log, the end line's `cursor` is the last position included,
+  and `more: true` means ask again from there. `limit` defaults to 10,000
+  lines.
+
+### 1.4 Cursors
+
+A cursor is an opaque string. Readers store it and send it back; they do
+not parse or compare it. Cursors never expire: history is not thinned, and a
+reader may start from any cursor it was ever given, or from `after=0` for
+everything. The same request returns the same lines.
+
+### 1.5 Two clocks
+
+- `as_of` asks what applied on a date. Default: today.
+- `known_at` asks what Pallas held at a moment. Default: now.
+
+A snapshot for an audit period uses `as_of`. A reader reconstructing what it
+would have been told on a past day uses `known_at`.
+
+### 1.6 Versioning
+
+Within a schema version, fields are added and never removed, renamed or
+given a new meaning. Readers ignore fields they do not know. A new schema
+version is served beside the old one, selected with `?schema=<n>`, for at
+least six months.
+
+### 1.7 Values
+
+- Dates are `YYYY-MM-DD`. Timestamps are RFC 3339 in UTC.
+- A value Pallas does not have is `null`. A field is never left out to mean
+  that.
+- Identifiers are permanent. System identifiers are Nomos's, passed through
+  unchanged. Control identifiers are Pallas's.
+- People are named by the identity provider's principal claim (the verified
+  email address by default), which is what all three siblings use.
+- Free text written by people or agents is plain text, not markup.
+
+## 2. Expected controls
+
+One record per system and sub-control that is currently expected. The key is
+`(system_id, sub_control.id)`.
+
+### 2.1 Record
+
+```json
+{
+  "type": "record",
+  "system_id": "sys_payments",
+  "sub_control": {
+    "id": "sc_enc_rest_cmk",
+    "statement": "Every datastore is encrypted with a company-managed key.",
+    "type": "preventive",
+    "relevant_kinds": ["Datastore"],
+    "owner": "dana@example.com"
+  },
+  "common_control": {
+    "id": "cc_data_at_rest",
+    "name": "Data at rest is protected against disclosure"
+  },
+  "basis": "both",
+  "effective_from": "2026-03-01",
+  "provisional": false,
+  "provisional_because": null,
+  "exception": null,
+  "system_owner": "sam@example.com",
+  "provenance": [
+    {
+      "via": "source",
+      "source": { "id": "src_pci_dss_4_0_1", "name": "PCI DSS", "version": "4.0.1" },
+      "requirement": { "id": "req_pci4_3.5.1", "ref": "3.5.1" },
+      "mapping": { "id": "map_19c2", "relationship": "subset_of" },
+      "scoping": { "kind": "rule", "id": "rule_pci_chd" }
+    },
+    {
+      "via": "document",
+      "document": { "id": "doc_std_crypto", "kind": "standard", "version": 4 },
+      "statement": { "id": "stm_CRY_007" },
+      "mapping": { "id": "map_4e10", "relationship": "equal_to" },
+      "scoping": { "kind": "rule", "id": "rule_all_prod" }
+    }
+  ],
+  "since_cursor": "151004"
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `system_id` | The catalog's identifier for the system. |
+| `sub_control.id` | The key Nomos binds checks to and reports results against. |
+| `sub_control.statement` | What is to be true, in the company's words. |
+| `sub_control.type` | `preventive`, `detective` or `responsive`: the kind of effect to expect. |
+| `sub_control.relevant_kinds` | The kinds of item it concerns, or `null` for any. Advice for binding; Nomos's kinds are Nomos's. |
+| `sub_control.owner` | Who answers for the control, and who approves its bindings in Nomos and exceptions to it here. |
+| `common_control` | The objective the sub-control belongs to. Results are rolled up to it by Pallas, not by the reader. |
+| `basis` | `obligation` (an outside source requires it), `policy` (only the company's own documents do), or `both`. |
+| `effective_from` | The date it applies from. May be in the future: a control published now and expected later. |
+| `provisional` | `true` if the scoping behind every path rests on an attribute the catalog only inferred. `provisional_because` names the attribute. |
+| `exception` | `null`, or the exception in 2.2. |
+| `system_owner` | The system's owner, as the catalog gave it. |
+| `provenance` | Every path that makes this expected. At least one. Identifiers and references only: no requirement text, which may be licensed. |
+| `since_cursor` | The position at which this record last changed. |
+
+What the record does not say, by design: whether the control exists, how
+much risk it removes, how reliably it works, or how severe its absence is.
+
+### 2.2 Exception
+
+```json
+"exception": {
+  "id": "exc_0412",
+  "until": "2027-06-30",
+  "instead": "Provider-managed encryption; access limited to two named operators.",
+  "granted_by": "dana@example.com",
+  "granted_on": "2026-11-20"
+}
+```
+
+An excepted control is still expected and still in the feed. A reader must
+not treat it as absent or as met. When the exception lapses, the record
+changes back to `"exception": null`.
+
+### 2.3 Changes
+
+```json
+{"type":"change","cursor":"184101","recorded_at":"2026-12-01T14:22:09Z","op":"opened","cause":{"kind":"catalog","detail":"system.data_kinds gained 'cardholder'"},"record":{ ...the record as it now stands... }}
+{"type":"change","cursor":"184102","recorded_at":"2026-12-01T14:22:09Z","op":"closed","cause":{"kind":"mapping","detail":"map_77a0 removed"},"key":{"system_id":"sys_crm","sub_control_id":"sc_key_rotation"},"effective_to":"2026-12-01"}
+```
+
+| `op` | Meaning | Carries |
+|---|---|---|
+| `opened` | the control became expected of the system | the full record |
+| `changed` | still expected; something in the record changed (an exception granted or lapsed, provenance, owner, the statement's wording, `provisional`) | the full record |
+| `closed` | no longer expected | the key and `effective_to` |
+
+`cause.kind` is one of `catalog`, `entity`, `scoping`, `mapping`, `control`,
+`document`, `adoption`, `exception`, `correction`. `correction` means Pallas
+had it wrong: the record was never right, and a reader that keeps history
+should mark what it took from the earlier lines accordingly.
+
+A change always carries the whole record, never a patch. A reader applies
+the log by replacing or removing by key.
+
+A system that is retired in the catalog has all its records closed with
+cause `catalog`. A sub-control that is reworded keeps its identifier; one
+that is split is closed, and its successors opened, in the same position
+range, with `cause.detail` naming them.
+
+### 2.4 What a reader may rely on
+
+- The snapshot at a cursor, plus the changes after it, equals the current
+  snapshot.
+- There is at most one current record per key.
+- Every `sub_control.id` in the feed is active and has an owner.
+- A system absent from the feed is either expected of nothing or not yet
+  scoped. The feed does not distinguish the two; `get_system` in the tool
+  interface does.
+
+### 2.5 OSCAL export
+
+```
+GET /feeds/expected-controls/oscal[?as_of=<date>]
+```
+
+The same snapshot for tools outside the family: an OSCAL catalog of the
+active common controls and sub-controls, and one profile per system
+selecting the sub-controls expected of it, with provenance, basis and
+exception carried as properties in Pallas's namespace. It has no change log
+and no cursor. The siblings read the JSON Lines feed, not this.
+
+## 3. Acknowledgements
+
+One record per person and document that the person is currently required to
+have accepted. The key is `(person, document_id)`.
+
+This feed exists so that a sub-control such as "everyone with production
+access has accepted the access policy" can be checked by Nomos like any
+other. It carries the least that allows that.
+
+### 3.1 Record
+
+```json
+{
+  "type": "record",
+  "person": "lee@example.com",
+  "document_id": "doc_pol_access",
+  "required_version": 6,
+  "required_since": "2026-10-01",
+  "met": true,
+  "met_since": "2026-10-03",
+  "since_cursor": "166310"
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `person` | Who is required to accept. |
+| `document_id` | The policy or standard. |
+| `required_version` | The latest version whose mandatory statements they must have accepted. A later version that changed no mandatory statement does not raise this. |
+| `required_since` | When the requirement began for this person: publication, or the day they joined the audience. |
+| `met` | Whether they have accepted `required_version` or later. |
+| `met_since` | The date they did, or `null`. |
+
+Nothing else about the person is published: not their unit, their manager,
+how many reminders they were sent, or their history of earlier versions.
+
+### 3.2 Changes
+
+```json
+{"type":"change","cursor":"184120","recorded_at":"2026-12-01T15:02:41Z","op":"changed","cause":{"kind":"accepted"},"record":{ ... }}
+```
+
+`op` is `opened` (the person joined the audience, or the document was first
+published), `changed` (they accepted, or a new version reset `met` to
+false), or `closed` (they left the audience or the company, or the document
+was retired). `cause.kind` is one of `published`, `accepted`, `audience`,
+`retired`, `correction`.
+
+When a person leaves the company their records are closed. They remain
+readable with `as_of` for as long as the ledger is kept.
+
+### 3.3 Reading it
+
+A reader that only needs the current position per person can use the
+snapshot alone and re-read it daily; the change log matters to a reader that
+keeps history. Reading this feed is a grant made separately from the
+expected-controls feed, because it names people.
+
+## 4. Errors
+
+| Status | Meaning |
+|---|---|
+| 400 | A malformed `as_of`, `known_at`, `after` or `limit`; the body says which. |
+| 401, 403 | No token, or a token not granted this feed. |
+| 404 | No such feed or schema version. |
+| 503 | Derivation is behind (a large re-derivation is running). The `Retry-After` header says when to ask again. A snapshot is never served half-derived. |
+
+## 5. What Pallas reads
+
+Pallas reads two of Nomos's feeds, through adapters, by the same
+convention: the **catalog** (systems, owners, attributes with whether each
+is asserted or inferred, and the evidence of which legal entity operates a
+system) and **control results** (per system and sub-control). Their formats
+are Nomos's to specify, in its own FEEDS.md. What Pallas needs from each is
+in DESIGN 4.4, 4.5 and 8.3.
+
+## 6. Open points
+
+1. **Batching.** A change to one mapping can open records on thousands of
+   systems. Whether the change log should mark such a batch, so a reader can
+   apply it as one step, or leave readers to apply line by line.
+2. **Sub-control wording in every record.** The statement is repeated on
+   every record for a sub-control. A separate small feed of sub-controls
+   would be leaner; it is left out to keep one record self-contained.
+3. **`relevant_kinds`.** Whether Pallas should speak in Nomos's classes at
+   all, or leave relevance entirely to bindings.
+4. **Person identifier.** The email claim is what Aletheia uses today. If
+   the siblings move to an opaque subject identifier, this changes for all
+   three at once.
