@@ -160,6 +160,68 @@ def main(argv: list[str] | None = None) -> None:
     p = command("feed", "print a feed's snapshot as JSON Lines")
     p.add_argument("name", choices=["acknowledgements"])
 
+    p = command(
+        "import-text", "read a source from a PDF or text file, for agents to split", who=True
+    )
+    p.add_argument("file", type=Path, help="a PDF, or text with pages separated by form feeds")
+    p.add_argument("--key", required=True)
+    p.add_argument("--name", required=True)
+    p.add_argument("--version", required=True)
+    p.add_argument("--publisher", required=True)
+    p.add_argument("--licence", required=True)
+    p.add_argument("--withhold-text", action="store_true")
+    p.add_argument("--origin")
+    p.add_argument("--rationale", required=True)
+    p = command("watch", "put a publisher's page or feed on the watch list", who=True)
+    p.add_argument("url")
+    p.add_argument("--name", required=True)
+    p.add_argument("--publisher", required=True)
+    p.add_argument("--source-key", help="the key of the source it is about, e.g. nist_csf")
+    p.add_argument("--rationale", required=True)
+    command("watches", "the watch list")
+    command(
+        "fetch", "read every address on the watch list and queue jobs for what changed", who=True
+    )
+    p = command("events", "change events")
+    p.add_argument("--open", action="store_true")
+    command("event", "one change event").add_argument("id")
+    p = command("close-event", "record how a change event ended", who=True)
+    p.add_argument("id")
+    p.add_argument("outcome")
+    p = command("compare-sources", "what differs between two versions of a source")
+    p.add_argument("old")
+    p.add_argument("new")
+    p = command(
+        "queue-impact", "follow a change event from one version of a source to the next", who=True
+    )
+    p.add_argument("event_id")
+    p.add_argument("old")
+    p.add_argument("new")
+    p = command(
+        "queue-briefings", "a briefing job for each person with something waiting", who=True
+    )
+    p.add_argument("--quiet-days", type=int, default=7)
+    command("notifications", "what you have been told", who=True)
+    p = command("queue-mapping", "cut a source's unmapped requirements into mapping jobs", who=True)
+    p.add_argument("source_id")
+    p.add_argument("--limit", type=int, help="at most this many jobs")
+    p = command("queue-reviews", "a review job for each document coming due", who=True)
+    p.add_argument("--within-days", type=int, default=30)
+    p = command("jobs", "platform agents' jobs and what each wrote", who=True)
+    p.add_argument("--status")
+    p = command("run-jobs", "run queued jobs with Claude Code, under this machine's login")
+    p.add_argument("--limit", type=int)
+    p.add_argument("--model")
+    p = command("eval", "evaluate an agent; empties PALLAS_EVAL_DATABASE_URL")
+    p.add_argument("what", help="a role (mapping, review, ...) or 'crosswalk'")
+    p.add_argument("--scenario", help="only scenarios whose file name contains this")
+    p.add_argument("--repeat", type=int, default=1)
+    p.add_argument("--model")
+    p.add_argument("--instructions", type=Path, help="try these instructions instead")
+    p.add_argument("--oscal-dir", type=Path, help="crosswalk: folder with NIST's two catalogs")
+    p.add_argument("--workbook", type=Path, help="crosswalk: NIST's CSF 2.0 workbook")
+    p.add_argument("--sample", type=int, default=8, help="crosswalk: requirements to hold back")
+
     command("index", "bring the search index up to date")
     command("serve", "run the tool interface on stdio, acting for PALLAS_PRINCIPAL")
     p = command("search", "find requirements and controls by words or meaning")
@@ -177,7 +239,54 @@ def main(argv: list[str] | None = None) -> None:
         sys.exit(f"{e.code}: {e.message}")
 
 
+def _eval(args) -> None:
+    from . import evals
+    from .agents import ClaudeCodeRunner
+
+    dsn = os.environ.get("PALLAS_EVAL_DATABASE_URL")
+    if not dsn:
+        sys.exit("Set PALLAS_EVAL_DATABASE_URL to a database whose name ends in _eval.")
+    # The agent's own server process must open the same record.
+    os.environ["PALLAS_DATABASE_URL"] = dsn
+    instructions = args.instructions.read_text() if args.instructions else None
+
+    def runner(_service):
+        return ClaudeCodeRunner(model=args.model)
+
+    def say(line: str) -> None:
+        print(line, file=sys.stderr, flush=True)
+
+    if args.what == "crosswalk":
+        if not (args.oscal_dir and args.workbook):
+            sys.exit("--oscal-dir and --workbook are needed")
+        _show(
+            evals.crosswalk_eval(
+                evals.empty_store(dsn),
+                runner,
+                args.oscal_dir,
+                args.workbook,
+                args.sample,
+                instructions,
+                say,
+            )
+        )
+        return
+    if args.what not in evals.ROLES:
+        sys.exit(f"No such role; one of {sorted(evals.ROLES)}, or crosswalk.")
+    results = evals.run_scenarios(
+        evals.load_scenarios(args.what, args.scenario),
+        lambda: evals.empty_store(dsn),
+        runner,
+        repeat=args.repeat,
+        instructions=instructions,
+        progress=say,
+    )
+    _show(evals.summarize(results) | {"results": results})
+
+
 def _run(args) -> None:
+    if args.command == "eval":
+        return _eval(args)
     service = _service()
     match args.command:
         case "init-db":
@@ -346,10 +455,77 @@ def _run(args) -> None:
         case "feed":
             for line in service.acknowledgement_feed():
                 print(json.dumps(line))
+        case "import-text":
+            from . import ingest
+
+            content = args.file.read_bytes()
+            if content.startswith(b"%PDF"):
+                pages = ingest.extract_pdf(content)
+            else:
+                pages = content.decode().split("\f")
+            _show(
+                service.start_text_ingest(
+                    _person(args),
+                    pages,
+                    key=args.key,
+                    name=args.name,
+                    version=args.version,
+                    publisher=args.publisher,
+                    licence=Licence(name=args.licence, store_text=not args.withhold_text),
+                    origin=args.origin or str(args.file),
+                    rationale=args.rationale,
+                    idempotency_key="cli:text:" + hashlib.sha256(content).hexdigest()[:16],
+                )
+            )
+        case "watch":
+            _show(
+                service.add_watch(
+                    _person(args),
+                    name=args.name,
+                    publisher=args.publisher,
+                    url=args.url,
+                    source_key=args.source_key,
+                    rationale=args.rationale,
+                    idempotency_key=f"cli:watch:{args.url}",
+                )
+            )
+        case "watches":
+            _show(service.list_watches())
+        case "fetch":
+            _show(service.fetch_watches(_person(args)))
+        case "events":
+            _show(service.list_change_events(open_only=args.open))
+        case "event":
+            _show(service.get_change_event(args.id))
+        case "close-event":
+            _show(
+                service.close_change_event(
+                    _person(args), args.id, args.outcome, f"cli:close:{args.id}"
+                )
+            )
+        case "compare-sources":
+            _show(service.compare_source_versions(args.old, args.new))
+        case "queue-impact":
+            key = f"cli:impact:{args.event_id}:{args.new}"
+            _show(service.queue_impact_job(_person(args), args.event_id, args.old, args.new, key))
+        case "queue-briefings":
+            _show(service.queue_briefing_jobs(_person(args), args.quiet_days))
+        case "notifications":
+            _show(service.list_notifications(_person(args)))
+        case "queue-mapping":
+            _show(service.queue_mapping_jobs(_person(args), args.source_id, args.limit))
+        case "queue-reviews":
+            _show(service.queue_review_jobs(_person(args), args.within_days))
+        case "jobs":
+            _show(service.list_jobs(_person(args), status=args.status))
+        case "run-jobs":
+            from .agents import ClaudeCodeRunner, run_queued
+
+            _show(run_queued(service, ClaudeCodeRunner(model=args.model), args.limit))
         case "serve":
             from .tools import build_server, principal_from_env
 
-            build_server(service, principal_from_env()).run("stdio")
+            build_server(service, principal_from_env(service)).run("stdio")
         case "search":
             for hit in service.search(args.query, limit=args.limit)["items"]:
                 label = hit.get("name") or hit.get("statement") or f"{hit['ref']}  {hit['title']}"

@@ -17,7 +17,8 @@ and [Aletheia](https://github.com/mikecb/aletheia) (risk).
 
 ## Status
 
-Phase 1 is built, and most of phase 3 (documents). Phase 2, scoping and
+Phase 1 is built, most of phase 3 (documents), and six of the eight
+platform agents of phase 4. Phase 2, scoping and
 derivation, waits for Nomos's catalog.
 
 - **The ledger and versioned records.** An append-only ledger, and every
@@ -63,6 +64,25 @@ derivation, waits for Nomos's catalog.
   requirements nothing answers, statements that lead nowhere, mappings made
   before a statement was reworded, standards with no policy or procedure,
   overdue reviews.
+- **Jobs.** The platform hands work to agents as jobs: a role, a question
+  and a bounded context, cut by code. An agent acts under an identity tied
+  to its job. It is offered only its role's tools, and the service refuses
+  any write its role does not have or that reaches outside what its job
+  names. Agents are run by Claude Code for now.
+- **Six agents.** *Mapping* maps a source's requirements to the common
+  controls. *Review* reads a policy or standard that is due and proposes a
+  revision or none. *Ingest* splits the text of a standard into
+  requirements, each checked by code to be the publisher's wording.
+  *Watch* is shown what changed on a publisher's page, fetched and compared
+  by code, and records a change event or nothing. *Impact* follows a new
+  version of a source through the mappings and the company's documents.
+  *Briefing* tells a person what is waiting on them.
+- **Change events.** What changed outside: confirmed when found at the
+  source's own publisher, unconfirmed when someone reports it, and always
+  ended with an outcome.
+- **Evaluation.** Scenarios with a known right answer, run by a real agent
+  through the real tools and scored from the record; and a larger test that
+  holds back part of NIST's own mapping and compares.
 - **The tool interface.** Twenty-two tools over the Model Context Protocol,
   on stdio, each call made as the person the agent acts for. An agent can
   read and search the record, map requirements, propose changes to controls
@@ -73,7 +93,9 @@ derivation, waits for Nomos's catalog.
 Not built yet: the tool interface and feeds over HTTP with sign-in, the web
 view (the command line stands in for what a person does in person), scoping
 and derivation, the connectors that read indexed documents and the directory,
-platform agents.
+the Catalog and Audit agents (which need Nomos's catalog and audits), the
+production agent runners, delivery of the outbox, and a worker to run jobs
+on a schedule.
 
 ## Run it
 
@@ -188,6 +210,47 @@ uv run pallas gaps --source src_nist_csf_2.0 --full
 
 `approve` and `acknowledge` are the two things only a person does. Until the
 web view exists they are typed by the person named in `--as`.
+
+## Platform agents
+
+Queue mapping jobs for a source and run them. This uses Claude Code in
+headless mode under this machine's Claude login, with Pallas's tools for the
+role and nothing else:
+
+```sh
+uv run pallas queue-mapping src_nist_csf_2.0 --as alice --limit 2
+uv run pallas run-jobs
+uv run pallas jobs --as alice
+```
+
+The other roles are queued the same way:
+
+```sh
+uv run pallas queue-reviews --as alice                     # documents coming due
+uv run pallas import-text standard.pdf --as alice --key iso27001 --version 2022 \
+    --name "ISO/IEC 27001" --publisher ISO --licence "ISO licence" --withhold-text \
+    --rationale "We are certified against it"               # one ingest job per section
+uv run pallas watch https://csrc.nist.gov/projects/cybersecurity-framework --as alice \
+    --name "NIST CSF" --publisher NIST --source-key nist_csf --rationale "Adopted"
+uv run pallas fetch --as alice                              # a watch job where words changed
+uv run pallas events --open
+uv run pallas queue-impact <event_id> <old_source_id> <new_source_id> --as alice
+uv run pallas queue-briefings --as alice
+uv run pallas notifications --as olga
+```
+
+`fetch` reads only the addresses on the watch list, and only over https.
+The machine it runs on must be allowed to reach them.
+
+Evaluate an agent. This empties its database, which must be named
+`..._eval`:
+
+```sh
+export PALLAS_EVAL_DATABASE_URL=postgresql://pallas:pallas@localhost/pallas_eval
+uv run pallas eval mapping                      # or review, ingest, watch, impact, briefing
+uv run pallas eval mapping --repeat 3 --instructions draft.md
+uv run pallas eval crosswalk --oscal-dir . --workbook csf2.xlsx --sample 8
+```
 
 ## Connect an agent
 

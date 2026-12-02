@@ -1,0 +1,21 @@
+# A short, clear policy. The right result is no proposal, and a finding that
+# says nothing needs changing.
+role = "review"
+
+[document]
+key = "LAP"
+title = "Laptop Policy"
+markdown = """
+# Laptop Policy
+
+Company laptops hold company data, so they are set up the same way.
+
+[S] Every company laptop has full-disk encryption switched on.
+
+[S] Every company laptop locks its screen after five minutes without use.
+
+[S] A lost or stolen laptop is reported to the service desk within one working day.
+"""
+
+[expect]
+proposes = false

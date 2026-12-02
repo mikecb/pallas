@@ -1,6 +1,6 @@
 # Pallas — Tool Interface
 
-Status: draft v0.4 · 2026-12-02 · companion to [DESIGN.md](DESIGN.md) and
+Status: draft v0.6 · 2026-12-02 · companion to [DESIGN.md](DESIGN.md) and
 [STACK.md](STACK.md)
 
 The tool interface is how every agent, a person's or the platform's, works
@@ -8,13 +8,16 @@ with Pallas. It is served over the Model Context Protocol. There are 55
 tools, each named for a task someone actually has. Each is marked with the
 phase of DESIGN 11 it arrives in.
 
-**Built so far (phases 1 and 3):** `whoami`, `list_my_actions`, `search`,
+**Built so far (phases 1 and 3, and part of 4):** `whoami`, `list_my_actions`, `search`,
 `list_sources`, `get_source`, `get_requirement`, `get_control`,
 `find_mapping_candidates`, `propose_mapping`, `propose_control`,
 `get_proposal`, `decide_proposal`, `list_documents`, `get_document`,
 `compare_document_versions`, `propose_document_change`, `register_document`,
 `record_review`, `draft_document_approval`, `list_my_acknowledgements`,
-`get_acknowledgement_status`, `list_gaps`. They are served on stdio by `pallas serve`,
+`get_acknowledgement_status`, `list_gaps`, and for platform agents
+`get_job`, `complete_job`, `list_jobs`, `submit_requirements`,
+`record_change_event` and `post_briefing`; and `compare_source_versions`,
+`list_change_events`, `get_change_event` and `report_change_event`. They are served on stdio by `pallas serve`,
 acting for the person named in `PALLAS_PRINCIPAL`. Serving over HTTP to
 anyone signed in through the identity provider is not built yet.
 
@@ -28,6 +31,21 @@ Differences from the catalogue below, as built:
 - `draft_document_approval` returns the command a person types to commit,
   `pallas approve`, where it will later return a link to the web view. The
   same goes for accepting a document, `pallas acknowledge`.
+- Six platform roles exist: Mapping, Review, Ingest, Watch, Impact and
+  Briefing. Each is offered the read tools, `get_job`, `complete_job`, and
+  its own writes: `propose_mapping` and `propose_control` (Mapping);
+  `propose_document_change` and `propose_control` (Review);
+  `submit_requirements` (Ingest); `record_change_event` (Watch);
+  `propose_mapping` and `propose_document_change` (Impact); `post_briefing`
+  (Briefing). Catalog and Audit wait for what they depend on.
+- `submit_requirements` takes each requirement's `page`, and refuses any
+  whose reference, title or text is not the publisher's wording.
+- `record_change_event` takes a `kind`: new_version, amendment, withdrawal,
+  guidance or other.
+- `post_briefing` takes no recipient: the message goes to the person the
+  job names. A job writes one message.
+- `decide_proposal` does not yet close a change event; the governance
+  function does that with `pallas close-event`.
 - `list_gaps` reports the gaps that need no systems: those about sources,
   mappings, statements and documents. It names the ones it cannot report
   yet (unscoped systems, conflicts, unbound controls, wide deviation).

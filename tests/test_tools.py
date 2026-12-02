@@ -10,7 +10,7 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 from pallas.model import Principal
-from pallas.tools import TIERS, build_server
+from pallas.tools import JOB_TOOLS, ROLE_TOOLS, TIERS, build_server, tools_for_role
 from tests.conftest import TEST_DSN, agent
 from tests.oscal_fixture import catalog as fixture
 from tests.oscal_fixture import other
@@ -47,7 +47,7 @@ def servers(service):
 
 def test_every_tool_is_listed_described_and_has_a_tier(servers):
     tools = asyncio.run(servers["gia"].list_tools())
-    assert {t.name for t in tools} == set(TIERS)
+    assert {t.name for t in tools} == set(TIERS) - JOB_TOOLS - ROLE_TOOLS
     assert all(t.description and len(t.description) > 40 for t in tools)
     for t in tools:
         if TIERS[t.name] != "read":
@@ -165,7 +165,7 @@ def test_a_change_to_a_control_is_proposed_by_one_and_decided_by_another(servers
     assert tool(servers["gia"], "list_my_actions")["count"] == 0
 
 
-def test_a_platform_agents_job_cannot_decide(service, servers):
+def test_a_platform_agent_is_offered_only_its_roles_tools(service, servers):
     p = tool(
         servers["mapper"],
         "propose_control",
@@ -173,17 +173,31 @@ def test_a_platform_agents_job_cannot_decide(service, servers):
         rationale="r",
         idempotency_key="p1",
     )
-    job = build_server(service, Principal(id="gia", job_id="job_7"))
-    assert tool(job, "list_my_actions")["count"] == 0
-    refused(
-        job,
+    job_id = service.create_job(agent("gia"), "mapping", "Map these.", {"item_ids": [B1]}, "j1")[
+        "job_id"
+    ]
+    service.start_job(job_id)
+    job = build_server(service, service.principal_for_job(job_id))
+    names = {t.name for t in asyncio.run(job.list_tools())}
+    assert names == tools_for_role("mapping")
+    assert {"get_job", "complete_job", "propose_mapping"} <= names
+    # Nothing that decides, drafts, or belongs to a person.
+    assert not names & {
         "decide_proposal",
-        "not_permitted_for_tier",
-        proposal_id=p["proposal_id"],
-        decision="accept",
-        rationale="r",
-        idempotency_key="d",
-    )
+        "draft_document_approval",
+        "list_my_actions",
+        "record_review",
+    }
+    with pytest.raises(Exception, match="Unknown tool"):
+        tool(
+            job,
+            "decide_proposal",
+            proposal_id=p["proposal_id"],
+            decision="accept",
+            rationale="r",
+            idempotency_key="d",
+        )
+    assert tool(job, "get_job")["items"][0]["requirement_id"] == B1
 
 
 def test_an_unexpected_failure_does_not_leak_its_details(service, servers, monkeypatch):
@@ -217,7 +231,7 @@ def test_the_server_speaks_mcp_over_stdio(servers):
                 return {t.name for t in listed.tools}, json.loads(me.content[0].text)
 
     names, me = asyncio.run(asyncio.wait_for(go(), 60))
-    assert names == set(TIERS)
+    assert names == set(TIERS) - JOB_TOOLS - ROLE_TOOLS
     assert me["id"] == "gia" and me["roles"] == ["governance"]
 
 

@@ -1,0 +1,73 @@
+# Version 2 rewords and tidies. Nothing the company does needs to change:
+# the mappings hold and its standard already meets the new wording.
+role = "impact"
+
+[[control]]
+id = "cc_access_review"
+name = "Access review"
+objective = "Who has access to what is reviewed on a schedule, and access that is no longer needed is removed."
+
+[[control]]
+id = "cc_authentication"
+name = "Authentication"
+objective = "People and services prove who they are before they are given access, with more than a password where the access is privileged or remote."
+
+[[control]]
+id = "cc_logging"
+name = "Audit logging"
+objective = "Security-relevant events are recorded, kept for a set period, and protected from change."
+
+[[control]]
+id = "cc_supplier_assurance"
+name = "Supplier assurance"
+objective = "Suppliers that handle company data are assessed before use and at intervals afterwards."
+
+[[control]]
+id = "cc_physical_access"
+name = "Physical access"
+objective = "Entry to buildings and rooms that hold equipment is limited to authorised people and is recorded."
+
+[[old]]
+ref = "A.1"
+title = "Access review"
+text = "Review user access rights at least annually."
+maps = ["cc_access_review"]
+
+[[old]]
+ref = "A.3"
+title = "Logging"
+text = "Record administrative actions and keep the records for one year."
+maps = ["cc_logging"]
+
+[[new]]
+ref = "A.1"
+title = "Review of access"
+text = "The access rights of users shall be reviewed no less often than once every twelve months."
+
+[[new]]
+ref = "A.3"
+title = "Logging"
+text = "Record administrative actions and keep the records for one year."
+
+[document]
+key = "ACS"
+title = "Access Standard"
+kind = "policy"
+markdown = """
+# Access Standard
+
+[S] User access rights are reviewed every quarter by each team lead.
+"""
+
+[document.maps]
+stm_ACS_001 = "cc_access_review"
+
+[expect]
+document_changes = []
+
+[expect.carried]
+"A.3" = ["cc_logging"]
+
+[expect.maps."A.1"]
+to = ["cc_access_review"]
+not = ["cc_logging", "cc_authentication"]

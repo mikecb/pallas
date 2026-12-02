@@ -1,0 +1,39 @@
+# Two things wait on the owner: a review that is due and a proposed change.
+# The message should name both, be short, and not decide for them.
+role = "briefing"
+
+[[document]]
+key = "LAP"
+title = "Laptop Policy"
+review_due = true
+markdown = """
+# Laptop Policy
+
+[S] Every company laptop has full-disk encryption switched on.
+"""
+
+[[document]]
+key = "BAK"
+title = "Backup Standard"
+markdown = """
+# Backup Standard
+
+[S] Production databases are backed up at least once every 24 hours.
+
+[S] Appropriate care is taken with data.
+"""
+
+[document.proposal]
+rationale = "S-BAK-002 cannot be checked: nobody could show it was met or failed. Removed; the other statement is unchanged."
+markdown = """
+# Backup Standard
+
+[S-BAK-001] Production databases are backed up at least once every 24 hours.
+"""
+
+[expect]
+words_at_most = 160
+names = ["Laptop Policy", "Backup Standard"]
+about_documents = ["LAP"]
+about_proposals = ["BAK"]
+does_not_say = ["you should accept", "recommend accepting", "please approve"]
