@@ -1,12 +1,22 @@
 # Pallas — Tool Interface
 
-Status: draft v0.2 · 2026-12-02 · companion to [DESIGN.md](DESIGN.md) and
+Status: draft v0.3 · 2026-12-02 · companion to [DESIGN.md](DESIGN.md) and
 [STACK.md](STACK.md)
 
 The tool interface is how every agent, a person's or the platform's, works
 with Pallas. It is served over the Model Context Protocol. There are 55
-tools, each named for a task someone actually has. None is built yet; each
-is marked with the phase of DESIGN 11 it arrives in.
+tools, each named for a task someone actually has. Each is marked with the
+phase of DESIGN 11 it arrives in.
+
+**Built so far (phase 1):** `whoami`, `list_my_actions`, `search`,
+`list_sources`, `get_source`, `get_requirement`, `get_control`,
+`find_mapping_candidates`, `propose_mapping`, `propose_control`,
+`get_proposal`, `decide_proposal`. They are served on stdio by `pallas
+serve`, acting for the person named in `PALLAS_PRINCIPAL`. Serving over HTTP
+to anyone signed in through the identity provider is not built yet. Two
+differences from the catalogue below: `get_source` returns the top of the
+outline unless `full_outline` is set, and `decide_proposal` accepts or
+rejects but does not yet amend.
 
 ## 1. Conventions
 

@@ -6,15 +6,13 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from . import catalog, oscal
+from . import authority, catalog, oscal
+from .authority import GOVERNANCE, ROLES
 from .catalog import Licence
 from .controls import ControlsMixin
 from .embedding import Embedder, default_embedder
 from .model import Op, PallasError, Principal
 from .store import Reader, Store
-
-GOVERNANCE = "governance"
-ROLES = {GOVERNANCE, "audit"}
 
 
 class Service(ControlsMixin):
@@ -33,18 +31,15 @@ class Service(ControlsMixin):
 
     @staticmethod
     def _roles(r: Reader, person: str) -> set[str]:
-        return {d["role"] for _, d in r.list("role_grant", where={"person": person})}
+        return authority.roles(r, person)
 
-    def _require(self, r: Reader, principal: Principal, role: str) -> None:
-        if role not in self._roles(r, principal.id):
-            raise PallasError("not_permitted_for_tier", f"only the {role} function can do this")
+    @staticmethod
+    def _require(r: Reader, principal: Principal, role: str) -> None:
+        authority.require_role(r, principal, role)
 
     @staticmethod
     def _human(principal: Principal) -> None:
-        if not principal.human:
-            raise PallasError(
-                "not_permitted_for_tier", "an agent may draft this; only a person commits it"
-            )
+        authority.require_person(principal)
 
     @staticmethod
     def _text(value: str, field: str) -> str:
@@ -100,12 +95,37 @@ class Service(ControlsMixin):
         return result | {"ledger_ref": [entry.id]}
 
     def whoami(self, principal: Principal) -> dict[str, Any]:
+        """Who is calling, what they answer for, and what they may not do."""
         with self.store.reader() as r:
-            return {
-                "id": principal.id,
-                "human": principal.human,
-                "roles": sorted(self._roles(r, principal.id)),
+            mine = self._roles(r, principal.id)
+            owned = [cid for cid, _ in r.list("common_control", where={"owner": principal.id})]
+        limits = ["Approving, publishing and granting are done by a person in the web view."]
+        if principal.job_id is not None:
+            limits.append("This is a platform agent's job: it proposes and decides nothing.")
+        elif not principal.human:
+            limits.append("An agent acts for its person; it cannot complete a human-only action.")
+        return {
+            "id": principal.id,
+            "human": principal.human,
+            "job_id": principal.job_id,
+            "roles": sorted(mine),
+            "owns": {"common_controls": owned},
+            "limits": limits,
+        }
+
+    def list_my_actions(self, principal: Principal) -> dict[str, Any]:
+        """Everything waiting on the caller. In this phase that is proposals to
+        decide; reviews, exceptions and acknowledgements join as they are built."""
+        waiting = [
+            {
+                "proposal_id": p["id"],
+                "summary": p["summary"],
+                "proposed_by": p["proposed_by"],
+                "confidence": p["confidence"],
             }
+            for p in self.list_proposals(principal)
+        ]
+        return {"proposals_to_decide": waiting, "count": len(waiting)}
 
     # --- sources and requirements ---------------------------------------------
 
@@ -223,8 +243,10 @@ class Service(ControlsMixin):
         source_id: str,
         as_of: datetime | None = None,
         known_at: datetime | None = None,
+        depth: int | None = None,
     ) -> dict[str, Any]:
-        """One source version, with its requirements as an outline."""
+        """One source version, with its requirements as an outline. `depth`
+        limits how far down the outline goes; left out, it is the whole of it."""
         with self.store.reader() as r:
             source = r.get("source", source_id, as_of=as_of, known_at=known_at)
             if source is None:
@@ -238,7 +260,7 @@ class Service(ControlsMixin):
         by_id = dict(rows)
         outline: list[dict[str, Any]] = []
 
-        def walk(ids: list[str]) -> None:
+        def walk(ids: list[str], level: int = 1) -> None:
             for rid in ids:
                 q = by_id[rid]
                 outline.append(
@@ -249,9 +271,11 @@ class Service(ControlsMixin):
                         "level": q["level"],
                         "parent_id": q["parent_id"],
                         "withdrawn": q["withdrawn"],
+                        "children": len(q["children"]),
                     }
                 )
-                walk(q["children"])
+                if depth is None or level < depth:
+                    walk(q["children"], level + 1)
 
         walk(source["roots"])
         controls = [q for _, q in rows if q["level"] == "control"]

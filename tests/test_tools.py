@@ -1,0 +1,220 @@
+"""The tool interface, called the way an agent calls it (TOOLS.md)."""
+
+import asyncio
+import json
+import os
+import sys
+
+import pytest
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+
+from pallas.model import Principal
+from pallas.tools import TIERS, build_server
+from tests.conftest import TEST_DSN, agent
+from tests.oscal_fixture import catalog as fixture
+from tests.oscal_fixture import other
+from tests.test_controls import ingest
+
+B1 = "req_outcomes_3_id.am-01"
+
+
+def tool(server, name, **args):
+    async def go():
+        return await server.call_tool(name, args)
+
+    result = asyncio.run(go())
+    content = result[0] if isinstance(result, tuple) else result
+    content = getattr(content, "content", content)
+    return json.loads(content[0].text)
+
+
+def refused(server, name, code, **args):
+    with pytest.raises(Exception, match=f"^(Error executing tool {name}: )?{code}: ") as e:
+        tool(server, name, **args)
+    return str(e.value)
+
+
+@pytest.fixture
+def servers(service):
+    """gia is in the governance function; dana will own a control; mapper is
+    someone's agent with no role."""
+    ingest(service, fixture(), "a")
+    ingest(service, other(), "b", key="outcomes", name="Outcomes")
+    service.seed_controls(agent("gia"), "src_example_1.0", "Start from A", "seed")
+    return {who: build_server(service, Principal(id=who)) for who in ("gia", "dana", "mapper")}
+
+
+def test_every_tool_is_listed_described_and_has_a_tier(servers):
+    tools = asyncio.run(servers["gia"].list_tools())
+    assert {t.name for t in tools} == set(TIERS)
+    assert all(t.description and len(t.description) > 40 for t in tools)
+    for t in tools:
+        if TIERS[t.name] != "read":
+            assert {"rationale", "idempotency_key"} <= set(t.input_schema["required"]), t.name
+        # Who is calling comes from the connection, never from an argument.
+        assert not {"principal", "as", "user", "owner_id"} & set(t.input_schema["properties"])
+
+
+def test_whoami_and_what_is_waiting(servers):
+    me = tool(servers["gia"], "whoami")
+    assert (me["id"], me["human"], me["roles"]) == ("gia", False, ["governance"])
+    assert tool(servers["mapper"], "whoami")["roles"] == []
+    assert tool(servers["gia"], "list_my_actions") == {"proposals_to_decide": [], "count": 0}
+
+
+def test_reading_sources_and_requirements(servers):
+    s = servers["mapper"]
+    sources = tool(s, "list_sources")["items"]
+    assert [x["id"] for x in sources] == ["src_example_1.0", "src_outcomes_3"]
+
+    top = tool(s, "get_source", source_id="src_example_1.0")
+    assert [(o["ref"], o["children"]) for o in top["outline"]] == [("AC", 2)]
+    full = tool(s, "get_source", source_id="src_example_1.0", full_outline=True)
+    assert len(full["outline"]) == 5
+
+    q = tool(s, "get_requirement", requirement_id="req_example_1.0_ac-1")
+    assert q["untrusted_text"].startswith("a. Require approval")
+    assert [c["ref"] for c in q["children"]] == ["AC-1(1)", "AC-1(2)"]
+    refused(s, "get_requirement", "not_found", requirement_id="req_missing")
+
+
+def test_the_past_can_be_asked_for_and_a_bad_date_is_refused(servers):
+    s = servers["mapper"]
+    assert tool(s, "list_sources", known_at="2020-01-01")["items"] == []
+    assert tool(s, "list_sources", known_at="2100-01-01T00:00:00+00:00")["items"] != []
+    message = refused(s, "list_sources", "invalid_input", as_of="last tuesday")
+    assert "as_of" in message
+
+
+def test_search_finds_requirements_and_controls(servers):
+    found = tool(servers["mapper"], "search", query="approve new accounts")
+    kinds = {i["kind"] for i in found["items"]}
+    assert {"requirement", "common_control"} <= kinds
+    assert any(i["id"] == B1 for i in found["items"])
+    only = tool(servers["mapper"], "search", query="accounts", kinds=["common_control"])
+    assert {i["kind"] for i in only["items"]} == {"common_control"}
+
+
+def test_an_agent_maps_a_requirement_from_candidates(servers):
+    s = servers["mapper"]
+    found = tool(s, "find_mapping_candidates", requirement_id=B1)
+    top = found["candidates"][0]["common_control_id"]
+    assert top == "cc_ac-1"
+    result = tool(
+        s,
+        "propose_mapping",
+        requirement_id=B1,
+        common_control_id=top,
+        relationship="subset_of",
+        confidence=0.8,
+        rationale="Approval of new accounts is part of account management.",
+        idempotency_key="job:map:1",
+    )
+    assert result["outcome"] == "applied" and result["ledger_ref"]
+    refs = [m["ref"] for m in tool(s, "get_control", control_id="cc_ac-1")["mappings"]]
+    assert refs == ["AC-1", "ID.AM-01"]
+    again = tool(s, "find_mapping_candidates", requirement_id=B1)
+    assert [m["common_control_id"] for m in again["already_mapped"]] == ["cc_ac-1"]
+    refused(
+        s,
+        "propose_mapping",
+        "invalid_input",
+        requirement_id=B1,
+        common_control_id="cc_ac-1",
+        rationale="r",
+        idempotency_key="k",
+    )
+
+
+def test_a_change_to_a_control_is_proposed_by_one_and_decided_by_another(servers):
+    change = {"type": "activate", "common_control_id": "cc_ac-1", "owner": "dana"}
+    p = tool(
+        servers["mapper"],
+        "propose_control",
+        change=change,
+        rationale="An adopted source will map here.",
+        idempotency_key="p1",
+    )
+    assert p["outcome"] == "proposed" and p["decided_by"] == "role:governance"
+
+    # It waits on governance, not on its proposer or the future owner.
+    assert tool(servers["mapper"], "list_my_actions")["count"] == 0
+    assert tool(servers["dana"], "list_my_actions")["count"] == 0
+    [waiting] = tool(servers["gia"], "list_my_actions")["proposals_to_decide"]
+    assert waiting["summary"] == "Activate cc_ac-1 with owner dana"
+    assert tool(servers["mapper"], "get_proposal", proposal_id=p["proposal_id"])["state"] == "open"
+
+    args = {"proposal_id": p["proposal_id"], "decision": "accept", "rationale": "Agreed"}
+    refused(
+        servers["mapper"], "decide_proposal", "not_permitted_for_tier", idempotency_key="d0", **args
+    )
+    done = tool(servers["gia"], "decide_proposal", idempotency_key="d1", **args)
+    assert done["state"] == "accepted"
+    assert tool(servers["dana"], "whoami")["owns"] == {"common_controls": ["cc_ac-1"]}
+
+    # From now on changes to that control wait on its owner.
+    reword = {"type": "add_sub_control", "common_control_id": "cc_ac-1"}
+    reword |= {"statement": "New accounts are approved.", "control_type": "preventive"}
+    p2 = tool(
+        servers["mapper"], "propose_control", change=reword, rationale="r", idempotency_key="p2"
+    )
+    assert p2["decided_by"] == "dana"
+    assert tool(servers["dana"], "list_my_actions")["count"] == 1
+    assert tool(servers["gia"], "list_my_actions")["count"] == 0
+
+
+def test_a_platform_agents_job_cannot_decide(service, servers):
+    p = tool(
+        servers["mapper"],
+        "propose_control",
+        change={"type": "activate", "common_control_id": "cc_ac-2", "owner": "omar"},
+        rationale="r",
+        idempotency_key="p1",
+    )
+    job = build_server(service, Principal(id="gia", job_id="job_7"))
+    assert tool(job, "list_my_actions")["count"] == 0
+    refused(
+        job,
+        "decide_proposal",
+        "not_permitted_for_tier",
+        proposal_id=p["proposal_id"],
+        decision="accept",
+        rationale="r",
+        idempotency_key="d",
+    )
+
+
+def test_an_unexpected_failure_does_not_leak_its_details(service, servers, monkeypatch):
+    def broken(*a, **k):
+        raise RuntimeError("password=hunter2 at 10.0.0.5")
+
+    monkeypatch.setattr(service, "get_control", broken)
+    server = build_server(service, Principal(id="mapper"))
+    with pytest.raises(Exception) as e:  # noqa: B017 - whatever the SDK raises
+        tool(server, "get_control", control_id="cc_ac-1")
+    assert "hunter2" not in str(e.value) and "10.0.0.5" not in str(e.value)
+
+
+def test_the_server_speaks_mcp_over_stdio(servers):
+    """A real client, a real subprocess: the way Claude Code connects."""
+    env = os.environ | {
+        "PALLAS_DATABASE_URL": TEST_DSN,
+        "PALLAS_PRINCIPAL": "gia",
+        "PALLAS_EMBEDDER": "hashing",
+    }
+    params = StdioServerParameters(
+        command=sys.executable, args=["-m", "pallas.cli", "serve"], env=env
+    )
+
+    async def go():
+        async with stdio_client(params) as (read, write):
+            async with ClientSession(read, write) as session:
+                await session.initialize()
+                listed = await session.list_tools()
+                me = await session.call_tool("whoami", {})
+                return {t.name for t in listed.tools}, json.loads(me.content[0].text)
+
+    names, me = asyncio.run(asyncio.wait_for(go(), 60))
+    assert names == set(TIERS)
+    assert me["id"] == "gia" and me["roles"] == ["governance"]

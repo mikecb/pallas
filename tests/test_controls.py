@@ -441,8 +441,16 @@ def test_what_is_already_mapped_is_not_a_candidate(seeded):
 
 
 def test_the_index_follows_the_controls_and_embeds_only_what_changed(seeded):
-    assert seeded.refresh_index() == {"common_controls": 2, "written": 2, "model": "hashing-256"}
-    assert seeded.refresh_index()["written"] == 0
+    only = ("common_control",)
+    assert seeded.refresh_index(only) == {
+        "common_controls": 2,
+        "written": 2,
+        "model": "hashing-256",
+    }
+    assert seeded.refresh_index(only)["written"] == 0
+    # Every kind that can be searched: 2 controls, no sub-controls, 10 requirements.
+    everything = seeded.refresh_index()
+    assert (everything["requirements"], everything["written"]) == (10, 10)
     p = seeded.propose_control(
         agent("gia"),
         {

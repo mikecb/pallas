@@ -9,6 +9,7 @@ dependencies = [
     "jsonschema>=4.21",
     "regex>=2026.11.30",
     "openpyxl>=3.1.5",
+    "mcp>=2.3,<3",
 ]
 
 [project.scripts]

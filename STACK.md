@@ -437,7 +437,11 @@ not before.
   `fastembed`; 300 controls embed in under a second on CPU. The index holds
   one vector per common control, with the model's name, and is refilled when
   a control's wording or the model changes. pgvector is installed in its own
-  schema, `ext`, because only a superuser can install it.
+  schema, `ext`, because only a superuser can install it. Since the tool
+  interface was built the index also holds sub-controls and requirements,
+  for `search`. Requirements are long: the 1,441 from the two NIST sources
+  take about a minute to embed the first time, on the caller's request.
+  That belongs in the worker once there is one.
 
   The embedding model sits behind a two-function interface (embed these
   texts; which model are you). The default is a small open-weights model that
