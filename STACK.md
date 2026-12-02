@@ -1,6 +1,6 @@
 # Pallas — Stack
 
-Status: draft v0.2 · 2026-12-02 · companion to [DESIGN.md](DESIGN.md)
+Status: draft v0.3 · 2026-12-02 · companion to [DESIGN.md](DESIGN.md)
 
 Nothing is built yet. This document says how Pallas will be built and why;
 where it says "is", read "will be".
@@ -18,7 +18,7 @@ where it says "is", read "will be".
 | Derivation | A pure function over one system's inputs, recomputed when an input changes |
 | Feeds | Read-only HTTP, JSON Lines, a snapshot and a change log by cursor; specified in FEEDS.md. The convention for all three siblings |
 | Mapping candidates | Embeddings in Postgres (pgvector) beside full-text search, from the start |
-| Shared code with the siblings | Copied for now; extracted once it stops changing |
+| Shared code with the siblings | Copied; a piece is extracted when the same fix is needed in all three |
 | Outside text | Fetched and stored by deterministic code; agents read the stored copy |
 | Tool interface | MCP server, task-level tools (a TOOLS.md to follow) |
 | Agent runtime | Pluggable, as Aletheia's: Claude Code for testing; Claude API and Claude Managed Agents for production |
@@ -293,8 +293,10 @@ In order of preference:
    pypdf, the Ingest agent proposes the split into requirements, and the
    result is a proposal for a person, with the page of the original beside
    each requirement. pypdf is on trial: phase 1 runs it on PCI DSS and one
-   ISO standard, and it is replaced by a layout-aware extractor only if
-   tables and numbering come out wrong.
+   ISO standard. If tables and numbering come out wrong it is replaced by a
+   layout-aware extractor that runs locally (Docling and pdfplumber are the
+   candidates), so that licensed text stays inside the company. Pages are
+   not sent to a model to be read.
 
 The third is where errors will come from: tables, footnotes and numbering
 do not survive extraction reliably. Ingestion from PDF is therefore never
@@ -325,7 +327,9 @@ The transport described here is the convention for all three siblings.
 Nomos and Aletheia write their FEEDS.md to the same shape (HTTP, JSON Lines,
 snapshot and changes by cursor, as-of reads, a schema version on every
 line), so that one reader pattern serves every feed. What the records
-contain remains each publisher's to define.
+contain remains each publisher's to define. The convention is written out on
+its own, for the other two designs, in
+[FEED-CONVENTION.md](FEED-CONVENTION.md).
 
 **Published**, each as two read-only HTTP endpoints returning JSON Lines:
 
@@ -422,11 +426,12 @@ not before.
   same thing in different words, which is exactly what word search misses.
 
   The embedding model sits behind a two-function interface (embed these
-  texts; which model are you). The default is an open-weights model run in
-  the worker, for two reasons: Claude's provider does not offer one, so the
+  texts; which model are you). The default is a small open-weights model that
+  runs on CPU in the worker, for two reasons: Claude's provider does not offer one, so the
   alternative is a second vendor; and some source text is licensed and
-  should not be sent to another party to be embedded. Which model is open
-  (12). Embeddings only ever propose candidates. No mapping, scoping result
+  should not be sent to another party to be embedded. It is replaced by a
+  larger one only if the Mapping evaluation shows good candidates being
+  missed (12). Embeddings only ever propose candidates. No mapping, scoping result
   or expected control depends on one.
 
 ### 9.3 Evaluation
@@ -511,18 +516,17 @@ generated catalogs, systems and rules:
 
 ## 12. Open questions
 
-1. **Which embedding model.** An open-weights model run in the worker is the
-   default. Which one, and whether it handles legal and standards text well
-   enough, is to be measured with the Mapping evaluation: recall of the
-   held-back crosswalk answers among the candidates.
-2. **PDF extraction.** The pypdf trial on PCI DSS and one ISO standard in
-   phase 1 decides whether a layout-aware extractor is needed.
-3. **Hosted agents.** Whether unpublished policy text and exception requests
-   may pass through a hosted agent session. For the governance function,
-   before the Managed Agents backend is used in production.
-4. **When to extract shared code.** The ledger, authority check, agent
-   runner, sign-in and now the feed reader exist in three repositories.
-   They are copied until the second copy stops moving.
+Nothing is left to decide by choice. Three things are settled by what
+happens:
+
+1. **Whether the small embedding model is enough.** Measured in the Mapping
+   evaluation as recall of the held-back crosswalk answers among the
+   candidates. The first model is picked at build time.
+2. **Whether pypdf is enough.** The phase 1 trial on PCI DSS and one ISO
+   standard.
+3. **Hosted agents.** The governance function rules, before production, on
+   whether unpublished policy text and exception requests may pass through a
+   hosted agent session. Both backends are built in the meantime.
 
 ## 13. Decisions taken since the first draft
 
@@ -530,7 +534,8 @@ generated catalogs, systems and rules:
 |---|---|
 | OSCAL library | None; Pallas owns its models |
 | Mapping candidates | Embeddings from the start, beside full-text search and published crosswalks |
-| PDF reading | pypdf, on trial in phase 1 |
-| Feed transport | Pallas's is the convention for all three siblings |
-| Shared code | Copy now, extract later |
+| Embedding model | A small open-weights model on CPU in the worker; a larger one only on evidence |
+| PDF reading | pypdf, on trial in phase 1; a local layout-aware extractor if it fails |
+| Feed transport | Pallas's is the convention for all three siblings; written up in FEED-CONVENTION.md |
+| Shared code | Copied. A piece is extracted the first time the same fix is needed in all three copies |
 | Hosted agents | Both backends built; the governance function decides before production |
