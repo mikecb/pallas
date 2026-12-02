@@ -1,6 +1,6 @@
 # Pallas — Stack
 
-Status: draft v0.8 · 2026-12-02 · companion to [DESIGN.md](DESIGN.md),
+Status: draft v0.9 · 2026-12-03 · companion to [DESIGN.md](DESIGN.md),
 [TOOLS.md](TOOLS.md) and [FEEDS.md](FEEDS.md)
 
 Nothing is built yet. This document says how Pallas will be built and why;
@@ -566,6 +566,28 @@ The web view is server-rendered pages from the same process, with no client
 framework. It shows text written by others as text, never as markup, and
 carries a restrictive content security policy. Document pages are the one
 place Markdown is rendered, with raw HTML disabled in the parser.
+
+As built, sign-in is Aletheia's, copied (`pallas/auth.py`): any OpenID
+Connect provider, configured by its issuer; a token must be signed by a key
+the provider publishes, with an asymmetric method, for this service, and
+unexpired; one claim, the verified email by default, names the person.
+
+- **The tool interface over HTTP** (`pallas serve --http`) takes a bearer
+  token on every request, reading included, and makes each call as whoever
+  it names. It answers only to its published hostname and to the local
+  machine. A token an agent carries is never a person's own sign-in.
+- **The web view** (`pallas web`) signs a person in with the
+  authorization-code flow. The session is a signed cookie that lasts eight
+  hours. Approving needs a sign-in no more than 15 minutes old; an older
+  session is sent back to the provider to sign in again. Each approval shows
+  exactly what would be published, and says so if the draft has changed
+  since. Accepting a document records the version the page showed; if a
+  newer one was published meanwhile, the person is asked to read it.
+- **Documents are rendered** from Markdown with raw HTML switched off, under
+  a content security policy that allows no scripts.
+- **Feeds** are served by the web process to a service whose token names an
+  identity the governance function has granted that feed. A browser session
+  is not such a grant. Only the acknowledgements snapshot exists so far.
 
 ## 11. Deployment and testing
 

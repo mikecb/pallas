@@ -18,8 +18,9 @@ phase of DESIGN 11 it arrives in.
 `get_job`, `complete_job`, `list_jobs`, `submit_requirements`,
 `record_change_event` and `post_briefing`; and `compare_source_versions`,
 `list_change_events`, `get_change_event` and `report_change_event`. They are served on stdio by `pallas serve`,
-acting for the person named in `PALLAS_PRINCIPAL`. Serving over HTTP to
-anyone signed in through the identity provider is not built yet.
+acting for the person named in `PALLAS_PRINCIPAL`, and over HTTP by `pallas
+serve --http` to anyone carrying a token from the company's identity
+provider.
 
 Differences from the catalogue below, as built:
 
@@ -29,8 +30,8 @@ Differences from the catalogue below, as built:
   `new` to start a document. A new document is decided by the governance
   function, since it has no owner until it exists.
 - `draft_document_approval` returns the command a person types to commit,
-  `pallas approve`, where it will later return a link to the web view. The
-  same goes for accepting a document, `pallas acknowledge`.
+  `pallas approve`. With the web view running, the approver finds it under
+  Approvals; the tool does not yet return that link.
 - Six platform roles exist: Mapping, Review, Ingest, Watch, Impact and
   Briefing. Each is offered the read tools, `get_job`, `complete_job`, and
   its own writes: `propose_mapping` and `propose_control` (Mapping);

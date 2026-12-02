@@ -110,15 +110,44 @@ def _when(value: str | None, field: str) -> datetime | None:
     return at if at.tzinfo else at.replace(tzinfo=UTC)
 
 
-def build_server(service: Service, principal: Principal) -> MCPServer:
-    """The tool interface for one connection, every call made as `principal`.
+def build_server(
+    service: Service,
+    principal: Principal | None = None,
+    token_verifier=None,
+    auth=None,
+) -> MCPServer:
+    """The tool interface. With a `principal`, every call is made as that
+    principal: a local connection, or one platform agent's job. Without one,
+    the server is for HTTP: each request carries a bearer token from the
+    company's identity provider, and the call is made as whoever it names.
     The caller never passes an identity as an argument."""
-    is_job = principal.job_id is not None
-    server = MCPServer("pallas", instructions=AGENT_INSTRUCTIONS if is_job else INSTRUCTIONS)
+    fixed = principal
+    is_job = fixed is not None and fixed.job_id is not None
+    server = MCPServer(
+        "pallas",
+        instructions=AGENT_INSTRUCTIONS if is_job else INSTRUCTIONS,
+        **({"token_verifier": token_verifier, "auth": auth} if token_verifier else {}),
+    )
+    ME = object()  # stands for whoever is calling, worked out at each call
+
+    def who() -> Principal:
+        if fixed is not None:
+            return fixed
+        from mcp.server.auth.middleware.auth_context import get_access_token
+
+        token = get_access_token()
+        if token is None or not token.subject:
+            raise ToolError("not_signed_in: this request carries no valid sign-in")
+        # A token an agent carries is never a person's own sign-in.
+        return Principal(id=token.subject, human=False)
 
     def call(fn, *args, **kwargs) -> dict:
+        me = who()
         try:
-            return fn(*args, **kwargs)
+            return fn(
+                *(me if a is ME else a for a in args),
+                **{k: me if v is ME else v for k, v in kwargs.items()},
+            )
         except PallasError as e:
             # A ToolError's text reaches the agent; anything unexpected is masked.
             where = f" ({e.field})" if e.field else ""
@@ -130,13 +159,13 @@ def build_server(service: Service, principal: Principal) -> MCPServer:
     def whoami() -> dict:
         """Who you are acting for: identity, roles, the common controls owned,
         and what you may not do. Call this first."""
-        return call(service.whoami, principal)
+        return call(service.whoami, ME)
 
     @server.tool()
     def list_my_actions() -> dict:
         """Everything waiting on you: the proposals that are yours to decide,
         each with a one-line summary."""
-        return call(service.list_my_actions, principal)
+        return call(service.list_my_actions, ME)
 
     @server.tool()
     def search(
@@ -256,7 +285,7 @@ def build_server(service: Service, principal: Principal) -> MCPServer:
         to meet. To remove, give only `remove_mapping_id`."""
         return call(
             service.propose_mapping,
-            principal,
+            ME,
             requirement_id=requirement_id,
             statement_id=statement_id,
             common_control_id=common_control_id,
@@ -290,9 +319,7 @@ def build_server(service: Service, principal: Principal) -> MCPServer:
         - `retire_sub_control`: `sub_control_id`
 
         A sub-control is one specific thing that can be checked."""
-        return call(
-            service.propose_control, principal, change, rationale, idempotency_key, confidence
-        )
+        return call(service.propose_control, ME, change, rationale, idempotency_key, confidence)
 
     # --- proposals ---
 
@@ -301,7 +328,7 @@ def build_server(service: Service, principal: Principal) -> MCPServer:
         """One proposal: the change, a one-line summary, who made it and why,
         who decides, and its state. The text of a document draft is shown
         only to those with a part in it."""
-        return call(service.get_proposal, proposal_id, principal)
+        return call(service.get_proposal, proposal_id, ME)
 
     @server.tool()
     def decide_proposal(
@@ -313,9 +340,7 @@ def build_server(service: Service, principal: Principal) -> MCPServer:
         """Accept or reject a proposal that is yours to decide: as the owner
         of the control it concerns, or in the governance function where the
         control has no owner yet. Call this on your person's instruction."""
-        return call(
-            service.decide_proposal, principal, proposal_id, decision, rationale, idempotency_key
-        )
+        return call(service.decide_proposal, ME, proposal_id, decision, rationale, idempotency_key)
 
     # --- documents ---
 
@@ -339,7 +364,7 @@ def build_server(service: Service, principal: Principal) -> MCPServer:
         a permanent identifier written like [S-ACC-014]; and, if you have a
         role in it, the draft in progress with what it changes. For an
         indexed document, where it is kept. `version` reads an earlier one."""
-        return call(service.get_document, document_id, principal, version)
+        return call(service.get_document, document_id, ME, version)
 
     @server.tool()
     def compare_document_versions(
@@ -349,9 +374,7 @@ def build_server(service: Service, principal: Principal) -> MCPServer:
         versions of a policy or standard, or between a version and its draft,
         and whether the later one asks its audience to accept again. Use 0
         as `from_version` to compare with nothing."""
-        return call(
-            service.compare_document_versions, document_id, from_version, to_version, principal
-        )
+        return call(service.compare_document_versions, document_id, from_version, to_version, ME)
 
     @server.tool()
     def propose_document_change(
@@ -382,7 +405,7 @@ def build_server(service: Service, principal: Principal) -> MCPServer:
         identifier."""
         return call(
             service.propose_document_change,
-            principal,
+            ME,
             document_id=document_id,
             new=new,
             markdown=markdown,
@@ -399,7 +422,7 @@ def build_server(service: Service, principal: Principal) -> MCPServer:
         `owner`, and optionally `implements` (the standard it implements),
         `audience` and `review_interval_days`. One with no standard above it
         is recorded and flagged as an orphan."""
-        return call(service.register_document, principal, document, rationale, idempotency_key)
+        return call(service.register_document, ME, document, rationale, idempotency_key)
 
     @server.tool()
     def record_review(
@@ -412,9 +435,7 @@ def build_server(service: Service, principal: Principal) -> MCPServer:
         `no_change` moves the next review on by the review interval;
         `revision` records that a new version is being written and leaves the
         review due. Call this on your person's instruction."""
-        return call(
-            service.record_review, principal, document_id, outcome, rationale, idempotency_key
-        )
+        return call(service.record_review, ME, document_id, outcome, rationale, idempotency_key)
 
     @server.tool()
     def draft_document_approval(
@@ -431,7 +452,7 @@ def build_server(service: Service, principal: Principal) -> MCPServer:
         (YYYY-MM-DD) may be later than today, to give people time."""
         return call(
             service.draft_document_approval,
-            principal,
+            ME,
             document_id,
             effective_from=effective_from,
             retire=retire,
@@ -456,7 +477,7 @@ def build_server(service: Service, principal: Principal) -> MCPServer:
         """The documents your person is asked to accept and has not, with
         what changed since the version they last accepted and how they accept
         it. You cannot accept for them."""
-        return call(service.list_my_acknowledgements, principal)
+        return call(service.list_my_acknowledgements, ME)
 
     @server.tool()
     def get_acknowledgement_status(document_id: str) -> dict:
@@ -464,7 +485,7 @@ def build_server(service: Service, principal: Principal) -> MCPServer:
         of them, by unit. Names of those who have not are shown to the
         document's owner and the governance function, and to a manager for
         their own people."""
-        return call(service.get_acknowledgement_status, principal, document_id)
+        return call(service.get_acknowledgement_status, ME, document_id)
 
     # --- platform jobs ---
 
@@ -472,7 +493,7 @@ def build_server(service: Service, principal: Principal) -> MCPServer:
     def get_job() -> dict:
         """Your job: its question and the things it is about, each with its
         text and what is already recorded. Call this first."""
-        return call(service.get_job, principal)
+        return call(service.get_job, ME)
 
     @server.tool()
     def complete_job(
@@ -488,7 +509,7 @@ def build_server(service: Service, principal: Principal) -> MCPServer:
         missed nothing important. Call it even if you found nothing."""
         return call(
             service.complete_job,
-            principal,
+            ME,
             summary,
             examined,
             findings,
@@ -507,9 +528,7 @@ def build_server(service: Service, principal: Principal) -> MCPServer:
         naming the requirement, if its wording is not the publisher's or its
         page is outside the section. What passes becomes a proposal for a
         person."""
-        return call(
-            service.submit_requirements, principal, requirements, rationale, idempotency_key
-        )
+        return call(service.submit_requirements, ME, requirements, rationale, idempotency_key)
 
     @server.tool()
     def record_change_event(
@@ -526,7 +545,7 @@ def build_server(service: Service, principal: Principal) -> MCPServer:
         the page alone."""
         return call(
             service.record_change_event,
-            principal,
+            ME,
             kind=kind,
             summary=summary,
             confidence=confidence,
@@ -543,7 +562,7 @@ def build_server(service: Service, principal: Principal) -> MCPServer:
         gives. You do not choose who receives it."""
         return call(
             service.post_briefing,
-            principal,
+            ME,
             subject=subject,
             body=body,
             about=about,
@@ -579,7 +598,7 @@ def build_server(service: Service, principal: Principal) -> MCPServer:
         as unconfirmed until the publisher's own page bears it out."""
         return call(
             service.report_change_event,
-            principal,
+            ME,
             summary=summary,
             rationale=rationale,
             source_key=source_key,
@@ -594,11 +613,11 @@ def build_server(service: Service, principal: Principal) -> MCPServer:
     ) -> dict:
         """Platform agents' jobs: what each was asked, how it ended, and every
         change it made. For the governance function and audit."""
-        return call(lambda: {"items": service.list_jobs(principal, role, status)})
+        return call(lambda: {"items": service.list_jobs(who(), role, status)})
 
     if is_job:
         with service.store.reader() as r:
-            role = (r.get("job", principal.job_id) or {}).get("role")
+            role = (r.get("job", fixed.job_id) or {}).get("role")
         offered = tools_for_role(role) if role else set()
         for name in set(TIERS) - offered:
             server.remove_tool(name)
