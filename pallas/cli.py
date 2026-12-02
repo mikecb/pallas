@@ -172,6 +172,22 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--withhold-text", action="store_true")
     p.add_argument("--origin")
     p.add_argument("--rationale", required=True)
+    p = command("watch", "put a publisher's page or feed on the watch list", who=True)
+    p.add_argument("url")
+    p.add_argument("--name", required=True)
+    p.add_argument("--publisher", required=True)
+    p.add_argument("--source-key", help="the key of the source it is about, e.g. nist_csf")
+    p.add_argument("--rationale", required=True)
+    command("watches", "the watch list")
+    command(
+        "fetch", "read every address on the watch list and queue jobs for what changed", who=True
+    )
+    p = command("events", "change events")
+    p.add_argument("--open", action="store_true")
+    command("event", "one change event").add_argument("id")
+    p = command("close-event", "record how a change event ended", who=True)
+    p.add_argument("id")
+    p.add_argument("outcome")
     p = command("queue-mapping", "cut a source's unmapped requirements into mapping jobs", who=True)
     p.add_argument("source_id")
     p.add_argument("--limit", type=int, help="at most this many jobs")
@@ -445,6 +461,32 @@ def _run(args) -> None:
                     origin=args.origin or str(args.file),
                     rationale=args.rationale,
                     idempotency_key="cli:text:" + hashlib.sha256(content).hexdigest()[:16],
+                )
+            )
+        case "watch":
+            _show(
+                service.add_watch(
+                    _person(args),
+                    name=args.name,
+                    publisher=args.publisher,
+                    url=args.url,
+                    source_key=args.source_key,
+                    rationale=args.rationale,
+                    idempotency_key=f"cli:watch:{args.url}",
+                )
+            )
+        case "watches":
+            _show(service.list_watches())
+        case "fetch":
+            _show(service.fetch_watches(_person(args)))
+        case "events":
+            _show(service.list_change_events(open_only=args.open))
+        case "event":
+            _show(service.get_change_event(args.id))
+        case "close-event":
+            _show(
+                service.close_change_event(
+                    _person(args), args.id, args.outcome, f"cli:close:{args.id}"
                 )
             )
         case "queue-mapping":

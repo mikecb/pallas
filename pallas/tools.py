@@ -51,6 +51,10 @@ TIERS = {
     "get_job": "job",
     "complete_job": "job",
     "submit_requirements": "job",
+    "record_change_event": "job",
+    "list_change_events": "read",
+    "get_change_event": "read",
+    "report_change_event": "write",
     "propose_document_change": "write",
     "register_document": "write",
     "record_review": "decide",
@@ -80,7 +84,7 @@ AGENT_READS = {
 }
 JOB_TOOLS = {"get_job", "complete_job"}
 # Tools that exist only for one role's job.
-ROLE_TOOLS = {"submit_requirements"}
+ROLE_TOOLS = {"submit_requirements", "record_change_event"}
 
 
 def tools_for_role(role: str) -> set[str]:
@@ -496,6 +500,66 @@ def build_server(service: Service, principal: Principal) -> MCPServer:
         person."""
         return call(
             service.submit_requirements, principal, requirements, rationale, idempotency_key
+        )
+
+    @server.tool()
+    def record_change_event(
+        kind: Literal["new_version", "amendment", "withdrawal", "guidance", "other"],
+        summary: str,
+        confidence: float,
+        idempotency_key: str,
+        version: str | None = None,
+    ) -> dict:
+        """Record that the publisher your job is about changed something
+        about the source itself. `summary` says what, for a busy person, in
+        the publisher's own words where it matters. `version` is the new
+        version's name, for a new version. Record nothing for a change to
+        the page alone."""
+        return call(
+            service.record_change_event,
+            principal,
+            kind=kind,
+            summary=summary,
+            confidence=confidence,
+            version=version,
+            idempotency_key=idempotency_key,
+        )
+
+    @server.tool()
+    def list_change_events(
+        state: Literal["confirmed", "unconfirmed"] | None = None, open_only: bool = False
+    ) -> dict:
+        """Changes noticed outside the company: a new version of a standard,
+        an amendment, a withdrawal. `confirmed` ones were found at the
+        source's own publisher; `unconfirmed` ones were reported by someone
+        and not yet borne out. `open_only` leaves out those with an outcome."""
+        return call(lambda: {"items": service.list_change_events(state, open_only)})
+
+    @server.tool()
+    def get_change_event(event_id: str) -> dict:
+        """One change event: what was found, where and when, by whom, how it
+        ended, and the jobs it led to."""
+        return call(service.get_change_event, event_id)
+
+    @server.tool()
+    def report_change_event(
+        summary: str,
+        rationale: str,
+        idempotency_key: str,
+        source_key: str | None = None,
+        seen_at: str | None = None,
+    ) -> dict:
+        """Report something you or your person saw outside: a new regulation,
+        an amended standard. Say where it was seen in `seen_at`. It is held
+        as unconfirmed until the publisher's own page bears it out."""
+        return call(
+            service.report_change_event,
+            principal,
+            summary=summary,
+            rationale=rationale,
+            source_key=source_key,
+            seen_at=seen_at,
+            idempotency_key=idempotency_key,
         )
 
     @server.tool()

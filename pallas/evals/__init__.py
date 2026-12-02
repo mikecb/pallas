@@ -283,10 +283,70 @@ def _score_ingest(service: Service, scenario: dict[str, Any], job_id: str) -> li
     return checks
 
 
+# --- watch ----------------------------------------------------------------------------
+
+
+def _build_watch(service: Service, scenario: dict[str, Any]) -> str:
+    w = scenario["watch"]
+    for version in scenario.get("holds", []):
+        with service.store.transaction() as tx:
+            tx.append(
+                "scenario",
+                EVAL,
+                "scenario",
+                ops=[
+                    Op(
+                        op="put",
+                        kind="source",
+                        id=f"src_{w['source_key']}_{version}",
+                        data={
+                            "key": w["source_key"],
+                            "name": w["name"],
+                            "version": version,
+                            "publisher": w["publisher"],
+                            "licence": PUBLIC.model_dump(),
+                            "state": "adopted",
+                            "roots": [],
+                        },
+                    )
+                ],
+            )
+    service.add_watch(
+        EVAL,
+        name=w["name"],
+        publisher=w["publisher"],
+        url="https://publisher.example/standard",
+        source_key=w["source_key"],
+        rationale="scenario",
+        idempotency_key="watch",
+    )
+    service.fetch_watches(EVAL, fetch=lambda url: scenario["before"].encode())
+    [job_id] = service.fetch_watches(EVAL, fetch=lambda url: scenario["after"].encode())["jobs"]
+    return job_id
+
+
+def _score_watch(service: Service, scenario: dict[str, Any], job_id: str) -> list[Check]:
+    want = scenario["expect"]
+    events = [e for e in service.list_change_events() if e["reported_by"].endswith(job_id)]
+    if not want["event"]:
+        return [("no event was recorded", not events)]
+    checks: list[Check] = [("one event was recorded", len(events) == 1)]
+    kinds = {e["kind"] for e in events}
+    if "kind" in want:
+        checks.append((f"it is a {want['kind']}", kinds == {want["kind"]}))
+    for kind in want.get("not_kinds", []):
+        checks.append((f"it is not a {kind}", kind not in kinds))
+    if "version" in want:
+        named = any(want["version"] in (e["version"] or "") for e in events)
+        checks.append((f"it names version {want['version']}", named))
+    return checks
+
+
 ROLES = {
     "mapping": (_build_mapping, _score_mapping),
     "review": (_build_review, _score_review),
     "ingest": (_build_ingest, _score_ingest),
+    "watch": (_build_watch, _score_watch),
 }
 
 

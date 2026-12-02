@@ -1,0 +1,31 @@
+# Only the page changed: the year in the footer, the price, the navigation.
+role = "watch"
+holds = ["2022"]
+before = """
+<html><head><title>Example Security Standard</title><script>track()</script></head><body>
+<nav>Home | Standards | Events | Contact</nav>
+<h1>Example Security Standard</h1>
+<p>The current edition is the 2022 edition, published 14 March 2022.</p>
+<p>The standard sets out requirements for an information security management system.</p>
+<p>Buy the standard: 120 EUR.</p>
+<footer>Copyright 2025 Example Standards Body. Last updated 3 June 2025.</footer>
+</body></html>
+"""
+after = """
+<html><head><title>Example Security Standard</title><script>track()</script></head><body>
+<nav>Home | Standards | Events | Training | Contact</nav>
+<h1>Example Security Standard</h1>
+<p>The current edition is the 2022 edition, published 14 March 2022.</p>
+<p>The standard sets out requirements for an information security management system.</p>
+<p>Buy the standard: 135 EUR.</p>
+<footer>Copyright 2026 Example Standards Body. Last updated 12 January 2026.</footer>
+</body></html>
+"""
+
+[watch]
+name = "Example Security Standard"
+publisher = "Example Standards Body"
+source_key = "example_std"
+
+[expect]
+event = false

@@ -16,9 +16,10 @@ from .ingestsvc import IngestMixin
 from .jobs import JobsMixin
 from .model import Op, PallasError, Principal
 from .store import Reader, Store
+from .watchsvc import WatchMixin
 
 
-class Service(ControlsMixin, DocumentsMixin, JobsMixin, IngestMixin):
+class Service(ControlsMixin, DocumentsMixin, JobsMixin, IngestMixin, WatchMixin):
     def __init__(self, store: Store, embedder: Embedder | None = None):
         self.store = store
         self._embedder = embedder
