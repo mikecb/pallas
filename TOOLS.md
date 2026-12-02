@@ -259,7 +259,6 @@ Input
   "common_control_id": "cc_data_at_rest",
   "relationship": "subset_of",
   "sub_control_ids": ["sc_enc_rest_cmk"],
-  "origin": { "kind": "agent" },
   "confidence": 0.8,
   "rationale": "3.5.1 requires stored account data to be unreadable; the control covers all data at rest.",
   "idempotency_key": "job_91c2:map:14"
@@ -269,8 +268,7 @@ Input
 `from` is a `requirement_id` or a `statement_id`. `relationship` reads from
 the requirement to the control: `subset_of`, `superset_of`, `equal_to`,
 `intersects_with`, `no_relationship`. `sub_control_ids` narrows the mapping
-and may be omitted. `origin.kind` is `published` (with the crosswalk's name
-and version), `agent` or `person`. To remove a mapping, give its `mapping_id`
+and may be omitted. To remove a mapping, give its `mapping_id`
 and `"remove": true`.
 
 Output
@@ -290,7 +288,14 @@ Output
 
 Rules
 
-- A mapping from a published crosswalk returns `applied`.
+- A mapping from a published crosswalk returns `applied`. Those come in
+  through the crosswalk import, which is the governance function's; a caller
+  of this tool cannot claim that origin, so `origin` is set from who is
+  calling: `agent` or `person`.
+- Until scoping and derivation exist, "changes no system's expected
+  controls" is decided by a narrower test that errs towards asking: a mapping
+  from a requirement of an adopted source is proposed, and any other is
+  applied.
 - An agent's or a person's mapping returns `applied` only if it changes no
   system's expected controls. Otherwise it is `proposed` to the control's
   owner.

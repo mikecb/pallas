@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 import psycopg
 import pytest
 
+from pallas.embedding import HashingEmbedder
 from pallas.model import Principal
 from pallas.service import Service
 from pallas.store import Store
@@ -59,6 +60,6 @@ def person(who: str) -> Principal:
 @pytest.fixture
 def service(store) -> Service:
     """Pallas set up with gia in the governance function."""
-    s = Service(store)
+    s = Service(store, embedder=HashingEmbedder())
     s.bootstrap(person("gia"), "gia")
     return s

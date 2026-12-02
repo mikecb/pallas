@@ -8,10 +8,16 @@ dependencies = [
     "psycopg[binary]>=3.2",
     "jsonschema>=4.21",
     "regex>=2026.11.30",
+    "openpyxl>=3.1.5",
 ]
 
 [project.scripts]
 pallas = "pallas.cli:main"
+
+[project.optional-dependencies]
+embeddings = [
+    "fastembed>=0.9.1",
+]
 
 [dependency-groups]
 dev = [

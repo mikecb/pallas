@@ -56,16 +56,23 @@ def requirements(
         rid = requirement_id(source, oscal_id)
         (out[parent]["children"] if parent else roots).append(rid)
         links = getattr(item, "links", [])
-        local = {k.href.removeprefix("#") for k in links if k.href.startswith("#")}
 
         def targets(rel: str) -> list[str]:
-            ids = sorted(k.href.removeprefix("#") for k in links if k.rel == rel)
-            return [requirement_id(source, i.split("_smt")[0]) for i in ids if i in local]
+            # Publishers write the relation with a hyphen or an underscore,
+            # and the target with or without a leading #. A link into a
+            # control's statement (ac-2_smt.k) is a link to the control.
+            ids = sorted(
+                k.href.removeprefix("#")
+                for k in links
+                if (k.rel or "").replace("_", "-") == rel and "://" not in k.href
+            )
+            return [requirement_id(source, i.split("_smt")[0]) for i in ids]
 
         keep = licence.store_text
         out[rid] = {
             "source_id": source,
             "ref": oscal.label(item.props, oscal_id.upper()),
+            "alt_refs": sorted({p.value for p in item.props if p.name == "label"}),
             "oscal_id": oscal_id,
             "title": item.title,
             "level": level,

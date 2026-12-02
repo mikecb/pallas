@@ -193,6 +193,30 @@ class Reader:
         row = self._cur.fetchone()
         return _entry(row) if row else None
 
+    def search_words(self, kind: str, text: str, limit: int) -> list[tuple[str, float]]:
+        """The entries of a kind that share the most telling words with `text`."""
+        self._cur.execute(
+            "WITH q AS (SELECT to_tsquery('english', string_agg(quote_literal(l), ' | ')) AS q"
+            " FROM unnest(tsvector_to_array(to_tsvector('english', %s))) AS l)"
+            " SELECT id, ts_rank(tsv, q.q) FROM search_index, q"
+            " WHERE kind = %s AND q.q IS NOT NULL AND tsv @@ q.q"
+            " ORDER BY 2 DESC, id LIMIT %s",
+            (text, kind, limit),
+        )
+        return [(r[0], float(r[1])) for r in self._cur.fetchall()]
+
+    def search_similar(
+        self, kind: str, vector: list[float], model: str, limit: int
+    ) -> list[tuple[str, float]]:
+        """The entries of a kind nearest in meaning, by the named model."""
+        literal = "[" + ",".join(f"{x:.6f}" for x in vector) + "]"
+        self._cur.execute(
+            "SELECT id, 1 - (embedding <=> %s::vector) FROM search_index"
+            " WHERE kind = %s AND model = %s ORDER BY embedding <=> %s::vector, id LIMIT %s",
+            (literal, kind, model, literal, limit),
+        )
+        return [(r[0], float(r[1])) for r in self._cur.fetchall()]
+
     def ledger_is_empty(self) -> bool:
         self._cur.execute("SELECT NOT EXISTS (SELECT 1 FROM ledger)")
         return self._cur.fetchone()[0]
@@ -261,6 +285,33 @@ class Transaction(Reader):
         self.appended.append(entry)
         return entry
 
+    def index_sync(self, kind: str, bodies: dict[str, str], embedder) -> int:
+        """Make the search index for a kind match `bodies`, embedding only
+        what is new or changed. Returns how many entries were written."""
+        self._cur.execute("SELECT id, body_hash, model FROM search_index WHERE kind = %s", (kind,))
+        have = {r[0]: (r[1], r[2]) for r in self._cur.fetchall()}
+        gone = [i for i in have if i not in bodies]
+        if gone:
+            self._cur.execute(
+                "DELETE FROM search_index WHERE kind = %s AND id = ANY(%s)", (kind, gone)
+            )
+        hashes = {i: hashlib.sha256(b.encode()).hexdigest() for i, b in bodies.items()}
+        stale = [i for i in bodies if have.get(i) != (hashes[i], embedder.name)]
+        for start in range(0, len(stale), 64):
+            batch = stale[start : start + 64]
+            vectors = embedder.embed([bodies[i] for i in batch])
+            for i, vec in zip(batch, vectors, strict=True):
+                literal = "[" + ",".join(f"{x:.6f}" for x in vec) + "]"
+                self._cur.execute(
+                    "INSERT INTO search_index (kind, id, body, body_hash, model, embedding)"
+                    " VALUES (%s, %s, %s, %s, %s, %s::vector)"
+                    " ON CONFLICT (kind, id) DO UPDATE SET body = EXCLUDED.body,"
+                    " body_hash = EXCLUDED.body_hash, model = EXCLUDED.model,"
+                    " embedding = EXCLUDED.embedding",
+                    (kind, i, bodies[i], hashes[i], embedder.name, literal),
+                )
+        return len(stale)
+
     def put_material(self, content: bytes, media_type: str, origin: str) -> str:
         digest = "sha256:" + hashlib.sha256(content).hexdigest()
         self._cur.execute(
@@ -277,7 +328,8 @@ class Store:
         self.clock = clock
 
     def _connect(self):
-        return psycopg.connect(self._dsn)
+        # pgvector's type and operators live in the `ext` schema.
+        return psycopg.connect(self._dsn, options="-c search_path=public,ext")
 
     def migrate(self) -> list[str]:
         """Apply any migration not yet applied, in name order."""

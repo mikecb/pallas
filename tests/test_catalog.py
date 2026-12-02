@@ -8,6 +8,7 @@ from pallas import catalog, oscal
 from pallas.catalog import Licence
 from pallas.model import PallasError
 from tests.oscal_fixture import catalog as fixture
+from tests.oscal_fixture import other
 
 OPEN = Licence(name="Public domain")
 CLOSED = Licence(name="All rights reserved", store_text=False)
@@ -107,3 +108,14 @@ def test_dropping_one_requirement_changes_only_its_parent():
 
     before, after = reqs(), reqs(edit=edit)
     assert {i for i in after if after[i] != before[i]} == {"req_ex_1.0_ac-1"}
+
+
+def test_every_printed_form_of_a_reference_is_kept():
+    assert reqs()["req_ex_1.0_ac-1"]["alt_refs"] == ["AC-01", "AC-1"]
+
+
+def test_links_written_the_other_way_are_read_too():
+    # Underscores in the relation, and no # before the target.
+    found, _ = catalog.requirements(oscal.parse_catalog(other()), "src_b_3", OPEN)
+    dropped = found["req_b_3_id.am-09"]
+    assert dropped["withdrawn"] and dropped["incorporated_into"] == ["req_b_3_id.am-01"]

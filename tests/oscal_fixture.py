@@ -132,3 +132,50 @@ def catalog(**changes) -> bytes:
     if "edit" in changes:
         changes["edit"](doc["catalog"])
     return json.dumps(doc).encode()
+
+
+def other() -> bytes:
+    """A second, differently shaped framework: outcomes, not controls."""
+
+    def outcome(id: str, prose: str, **extra) -> dict:
+        return {
+            "id": id,
+            "class": "outcome",
+            "title": id,
+            "props": [{"name": "label", "value": id}],
+            "parts": [{"id": f"{id}_statement", "name": "statement", "prose": prose}],
+            **extra,
+        }
+
+    doc = {
+        "catalog": {
+            "uuid": "0b7e5a52-6c1d-4a0f-8a55-0d3f6e1b2c33",
+            "metadata": {
+                "title": "Example Outcomes Framework",
+                "last-modified": "2026-11-01T00:00:00Z",
+                "version": "3",
+                "oscal-version": "1.2.3",
+            },
+            "groups": [
+                {
+                    "id": "ID",
+                    "class": "function",
+                    "title": "IDENTITY",
+                    "controls": [
+                        outcome("ID.AM-01", "New accounts are approved before they are created"),
+                        outcome("ID.AM-02", "Access is limited to what each task needs"),
+                        outcome("ID.AM-03", "Visitors are escorted in the server room"),
+                        outcome(
+                            "ID.AM-09",
+                            "Dropped",
+                            links=[{"href": "ID.AM-01", "rel": "incorporated_into"}],
+                        ),
+                    ],
+                }
+            ],
+        }
+    }
+    doc["catalog"]["groups"][0]["controls"][3]["props"].append(
+        {"name": "status", "value": "withdrawn"}
+    )
+    return json.dumps(doc).encode()

@@ -8,6 +8,8 @@ from typing import Any
 
 from . import catalog, oscal
 from .catalog import Licence
+from .controls import ControlsMixin
+from .embedding import Embedder, default_embedder
 from .model import Op, PallasError, Principal
 from .store import Reader, Store
 
@@ -15,9 +17,17 @@ GOVERNANCE = "governance"
 ROLES = {GOVERNANCE, "audit"}
 
 
-class Service:
-    def __init__(self, store: Store):
+class Service(ControlsMixin):
+    def __init__(self, store: Store, embedder: Embedder | None = None):
         self.store = store
+        self._embedder = embedder
+
+    @property
+    def embedder(self) -> Embedder:
+        # Loaded on first use: most calls never need the model.
+        if self._embedder is None:
+            self._embedder = default_embedder()
+        return self._embedder
 
     # --- who may do what -----------------------------------------------------
 
