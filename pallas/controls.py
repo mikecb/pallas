@@ -6,13 +6,13 @@ from __future__ import annotations
 import hashlib
 from typing import Any, get_args
 
+from . import authority
+from .authority import DECIDED_BY_GOVERNANCE, GOVERNANCE
 from .catalog import slug
 from .crosswalks import Crosswalk, Relationship, norm_ref
 from .model import Op, PallasError, Principal
 from .store import Reader, Transaction, new_id
 
-GOVERNANCE = "governance"
-DECIDED_BY_GOVERNANCE = "role:governance"
 RELATIONSHIPS = set(get_args(Relationship))
 TYPES = {"preventive", "detective", "responsive"}
 
@@ -28,6 +28,39 @@ def mapping_id(from_id: str, common_control_id: str) -> str:
 
 def control_body(cc: dict[str, Any]) -> str:
     return f"{cc['name']}. {cc['objective'] or ''}".strip()
+
+
+def requirement_body(q: dict[str, Any]) -> str:
+    return " ".join(x for x in (q["ref"], q["title"], q["text"]) if x)
+
+
+def describe_change(change: dict[str, Any]) -> str:
+    """One line saying what a proposed change would do."""
+    kind = change["type"]
+    if kind == "set_mapping":
+        m = change["mapping"]
+        return (
+            f"Map {m['from']['requirement_id']} to {m['common_control_id']} "
+            f"as {m['relationship'].replace('_', ' ')}"
+        )
+    if kind == "remove_mapping":
+        return f"Remove mapping {change['mapping_id']}"
+    if kind == "add_common_control":
+        return f"Add common control {change['id']}: {change['data']['name']}"
+    if kind == "activate":
+        return f"Activate {change['id']} with owner {change['set']['owner']}"
+    if kind == "reword_common_control":
+        return f"Reword {change['id']} ({', '.join(sorted(change['set']))})"
+    if kind == "add_sub_control":
+        d = change["data"]
+        return f"Add a {d['type']} sub-control to {d['common_control_id']}: {d['statement']}"
+    if kind == "reword_sub_control":
+        return f"Reword sub-control {change['id']}: {change['set']['statement']}"
+    if kind == "retire_sub_control":
+        return f"Retire sub-control {change['id']}"
+    if kind == "split_sub_control":
+        return f"Split sub-control {change['id']} into {len(change['into'])}"
+    return kind
 
 
 class ControlsMixin:
@@ -494,7 +527,7 @@ class ControlsMixin:
             p = r.get("proposal", proposal_id)
         if p is None:
             raise PallasError("not_found", f"no proposal {proposal_id}")
-        return {"id": proposal_id, **p}
+        return {"id": proposal_id, "summary": describe_change(p["change"]), **p}
 
     def list_proposals(
         self, principal: Principal | None = None, state: str | None = "open"
@@ -503,11 +536,9 @@ class ControlsMixin:
         with self.store.reader() as r:
             rows = r.list("proposal", where={"state": state} if state else None)
             if principal is not None:
-                mine = {principal.id}
-                if GOVERNANCE in self._roles(r, principal.id):
-                    mine.add(DECIDED_BY_GOVERNANCE)
+                mine = authority.decides_as(r, principal)
                 rows = [(i, p) for i, p in rows if p["decides"] in mine]
-        return [{"id": i, **p} for i, p in rows]
+        return [{"id": i, "summary": describe_change(p["change"]), **p} for i, p in rows]
 
     def decide_proposal(
         self,
@@ -531,12 +562,7 @@ class ControlsMixin:
                 raise PallasError("not_found", f"no proposal {proposal_id}")
             if p["state"] != "open":
                 raise PallasError("conflict", f"already {p['state']}")
-            if principal.job_id is not None:
-                raise PallasError("not_permitted_for_tier", "a platform agent cannot decide")
-            if p["decides"] == DECIDED_BY_GOVERNANCE:
-                self._require(tx, principal, GOVERNANCE)
-            elif principal.id != p["decides"]:
-                raise PallasError("not_permitted_for_tier", f"this is for {p['decides']} to decide")
+            authority.require_decider(tx, principal, p["decides"])
             state = "accepted" if decision == "accept" else "rejected"
             ops = self._change_ops(tx, p["change"]) if decision == "accept" else []
             ops.append(
@@ -711,19 +737,74 @@ class ControlsMixin:
 
     # --- candidates ----------------------------------------------------------------
 
-    def refresh_index(self) -> dict[str, int]:
-        """Bring the search index up to date with the common controls."""
+    INDEXED = ("common_control", "sub_control", "requirement")
+
+    def refresh_index(self, kinds: tuple[str, ...] = INDEXED) -> dict[str, Any]:
+        """Bring the search index up to date with the records of these kinds.
+        Only what is new or reworded is embedded again."""
+        body = {
+            "common_control": control_body,
+            "sub_control": lambda s: s["statement"],
+            "requirement": requirement_body,
+        }
+        out: dict[str, Any] = {"model": self.embedder.name, "written": 0}
         with self.store.transaction() as tx:
-            bodies = {cid: control_body(cc) for cid, cc in tx.list("common_control")}
-            written = tx.index_sync("common_control", bodies, self.embedder)
-        return {"common_controls": len(bodies), "written": written, "model": self.embedder.name}
+            for kind in kinds:
+                bodies = {i: body[kind](d) for i, d in tx.list(kind)}
+                out["written"] += tx.index_sync(kind, bodies, self.embedder)
+                out[kind + "s"] = len(bodies)
+        return out
+
+    def search(self, query: str, kinds: list[str] | None = None, limit: int = 20) -> dict[str, Any]:
+        """Find requirements, common controls and sub-controls by words or by
+        meaning. Searches what is held now, not the past."""
+        query = self._text(query, "query")
+        wanted = tuple(kinds or self.INDEXED)
+        if set(wanted) - set(self.INDEXED):
+            raise PallasError("invalid_input", f"one of {list(self.INDEXED)}", "kinds")
+        self.refresh_index(wanted)
+        [vector] = self.embedder.embed([query])
+        scores: dict[tuple[str, str], float] = {}
+        how: dict[tuple[str, str], list[str]] = {}
+        with self.store.reader() as r:
+            for kind in wanted:
+                found = {
+                    "words": r.search_words(kind, query, limit),
+                    "similarity": r.search_similar(kind, vector, self.embedder.name, limit),
+                }
+                for method, hits in found.items():
+                    for rank, (rid, _) in enumerate(hits):
+                        key = (kind, rid)
+                        scores[key] = scores.get(key, 0.0) + 1.0 / (60 + rank)
+                        how.setdefault(key, []).append(method)
+            items = []
+            for kind, rid in sorted(scores, key=lambda k: (-scores[k], k))[:limit]:
+                d = r.get(kind, rid) or {}
+                item = {"kind": kind, "id": rid, "from": how[(kind, rid)]}
+                if kind == "requirement":
+                    source = r.get("source", d["source_id"]) or {}
+                    item |= {
+                        "ref": d["ref"],
+                        "title": d["title"],
+                        "source": f"{source.get('name')} {source.get('version')}",
+                        "withdrawn": d["withdrawn"],
+                    }
+                elif kind == "common_control":
+                    item |= {"name": d["name"], "active": d["active"]}
+                else:
+                    item |= {
+                        "statement": d["statement"],
+                        "common_control_id": d["common_control_id"],
+                    }
+                items.append(item)
+        return {"query": query, "model": self.embedder.name, "items": items}
 
     def find_mapping_candidates(self, requirement_id: str, limit: int = 10) -> dict[str, Any]:
         """The common controls most likely to relate to a requirement, from
         three places: published crosswalks, shared words, and nearness in
         meaning. Each candidate says where it came from. Controls already
         mapped to the requirement are listed apart, and are not candidates."""
-        self.refresh_index()
+        self.refresh_index(("common_control",))
         with self.store.reader() as r:
             q = r.get("requirement", requirement_id)
             if q is None:

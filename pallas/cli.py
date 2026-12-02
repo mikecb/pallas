@@ -111,6 +111,10 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--rationale", required=True)
 
     command("index", "bring the search index up to date")
+    command("serve", "run the tool interface on stdio, acting for PALLAS_PRINCIPAL")
+    p = command("search", "find requirements and controls by words or meaning")
+    p.add_argument("query")
+    p.add_argument("--limit", type=int, default=10)
     command("sources", "list sources and their versions")
     command("source", "one source version and its outline").add_argument("id")
     command("requirement", "one requirement").add_argument("id")
@@ -212,6 +216,15 @@ def _run(args) -> None:
                     _person(args), args.proposal_id, args.decision, args.rationale, key
                 )
             )
+        case "serve":
+            from .tools import build_server, principal_from_env
+
+            build_server(service, principal_from_env()).run("stdio")
+        case "search":
+            for hit in service.search(args.query, limit=args.limit)["items"]:
+                label = hit.get("name") or hit.get("statement") or f"{hit['ref']}  {hit['title']}"
+                where = f"  [{hit['source']}]" if "source" in hit else ""
+                print(f"{hit['kind']:<15} {hit['id']:<36} {label}{where}")
         case "index":
             _show(service.refresh_index())
         case "sources":

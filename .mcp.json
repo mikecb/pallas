@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "pallas": {
+      "command": "uv",
+      "args": ["run", "-q", "pallas", "serve"],
+      "env": { "PALLAS_PRINCIPAL": "${PALLAS_PRINCIPAL}" }
+    }
+  }
+}

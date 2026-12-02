@@ -17,7 +17,7 @@ and [Aletheia](https://github.com/mikecb/aletheia) (risk).
 
 ## Status
 
-Phase 1 is built except for the tool interface.
+Phase 1 is built.
 
 - **The ledger and versioned records.** An append-only ledger, and every
   record kept as versions with two time ranges: when it applies, and when
@@ -40,10 +40,14 @@ Phase 1 is built except for the tool interface.
 - **Mapping candidates.** For a requirement, the common controls it most
   likely relates to, from crosswalks, shared words, and nearness in meaning
   by a small embedding model run locally.
+- **The tool interface.** Twelve tools over the Model Context Protocol, on
+  stdio, each call made as the person the agent acts for. An agent can read
+  and search the record, find candidates, map requirements, propose changes
+  to controls, and decide proposals on its person's instruction.
 - **Roles.** A governance function, set up once by a person.
 
-Not built yet: the tool interface, scoping and derivation, documents, agents,
-feeds.
+Not built yet: the tool interface over HTTP with sign-in, scoping and
+derivation, documents, platform agents, feeds.
 
 ## Run it
 
@@ -106,6 +110,28 @@ uv run pallas propose-control --as alice --rationale "CSF maps here" \
 uv run pallas proposals --for alice
 uv run pallas decide <proposal_id> accept --as alice --rationale "Agreed"
 ```
+
+## Connect an agent
+
+The repository's `.mcp.json` lets Claude Code start the server. Say who the
+agent acts for:
+
+```sh
+PALLAS_PRINCIPAL=alice claude
+```
+
+Ask it what sources are held, to find the controls a requirement relates
+to, to map one, or to propose a sub-control. A change to a control waits as a
+proposal; whoever it is for will find it under `list_my_actions`.
+
+Searching is also there from the command line:
+
+```sh
+uv run pallas search "incident response plan"
+```
+
+The first search embeds every requirement, which takes about a minute for
+the two NIST sources; after that only what has changed is embedded.
 
 The embedding model (`BAAI/bge-small-en-v1.5`, about 70 MB) is downloaded
 from Hugging Face the first time it is needed and runs on CPU; no text leaves
