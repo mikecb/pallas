@@ -1,6 +1,6 @@
 # Pallas — Governance Platform Design
 
-Status: draft v0.2 · 2026-12-01
+Status: draft v0.3 · 2026-12-02
 
 ## 1. Summary
 
@@ -50,8 +50,8 @@ Non-goals (for now)
 - Blocking business actions. Pallas informs and escalates; it does not gate
   deploys or purchases.
 - Third-party and vendor risk management.
-- Legal advice. An agent's reading of a regulation is a proposal to a person
-  who is accountable for the interpretation.
+- Legal advice. An agent's reading of a regulation is a proposal to the
+  governance function, which is accountable for the interpretation.
 - Multi-tenancy. One company, deployed internally.
 
 ## 3. Principles
@@ -82,12 +82,13 @@ Non-goals (for now)
 | **Source** | An outside authority the company answers to: a law, regulation, framework, standard, or contract. Versioned. |
 | **Requirement** | One addressable clause of a source (ISO 27001 A.8.15, GDPR Art. 32(1)(b)). |
 | **Common control** | A control objective in the company's own words, independent of any one framework. The spine everything maps to. |
+| **Sub-control** | One specific, checkable part of a common control. The unit that is expected of a system and checked. |
 | **Mapping** | A typed relationship between a requirement or statement and a common control. |
 | **Document** | A policy, standard, procedure or guideline. |
 | **Statement** | One addressable sentence of a document that requires or recommends something. |
 | **System** | A product or system, held as a reference to the catalog, with the attributes that decide applicability read from it. |
 | **Scoping decision** | Whether a source or document applies to a system, with the rule or reasoning and the approver. |
-| **Expected control** | A common control that a system is expected to meet, with the requirements and statements that produce it. Derived, never entered. |
+| **Expected control** | A sub-control that a system is expected to meet, with the requirements and statements that produce it. Derived, never entered. |
 | **Exception** | An approved, time-limited departure from an expected control for a named system. |
 | **Control result** | What the inventory observed for one expected control: conforms, deviates, unknown, or unbound. Read, never entered. |
 | **Acknowledgement** | A person's recorded acceptance of a document version. |
@@ -107,7 +108,7 @@ The first version covers four domains:
 | Security | SOC 2, ISO 27001, NIST CSF 2.0, NIST SP 800-53 |
 | Privacy | GDPR, CCPA/CPRA |
 | AI governance | EU AI Act, ISO 42001, NIST AI RMF |
-| Sector and financial | To be named (see 13) |
+| Sector and financial | PCI DSS, SOX (IT general controls), HIPAA, DORA |
 
 Some sources may not be redistributed (ISO standards in particular). For those
 Pallas stores the requirement identifiers, titles, and the company's own
@@ -118,22 +119,51 @@ A new version of a source is ingested beside the old one. The company stays on
 the version it has adopted until someone with authority adopts the new one;
 before they do, Pallas shows what would change (7.3).
 
+Customer contracts are sources too, and the model allows for them, but none is
+ingested in the first version: contract text is confidential and needs access
+rules of its own.
+
 ### 4.2 Common controls and mappings
 
-The company keeps its own set of common controls. Each has an owner, a
-statement of the objective, and a type (preventive, detective, or responsive)
-so that a consumer knows what kind of effect to expect from it.
+The company keeps its own controls, at two levels.
+
+- A **common control** is an objective, broad enough to line up with what
+  frameworks ask: "data at rest is protected against disclosure". It has an
+  owner and is what requirements and statements map to.
+- A **sub-control** is one specific thing that can be checked: "every
+  datastore is encrypted with a company-managed key", "encryption keys are
+  rotated yearly". Each belongs to one common control. It has a type
+  (preventive, detective, or responsive), so that a consumer knows what kind
+  of effect to expect, and may name the kinds of system it is relevant to.
+
+Two levels because the two jobs pull apart. Frameworks are written broadly,
+and mapping them to narrow controls multiplies mappings and hides overlap. A
+check needs something narrow, and a broad objective cannot be bound to one.
+A common control is met for a system when every sub-control relevant to that
+system is met.
 
 Requirements and statements map to common controls. A mapping carries one of
 the five relationships from NIST IR 8477: *subset of*, *superset of*, *equal
 to*, *intersects with*, *no relationship*, plus a rationale and its origin (a
 published crosswalk, an agent, or a person). The relationship matters: a
 common control that is only a subset of a requirement does not satisfy it, and
-Pallas reports the remainder as a gap.
+Pallas reports the remainder as a gap. A mapping may be narrowed to named
+sub-controls where a requirement asks for only part of an objective.
 
-The set is seeded from the Secure Controls Framework and its published
-crosswalks, then owned and edited by the company. The seed is a starting
-point, not a dependency: after import, nothing reads from it.
+**Every sub-control is meant to be checked by machine**, including the ones
+that are not about technology. That a person completed training, passed a
+background check, or that a review was held and minuted, is a fact in some
+system of record (HR, the training platform, the ticketing system), and Nomos
+can read it as it reads any source. Pallas therefore has no separate class of
+controls that are merely attested. A sub-control with no check is a gap to
+close, not a category.
+
+The common controls are seeded from the Secure Controls Framework and its
+published crosswalks if its licence allows, and from NIST SP 800-53, which is
+public domain, if it does not. Sub-controls are drafted by agents from the
+seed and from the company's standards, and approved by each control's owner.
+The seed is a starting point, not a dependency: after import, nothing reads
+from it.
 
 ### 4.3 Documents
 
@@ -147,8 +177,10 @@ point, not a dependency: after import, nothing reads from it.
 Policies and standards are written, versioned and approved in Pallas as
 structured text. Each is a list of statements, and each statement has a stable
 identifier, so a mapping or an exception points at one sentence and survives
-edits around it. Approved versions are published out to wherever people read
-them; the published copy is never the master.
+edits around it. Each approved version is also published as Markdown to a Git
+repository, so that people can read, link to and compare versions where they
+work. The published copy is never the master, changes made there are not read
+back, and acknowledgement happens in Pallas against the exact version.
 
 Procedures and guidelines stay where their teams keep them. Pallas holds a
 reference, the owner, the standard each one implements, a review date, and the
@@ -232,9 +264,11 @@ For each system, the expected controls are derived:
 1. Take every source and mandatory document in scope for the system.
 2. Take their selected requirements and statements.
 3. Follow the mappings to common controls.
-4. For each common control reached, record every path that reached it.
+4. Take each common control's sub-controls that are relevant to this kind of
+   system, or the named ones where the mapping is narrowed.
+5. For each sub-control reached, record every path that reached it.
 
-The result for one system and one common control is an expected control with:
+The result for one system and one sub-control is an expected control with:
 
 - its provenance (each requirement and statement, and the scoping that brought
   it in);
@@ -250,6 +284,7 @@ Pallas reports gaps in the governance record itself:
 
 - an in-scope requirement with no mapping, or only a partial one;
 - a common control required by a source but with no internal standard;
+- a common control with no sub-controls, which can be expected of nothing;
 - a standard with no procedure for a team it applies to;
 - a document past its review date, or with no owner;
 - an unscoped system;
@@ -299,6 +334,10 @@ person in the audience is asked to acknowledge it, and is asked again when a
 later version changes a mandatory statement. People who join the audience
 later are asked then. Pallas records who acknowledged which version and when,
 reminds those who have not, and reports the outstanding to their manager.
+
+Acknowledgement records are published as a feed of their own. A sub-control
+such as "everyone with production access has accepted the access policy" is
+then checked by Nomos like any other, with Pallas as the source.
 
 ### 6.2 Audit support
 
@@ -416,8 +455,8 @@ Each event ends in a recorded outcome, including "no action needed".
         └───────────────────────────────► Aletheia
 ```
 
-The key the three share is the pair *system* and *common control*. The system
-identifier is the catalog's; the common control identifier is Pallas's.
+The key the three share is the pair *system* and *sub-control*. The system
+identifier is the catalog's; control identifiers are Pallas's.
 
 ### 8.1 What Pallas publishes
 
@@ -426,7 +465,8 @@ Pallas publishes expectations only. One record per system and common control:
 | Field | Meaning |
 |---|---|
 | system | The catalog identifier |
-| common control | Identifier, name, objective, and type (preventive, detective, responsive) |
+| sub-control | Identifier, statement, and type (preventive, detective, responsive) |
+| common control | The objective it belongs to: identifier and name |
 | provenance | The requirements and statements that produce it |
 | binding | Whether it comes from an outside obligation, company policy, or both |
 | effective from | The date it applies from |
@@ -438,19 +478,22 @@ how reliably it works.
 
 The feed is a full snapshot plus a log of changes since any earlier point,
 both readable as of a past date. It is a versioned, documented format, and an
-OSCAL export of the same content is provided for other tools.
+OSCAL export of the same content is provided for other tools. The formats of
+this feed and the acknowledgement feed are specified in a FEEDS.md in this
+repository; each sibling does the same for what it publishes, and readers are
+written against those.
 
 ### 8.2 Nomos: checking
 
 An expected control is not checkable as it stands. In Nomos a **binding** says
-which technical norms, taken together, show that a common control is in place
-for a kind of system. Bindings are written and approved in Nomos, once per
-common control and kind; after that every expected control Pallas publishes is
-checked automatically wherever a binding exists.
+which norms, taken together, show that a sub-control is in place for a kind of
+system. Bindings are written and approved in Nomos, once per sub-control and
+kind; after that every expected control Pallas publishes is checked
+automatically wherever a binding exists.
 
-This sets a requirement on Pallas: a common control has to be specific enough
-to bind. "Data at rest is encrypted" can be; "information is protected" cannot.
-A common control that proves unbindable is a reason to split it (13).
+Sub-controls exist to make this possible. One that still cannot be bound is
+either too vague, and goes back to its owner to be rewritten, or needs a
+source Nomos does not yet read, which is a coverage gap there.
 
 ### 8.3 What Pallas reads back
 
@@ -463,7 +506,11 @@ control it then shows one of:
 | **Deviates** | they do not |
 | **Unknown** | Nomos could not see enough to say; never read as a pass |
 | **Excepted** | deviates, under an exception Pallas granted |
-| **Unbound** | no check exists for this control on this kind of system |
+| **Unbound** | no check exists yet for this sub-control on this kind of system |
+
+Results arrive per sub-control and are rolled up: a common control conforms
+for a system when all of its expected sub-controls do, and otherwise takes the
+worst of their results.
 
 Results are read and cited, not owned. They never change what is expected:
 derivation (5.2) takes no input from them. They are used in three places: the
@@ -487,6 +534,23 @@ Aletheia has no place for expected controls today: a control there exists only
 as a reduction and a reliability on one risk. Receiving the feed, and matching
 systems and common controls to its scopes, risks and controls, is a change to
 Aletheia, to be designed there.
+
+### 8.5 What this asks of the siblings
+
+Nomos's design was written against an earlier draft of this one. Four things
+here go beyond it:
+
+- **Sub-controls.** Nomos binds and reports per common control; it would do so
+  per sub-control.
+- **Criticality.** Its catalog would publish a system's criticality, asserted
+  by the owner, with the other attributes.
+- **Sources about people.** Checking training, screening and reviews means
+  reading HR, training and ticketing systems. Nomos holds people only for
+  ownership and custody and attaches nothing else to them, so this is a
+  change to one of its stated limits, to be decided there (13).
+- **The acknowledgement feed** as one more source.
+
+Of Aletheia: a concept of an expected control, and readers for both feeds.
 
 ## 9. Record and architecture
 
@@ -532,9 +596,9 @@ STACK.md.
 |---|---|
 | **Document owner** | Writes and maintains a document; answers proposals against it |
 | **Approver** | Approves a document version; never its author |
-| **Common control owner** | Owns a control objective and its mappings; approves exceptions to it |
+| **Common control owner** | Owns a control objective, its sub-controls and its mappings; approves exceptions to them |
 | **System owner** | Asserts a system's attributes in the catalog; requests exceptions |
-| **Governance function** | Owns method: the catalog, the watch list, scoping rules, review intervals |
+| **Governance function** | Owns method: the catalog, the watch list, review intervals. Approves every scoping rule and decision, for laws as for voluntary frameworks, and consults counsel when it judges it necessary |
 | **Audit** | Read access to the whole ledger; external auditors limited to one audit |
 | **Everyone** | Reads what applies to them and acknowledges it |
 
@@ -546,23 +610,29 @@ reached through an agent.
 
 ## 11. Phasing
 
-1. **Core.** Ledger, catalog with two or three security sources, common
-   controls seeded and mapped, systems from the catalog adapter, scoping,
-   derivation, tool interface. Nomos publishes its catalog late in its own
-   build, so until then the adapter reads a hand-kept list of systems in the
-   same format.
-2. **Documents.** Authoring and approval of policies and standards, the index
-   of procedures and guidelines, review dates, the governance gaps in 5.3.
-3. **Feeds.** The published feed and OSCAL export; the catalog adapter
-   against Nomos proper; the reader for control results.
-4. **Agents.** Ingest, Mapping, Catalog and Review agents with the autonomy
-   tiers; then Watch and Impact for external change.
-5. **Lifecycle.** Exceptions, acknowledgement, audit support.
-6. **Breadth.** Privacy, AI governance, and sector sources.
+1. **Core.** Ledger, the source catalog with two or three security sources,
+   common controls seeded and mapped, sub-controls drafted and approved, the
+   tool interface.
+2. **Documents.** Authoring and approval of policies and standards,
+   publishing to Git, the index of procedures and guidelines, review dates,
+   acknowledgement and its feed, the document gaps in 5.3.
+3. **Agents.** Ingest, Mapping and Review agents with the autonomy tiers;
+   then Watch and Impact for external change.
+4. **Breadth.** Privacy, AI governance, and the sector sources.
+5. **Scoping and derivation.** The catalog adapter, scoping rules and
+   decisions, expected controls, what-if, the Catalog agent, the published
+   feed and OSCAL export. **This phase waits for Nomos's catalog feed**, which
+   comes late in Nomos's own build.
+6. **Results and lifecycle.** The reader for control results, exceptions,
+   audit support.
 
-Security comes first because the open catalogs and crosswalks are most
-complete there and it matches Aletheia's pilot domain. All four domains are in
-the first version; this is the order they are built in.
+Everything before phase 5 is the part of Pallas that needs no inventory: what
+the company is bound by and what it says about itself. Nothing is scoped to a
+system, and nothing reaches Aletheia, until Nomos publishes a catalog. No
+interim list of systems is kept in the meantime.
+
+Security comes first among the domains because the open catalogs and
+crosswalks are most complete there and it matches Aletheia's pilot domain.
 
 ## 12. Decisions taken
 
@@ -570,12 +640,21 @@ the first version; this is the order they are built in.
 |---|---|
 | Relationship to siblings | Fully independent: own organisation model, identity and store. Published feeds only; nobody calls anybody |
 | The catalog | Nomos's catalog feed, through an adapter; any other catalog can stand in |
-| Control monitoring | Done by Nomos, through bindings from common controls to its norms. Pallas reads the results and cites them; they never change what is expected |
+| Control monitoring | Done by Nomos, through bindings from sub-controls to its norms. Pallas reads the results and cites them; they never change what is expected |
 | Exceptions and waivers | A departure from an expected control is granted in Pallas and read by Nomos |
 | Document text | Policies and standards authored in Pallas; procedures and guidelines indexed where they live |
 | What Pallas publishes | Expectations only |
 | Domains | Security, privacy, AI governance, sector and financial |
-| Cross-framework model | The company's own common controls, with NIST IR 8477 relationships; seeded from SCF |
+| Sector sources | PCI DSS, SOX (IT general controls), HIPAA, DORA |
+| Cross-framework model | The company's own controls at two levels: common controls for mapping, with NIST IR 8477 relationships, and sub-controls for checking |
+| Seed | SCF if its licence allows; otherwise NIST SP 800-53 |
+| Non-technical controls | Checked by machine like the rest, from HR, training and ticketing systems read by Nomos. No attested class |
+| Criticality | Published by Nomos's catalog as an owner-asserted attribute |
+| Contracts as sources | Later; the model allows for them |
+| Publishing | Markdown to a Git repository, beside the web view; acknowledgement in Pallas |
+| Scoping approval | The governance function, for laws and voluntary frameworks alike |
+| Feed formats | Each platform specifies what it publishes in its own repository |
+| Systems before Nomos's catalog | None. Scoping and derivation wait for it |
 | Agent autonomy | Facts apply automatically; norms wait for a person; tested by effect on expected controls |
 | System inventory | The catalog is master, attributes included; they are corrected there, not in Pallas |
 | First-version features | Exceptions, external change watch, staff acknowledgement, audit support |
@@ -588,28 +667,25 @@ Aletheia's; the human UI is a small web view.
 
 ## 13. Open questions
 
-1. **Sector sources.** Which sector and financial rules apply (SOX, PCI DSS,
-   HIPAA, DORA, others) depends on what the company does.
-2. **Granularity of common controls.** Nomos binds checks to a common control
-   per kind of system. Controls seeded from SCF may be too broad or too fine
-   for that. How unbindable controls are found and split, and who decides.
-3. **Controls that are not technical.** Training, background checks, a board
-   review: no norm over the inventory shows these. They will stay unbound in
-   Nomos, and need another form of evidence, or to be told apart from
-   controls that merely lack a binding yet.
-4. **Adapters.** Pallas needs a reader for Nomos's catalog and results;
-   Nomos a reader for expected controls; Aletheia a concept of an expected
-   control and a reader for both feeds. None is designed.
-5. **Criticality.** Pallas scopes on a system's criticality, which Nomos's
-   catalog does not list among the attributes it publishes.
-6. **Contracts as sources.** Customer contracts create obligations too.
-   Whether they enter the catalog of sources in the first version.
-7. **Publishing targets.** Where approved documents are published for reading.
-8. **SCF licence.** Its free content is described as CC BY 4.0; to be
-   confirmed against the current terms before seeding from it.
-9. **Legal interpretation.** Who is accountable for accepting an agent's
-   reading of a new regulation, and whether counsel must approve scoping
-   decisions for laws as opposed to voluntary frameworks.
+1. **Sources about people.** Checking non-technical sub-controls needs Nomos
+   to hold facts such as "completed training on this date" against a person,
+   which its design rules out. Whether Nomos relaxes that, or holds such
+   facts against the control and a count rather than the individual.
+2. **Which people systems.** The HR, training and ticketing systems that
+   would be read, and who owns that access.
+3. **Waiting on Nomos.** Scoping, derivation and every feed to Aletheia sit
+   behind Nomos's phase 6. Whether Nomos brings a minimal catalog forward is
+   a question for its plan, and decides when Pallas is useful to the risk
+   engine at all.
+4. **SCF licence.** Its free content is described as CC BY 4.0; to be
+   confirmed against the current terms. This is a check, not a choice: the
+   fallback is decided.
+5. **Applicability beyond system attributes.** Whether SOX, HIPAA and DORA
+   apply at all turns on facts about the company (listed, a covered entity, a
+   financial entity), not about a system. Where those are recorded.
+6. **Sub-control drafting at scale.** SCF has over a thousand controls. How
+   many sub-controls the first version carries, and how owners review what
+   agents draft without it becoming a queue nobody clears.
 
 ## 14. References
 
