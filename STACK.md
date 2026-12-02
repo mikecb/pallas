@@ -263,7 +263,8 @@ they live in a module derivation does not import, and a test asserts it (11).
 
 Results arrive per system and sub-control. Rolling them up to a common
 control is a query over the expected-control rows and the cached results,
-computed on read.
+computed on read. It takes the worst result, in the order deviates, unbound,
+unknown, partial, conforms (DESIGN 8.3).
 
 ## 6. Reading the outside world
 
@@ -326,7 +327,7 @@ mappings and expected controls are rows.
 
 ## 7. Feeds
 
-Pallas publishes two feeds and reads two. Nobody calls anybody: a reader
+Pallas publishes three feeds and reads two. Nobody calls anybody: a reader
 pulls on its own schedule.
 
 The transport described here is the convention for all three siblings.
@@ -343,6 +344,7 @@ its own, for the other two designs, in
 |---|---|---|
 | Expected controls | every current record, or the records as of a date | every change after a given cursor, in order |
 | Acknowledgements | who is required to have accepted what, and whether they have | the same |
+| Criticality tiers | the wording of each of the three tiers | the same |
 
 - The cursor is the ledger sequence number. A reader keeps the last one it
   processed and asks for what came after. Asking again from an old cursor

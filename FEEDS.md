@@ -1,9 +1,9 @@
 # Pallas — Feeds
 
-Status: draft v0.1 · 2026-12-02 · companion to [DESIGN.md](DESIGN.md),
+Status: draft v0.2 · 2026-12-02 · companion to [DESIGN.md](DESIGN.md),
 [STACK.md](STACK.md) and [FEED-CONVENTION.md](FEED-CONVENTION.md)
 
-Pallas publishes two feeds. This document is what a reader is written
+Pallas publishes three feeds. This document is what a reader is written
 against. Neither feed is built yet; schema version 1 below is a draft until
 the first reader exists.
 
@@ -11,8 +11,9 @@ the first reader exists.
 |---|---|---|
 | **Expected controls** | which sub-controls each system is expected to meet, and why | Nomos, Aletheia |
 | **Acknowledgements** | who is required to have accepted which document, and whether they have | Nomos |
+| **Criticality tiers** | what each of the three criticality tiers means | Nomos |
 
-Both follow the family convention: read-only HTTP, JSON Lines, a snapshot
+All follow the family convention: read-only HTTP, JSON Lines, a snapshot
 and a change log by cursor.
 
 ## 1. Common to both feeds
@@ -24,7 +25,7 @@ GET /feeds/<feed>/snapshot[?as_of=<date>][&known_at=<timestamp>]
 GET /feeds/<feed>/changes?after=<cursor>[&limit=<n>]
 ```
 
-`<feed>` is `expected-controls` or `acknowledgements`. Responses are
+`<feed>` is `expected-controls`, `acknowledgements` or `criticality-tiers`. Responses are
 `application/x-ndjson`, UTF-8, one JSON object per line, and may be
 compressed with gzip.
 
@@ -56,8 +57,18 @@ line.
 
 ### 1.4 Cursors
 
-A cursor is an opaque string. Readers store it and send it back; they do
-not parse or compare it. Cursors never expire: history is not thinned, and a
+A cursor is an opaque string. Readers store it and send it back, and do no
+arithmetic on it.
+
+**One order across all of Pallas's feeds.** Every line in every feed takes
+its cursor from one sequence, Pallas's ledger, and readers may rely on that
+(convention rule 10). A cursor from one feed can be given to another feed's
+changes endpoint, and snapshots of two feeds can be lined up at the cursor
+either states. To tell which of two cursors came first, compare them as
+whole numbers; that is the only thing a reader may assume about their form.
+Nothing orders Pallas's cursors against Nomos's.
+
+Cursors never expire: history is not thinned, and a
 reader may start from any cursor it was ever given, or from `after=0` for
 everything. The same request returns the same lines.
 
@@ -83,8 +94,11 @@ least six months.
   that.
 - Identifiers are permanent. System identifiers are Nomos's, passed through
   unchanged. Control identifiers are Pallas's.
-- People are named by the identity provider's principal claim (the verified
-  email address by default), which is what all three siblings use.
+- A person is an object: `{"email": "...", "person": "per_..."}`. `email` is
+  their verified primary address and is always present. `person` is Nomos's
+  identifier for them, which Pallas learns from the catalog, and is `null`
+  until it has. Nomos matches on the email; the identifier is what survives
+  a change of address.
 - Free text written by people or agents is plain text, not markup.
 
 ## 2. Expected controls
@@ -103,7 +117,7 @@ One record per system and sub-control that is currently expected. The key is
     "statement": "Every datastore is encrypted with a company-managed key.",
     "type": "preventive",
     "relevant_kinds": ["Datastore"],
-    "owner": "dana@example.com"
+    "owner": { "email": "dana@example.com", "person": "per_01JD4T9W2M" }
   },
   "common_control": {
     "id": "cc_data_at_rest",
@@ -114,7 +128,7 @@ One record per system and sub-control that is currently expected. The key is
   "provisional": false,
   "provisional_because": null,
   "exception": null,
-  "system_owner": "sam@example.com",
+  "system_owner": { "email": "sam@example.com", "person": "per_01JD4V77QA" },
   "provenance": [
     {
       "via": "source",
@@ -162,7 +176,7 @@ much risk it removes, how reliably it works, or how severe its absence is.
   "id": "exc_0412",
   "until": "2027-06-30",
   "instead": "Provider-managed encryption; access limited to two named operators.",
-  "granted_by": "dana@example.com",
+  "granted_by": { "email": "dana@example.com", "person": "per_01JD4T9W2M" },
   "granted_on": "2026-11-20"
 }
 ```
@@ -222,7 +236,8 @@ and no cursor. The siblings read the JSON Lines feed, not this.
 ## 3. Acknowledgements
 
 One record per person and document that the person is currently required to
-have accepted. The key is `(person, document_id)`.
+have accepted. The key is `(person.email, document_id)`. If a person's email
+changes, their records are closed and opened again under the new address.
 
 This feed exists so that a sub-control such as "everyone with production
 access has accepted the access policy" can be checked by Nomos like any
@@ -233,7 +248,7 @@ other. It carries the least that allows that.
 ```json
 {
   "type": "record",
-  "person": "lee@example.com",
+  "person": { "email": "lee@example.com", "person": null },
   "document_id": "doc_pol_access",
   "required_version": 6,
   "required_since": "2026-10-01",
@@ -277,7 +292,43 @@ snapshot alone and re-read it daily; the change log matters to a reader that
 keeps history. Reading this feed is a grant made separately from the
 expected-controls feed, because it names people.
 
-## 4. Errors
+## 4. Criticality tiers
+
+Three records, one per tier. The key is `tier`. Nomos stores only the tier a
+system's owner asserts; this feed is where the meaning of each comes from,
+so that Nomos can show the current wording to an owner as they choose
+(DESIGN 4.4).
+
+```json
+{
+  "type": "record",
+  "tier": "tier_1",
+  "rank": 1,
+  "definition": "Its failure or compromise would stop the company serving its customers; or breach a legal, regulatory or contractual obligation; or make the company's financial reporting unreliable; or put anyone's safety at risk.",
+  "rules": [
+    "A system takes the highest tier any one line puts it in.",
+    "A system that another system of a higher tier cannot work without takes that tier."
+  ],
+  "version": 1,
+  "effective_from": "2026-12-02",
+  "since_cursor": "120"
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `tier` | `tier_1`, `tier_2` or `tier_3`. `tier_1` is the most critical. The set is fixed for this schema version. |
+| `rank` | 1 to 3, for ordering. |
+| `definition` | The wording an owner chooses against. Plain text. |
+| `rules` | Rules that apply across the tiers, repeated on each record. |
+| `version` | Rises each time the governance function changes this tier's wording. |
+
+Changes are `changed` only: tiers are not opened or closed. A change of
+wording does not change any system's tier. Nomos should record which
+`version` an owner asserted against, and may ask owners to assert again when
+it rises.
+
+## 5. Errors
 
 | Status | Meaning |
 |---|---|
@@ -286,7 +337,7 @@ expected-controls feed, because it names people.
 | 404 | No such feed or schema version. |
 | 503 | Derivation is behind (a large re-derivation is running). The `Retry-After` header says when to ask again. A snapshot is never served half-derived. |
 
-## 5. What Pallas reads
+## 6. What Pallas reads
 
 Pallas reads two of Nomos's feeds, through adapters, by the same
 convention: the **catalog** (systems, owners, attributes with whether each
@@ -295,7 +346,7 @@ system) and **control results** (per system and sub-control). Their formats
 are Nomos's to specify, in its own FEEDS.md. What Pallas needs from each is
 in DESIGN 4.4, 4.5 and 8.3.
 
-## 6. Open points
+## 7. Open points
 
 1. **Batching.** A change to one mapping can open records on thousands of
    systems. Whether the change log should mark such a batch, so a reader can
@@ -305,6 +356,7 @@ in DESIGN 4.4, 4.5 and 8.3.
    would be leaner; it is left out to keep one record self-contained.
 3. **`relevant_kinds`.** Whether Pallas should speak in Nomos's classes at
    all, or leave relevance entirely to bindings.
-4. **Person identifier.** The email claim is what Aletheia uses today. If
-   the siblings move to an opaque subject identifier, this changes for all
-   three at once.
+4. **Email as the join.** People are matched between siblings on verified
+   primary email the first time. Someone with different primary addresses in
+   different directories has to be linked by Nomos's identity rules before
+   the match can be made. Aletheia still names people by email alone.

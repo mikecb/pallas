@@ -1,6 +1,6 @@
 # Feed convention for Pallas, Nomos and Aletheia
 
-Status: draft v0.1 · 2026-12-02 · from [STACK.md](STACK.md) section 7
+Status: draft v0.2 · 2026-12-02 · from [STACK.md](STACK.md) section 7
 
 This note is written to be handed to whoever works on the Nomos and Aletheia
 designs. It is complete without the rest of this repository.
@@ -46,6 +46,17 @@ Rules:
    identity provider, granted one feed at a time.
 9. **No writes.** A feed endpoint accepts nothing. Anything one system needs
    another to change is asked of a person, in that system.
+10. **One order across feeds, if the publisher says so.** By default a
+    cursor belongs to the feed it came from. A publisher may guarantee more:
+    that every line in every one of its feeds takes its cursor from a single
+    sequence. Its FEEDS.md must say whether it does. Where it does, a reader
+    may compare cursors from two of that publisher's feeds to tell which
+    change came first, may give a cursor from one feed to another feed's
+    changes endpoint, and may line up snapshots of two feeds at the cursor
+    either states. The FEEDS.md must also say how two cursors are compared,
+    since a cursor is otherwise opaque. The guarantee is a commitment about
+    how the publisher is built and is not withdrawn within a schema version.
+    Nothing orders one publisher's cursors against another's.
 
 ## What each side does
 
@@ -67,14 +78,17 @@ doubt), and raises its own internal event for each difference.
 | Findings; inventory changes | Nomos | Aletheia |
 
 Shared keys: the system identifier is Nomos's; control identifiers are
-Pallas's.
+Pallas's. A person is named by Nomos's `per_` identifier with their verified
+email beside it; a publisher that does not hold the `per_` identifier gives
+the email alone, and the reader matches on it.
 
 ## What changes in each design
 
 - **Nomos.** Its design already says every feed is a snapshot plus a change
   log readable as of a past date. This adds the carrier (HTTP, JSON Lines),
   the cursor rules, and the schema version. Its catalog feed, in its second
-  phase, would be the first feed built to this shape.
+  phase, would be the first feed built to this shape. Nomos guarantees one
+  order across its feeds under rule 10, and so does Pallas.
 - **Aletheia.** It publishes nothing yet and reads nothing yet. This fixes
   the shape of the readers it will need for Pallas's expected controls and
   Nomos's control results and findings.

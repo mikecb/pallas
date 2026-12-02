@@ -1,6 +1,6 @@
 # Pallas — Governance Platform Design
 
-Status: draft v0.7 · 2026-12-02
+Status: draft v0.8 · 2026-12-02
 
 ## 1. Summary
 
@@ -233,7 +233,8 @@ The attributes Pallas scopes on:
 
 - the kinds of data handled (personal, cardholder, health, financial reporting);
 - the jurisdictions it serves and is hosted in;
-- whether it is customer-facing, and its criticality;
+- whether it is customer-facing;
+- its criticality, as one of three tiers (below);
 - whether it contains or is an AI system, and its role under the EU AI Act;
 - the accountable owner.
 
@@ -249,6 +250,35 @@ Three rules follow from reading these instead of holding them:
   *unscoped* for the rules that need it; it is never read as "no".
 - **Nothing is deleted.** A system that leaves the catalog is marked retired,
   so past obligations remain answerable.
+
+**Criticality tiers.** A system's owner asserts its tier in Nomos, and Nomos
+stores only the tier. What each tier means is defined here, by the
+governance function, because laws and standards turn on it (DORA's critical
+or important functions, the scope of SOX), and an owner should be choosing
+against one definition wherever they are asked.
+
+| Tier | A system is in this tier if its failure or compromise would |
+|---|---|
+| `tier_1` | stop the company serving its customers; or breach a legal, regulatory or contractual obligation; or make the company's financial reporting unreliable; or put anyone's safety at risk |
+| `tier_2` | seriously degrade a service or an internal function for more than a working day, or expose confidential data, without reaching any of the above |
+| `tier_3` | do none of these |
+
+A system takes the highest tier any one line puts it in. A system that
+another system of a higher tier cannot work without takes that tier.
+
+These are the starting definitions, for the governance function to confirm
+or replace. They are versioned like everything else and changed only by a
+person. Changing a definition changes no system's tier by itself: owners are
+asked to assert again against the new wording, and scoping follows the tiers
+they then assert. The definitions are published as a feed so that Nomos can
+show the current wording to an owner at the moment they choose (8.1).
+
+**People.** Nomos names a system's owner by its own `per_` identifier with
+the person's verified email beside it. Pallas matches the email to a person
+in its own organisation model the first time and keeps the `per_` identifier
+after that, so the match survives a change of email. Where Pallas names a
+person in a feed it gives the email, and the `per_` identifier if it has
+learned it.
 
 With a catalog that is not Nomos and lacks some of these attributes, Pallas
 stores the missing ones itself, proposed by an agent and confirmed by the
@@ -346,8 +376,9 @@ Gaps between what is expected and what actually operates are not Pallas's to
 find. Nomos finds them and Pallas reads the results (8.3). Two of those
 results are also governance gaps and are reported here:
 
-- an expected control that is **unbound**: no machine check exists for it, so
-  the expectation rests on someone's word;
+- an expected control that is **unbound** or **partial**: no machine check
+  exists for it, or for part of the system, so the expectation rests on
+  someone's word;
 - a statement that most of the systems it applies to deviate from. A finding
   closes by changing the world or by changing the norm, and a standard that
   almost nobody meets is a question for its owner.
@@ -412,7 +443,8 @@ Evidence that a control *operated* is not held in Pallas. It is cited from
 Nomos's control results: what was observed, when, by which source, for each
 system and common control, readable as of any date in the period. The package
 includes those citations beside the expectation they answer. Where a control
-is unbound, or its result was unknown for part of the period, the package
+is unbound or partial, or its result was unknown for part of the period, the
+package
 says so, and the request is routed to the control's owner to answer by hand.
 
 ## 7. Agents
@@ -531,8 +563,8 @@ how reliably it works.
 The feed is a full snapshot plus a log of changes since any earlier point,
 both readable as of a past date. It is a versioned, documented format, and an
 OSCAL export of the same content is provided for other tools. The formats of
-this feed and the acknowledgement feed are specified in
-[FEEDS.md](FEEDS.md); each sibling does the same for what it publishes, and readers are
+this feed, the acknowledgement feed and the small feed of criticality tier
+definitions are specified in [FEEDS.md](FEEDS.md); each sibling does the same for what it publishes, and readers are
 written against those.
 
 ### 8.2 Nomos: checking
@@ -564,11 +596,27 @@ control it then shows one of:
 | **Deviates** | they do not |
 | **Unknown** | Nomos could not see enough to say; never read as a pass |
 | **Excepted** | deviates, under an exception Pallas granted. Nomos sends a deviation with the exception named; Pallas shows it as this |
-| **Unbound** | no check exists yet for this sub-control on this kind of system |
+| **Partial** | every check that exists passes, and the system contains a kind of item the sub-control is relevant to that no check covers yet. Never read as a pass |
+| **Unbound** | no check exists yet for this sub-control on any kind of item in the system |
 
-Results arrive per sub-control and are rolled up: a common control conforms
-for a system when all of its expected sub-controls do, and otherwise takes the
-worst of their results.
+Partial is its own result so that a control checked on a system's databases
+and not yet on its disks is neither reported as met nor lumped with one
+nobody checks.
+
+Results arrive per sub-control and are rolled up by Pallas; Nomos rolls
+nothing up. A common control conforms for a system when all of its expected
+sub-controls do, and otherwise takes the worst of their results, in this
+order:
+
+```
+deviates  <  unbound  <  unknown  <  partial  <  conforms
+ worst                                             best
+```
+
+Unbound ranks below unknown because nothing is checked at all; partial ranks
+above unknown because what is checked does pass. Excepted is not a rank of
+its own: an excepted sub-control counts as the deviation it is, and the
+roll-up says how many of the deviations are excepted.
 
 Results are read and cited, not owned. They never change what is expected:
 derivation (5.2) takes no input from them. They are used in three places: the
@@ -599,7 +647,8 @@ Aletheia, to be designed there.
 11.4) takes all four:
 
 - it binds and reports per sub-control;
-- its catalog publishes a system's criticality, asserted by the owner;
+- its catalog publishes a system's criticality, asserted by the owner, as
+  one of three tiers defined here;
 - it reads HR and the training platform (products not yet chosen), change
   and review records (GitHub issues and pull requests) and governance records
   (Google Workspace), keeping per person only whether each required item is
@@ -609,6 +658,9 @@ Aletheia, to be designed there.
 It also publishes its catalog in its second phase, so that scoping here does
 not wait on the rest of it. That catalog starts thin: mostly owner-asserted
 attributes, many absent, and only systems an owner has confirmed.
+
+Nomos has since added a result, **partial**, and guarantees one cursor order
+across its feeds; both are taken up here (8.3) and in the feed convention.
 
 **Aletheia.** Still to be designed there: a concept of an expected control,
 readers for Pallas's feed and Nomos's, and a way to match systems and
@@ -728,7 +780,9 @@ crosswalks are most complete there and it matches Aletheia's pilot domain.
 | Facts about people | Nomos keeps, per person, only whether a required item is met and since when |
 | Systems read for non-technical controls | HR, training, change and review records, governance records |
 | Non-technical controls | Checked by machine like the rest, from HR, training and ticketing systems read by Nomos. No attested class |
-| Criticality | Published by Nomos's catalog as an owner-asserted attribute |
+| Criticality | Three tiers, defined by Pallas's governance function and published as a feed; asserted per system by its owner in Nomos |
+| Combining results | The worst, in the order deviates, unbound, unknown, partial, conforms; partial is never a pass |
+| Naming people | Nomos's `per_` identifier with verified email; matched on email the first time |
 | Contracts as sources | Later; the model allows for them |
 | Publishing | Markdown to a Git repository, beside the web view; acknowledgement in Pallas |
 | Scoping approval | The governance function, for laws and voluntary frameworks alike |
