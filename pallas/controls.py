@@ -56,6 +56,12 @@ def describe_change(change: dict[str, Any]) -> str:
         return f"Start the {d['kind']} '{d['title']}' ({d['key']}), owner {d['owner']}"
     if kind == "update_draft":
         return f"Change the draft of {change['id']}"
+    if kind == "add_requirements":
+        first, last = change["pages"]
+        return (
+            f"Add {len(change['requirements'])} requirements from pages {first} to {last} "
+            f"({change['ingest_id']})"
+        )
     if kind == "add_common_control":
         return f"Add common control {change['id']}: {change['data']['name']}"
     if kind == "activate":
@@ -245,8 +251,9 @@ class ControlsMixin:
         now. Used when a change is applied at once and when a proposal is
         accepted, so the two cannot differ."""
         kind = change["type"]
-        if (ops := self._document_change_ops(tx, change)) is not None:
-            return ops
+        for special in (self._document_change_ops, self._ingest_change_ops):
+            if (ops := special(tx, change)) is not None:
+                return ops
         if kind == "set_mapping":
             m = change["mapping"]
             self._control(tx, m["common_control_id"])

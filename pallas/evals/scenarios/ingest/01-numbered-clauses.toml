@@ -1,0 +1,31 @@
+# Plain numbered clauses, one with lettered items that belong to it, and a
+# note that is not a requirement.
+role = "ingest"
+pages = ["""
+4 Access control
+
+4.1 User registration
+The organisation shall register each user before granting access to any system, and shall record who approved the registration.
+
+4.2 Privileged access
+The organisation shall restrict privileged access rights. In particular it shall:
+a) grant them only to named individuals;
+b) review them at least every three months; and
+c) remove them within one working day of a change of role.
+
+NOTE 1 Privileged access includes administrator accounts on operating systems, databases and cloud consoles.
+
+4.3 Secret authentication information
+The organisation shall issue initial passwords through a channel separate from the one used to announce the account.
+"""]
+
+[expect]
+refs = ["4.1", "4.2", "4.3"]
+not_refs = ["NOTE 1", "4"]
+at_most = 6
+
+[expect.includes]
+"4.2" = "review them at least every three months"
+
+[expect.excludes]
+"4.2" = "administrator accounts on operating systems"

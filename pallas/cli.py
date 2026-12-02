@@ -160,6 +160,18 @@ def main(argv: list[str] | None = None) -> None:
     p = command("feed", "print a feed's snapshot as JSON Lines")
     p.add_argument("name", choices=["acknowledgements"])
 
+    p = command(
+        "import-text", "read a source from a PDF or text file, for agents to split", who=True
+    )
+    p.add_argument("file", type=Path, help="a PDF, or text with pages separated by form feeds")
+    p.add_argument("--key", required=True)
+    p.add_argument("--name", required=True)
+    p.add_argument("--version", required=True)
+    p.add_argument("--publisher", required=True)
+    p.add_argument("--licence", required=True)
+    p.add_argument("--withhold-text", action="store_true")
+    p.add_argument("--origin")
+    p.add_argument("--rationale", required=True)
     p = command("queue-mapping", "cut a source's unmapped requirements into mapping jobs", who=True)
     p.add_argument("source_id")
     p.add_argument("--limit", type=int, help="at most this many jobs")
@@ -413,6 +425,28 @@ def _run(args) -> None:
         case "feed":
             for line in service.acknowledgement_feed():
                 print(json.dumps(line))
+        case "import-text":
+            from . import ingest
+
+            content = args.file.read_bytes()
+            if content.startswith(b"%PDF"):
+                pages = ingest.extract_pdf(content)
+            else:
+                pages = content.decode().split("\f")
+            _show(
+                service.start_text_ingest(
+                    _person(args),
+                    pages,
+                    key=args.key,
+                    name=args.name,
+                    version=args.version,
+                    publisher=args.publisher,
+                    licence=Licence(name=args.licence, store_text=not args.withhold_text),
+                    origin=args.origin or str(args.file),
+                    rationale=args.rationale,
+                    idempotency_key="cli:text:" + hashlib.sha256(content).hexdigest()[:16],
+                )
+            )
         case "queue-mapping":
             _show(service.queue_mapping_jobs(_person(args), args.source_id, args.limit))
         case "queue-reviews":

@@ -10,7 +10,7 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 from pallas.model import Principal
-from pallas.tools import JOB_TOOLS, TIERS, build_server, tools_for_role
+from pallas.tools import JOB_TOOLS, ROLE_TOOLS, TIERS, build_server, tools_for_role
 from tests.conftest import TEST_DSN, agent
 from tests.oscal_fixture import catalog as fixture
 from tests.oscal_fixture import other
@@ -47,7 +47,7 @@ def servers(service):
 
 def test_every_tool_is_listed_described_and_has_a_tier(servers):
     tools = asyncio.run(servers["gia"].list_tools())
-    assert {t.name for t in tools} == set(TIERS) - JOB_TOOLS
+    assert {t.name for t in tools} == set(TIERS) - JOB_TOOLS - ROLE_TOOLS
     assert all(t.description and len(t.description) > 40 for t in tools)
     for t in tools:
         if TIERS[t.name] != "read":
@@ -231,7 +231,7 @@ def test_the_server_speaks_mcp_over_stdio(servers):
                 return {t.name for t in listed.tools}, json.loads(me.content[0].text)
 
     names, me = asyncio.run(asyncio.wait_for(go(), 60))
-    assert names == set(TIERS) - JOB_TOOLS
+    assert names == set(TIERS) - JOB_TOOLS - ROLE_TOOLS
     assert me["id"] == "gia" and me["roles"] == ["governance"]
 
 

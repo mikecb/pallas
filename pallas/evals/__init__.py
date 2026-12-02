@@ -243,9 +243,50 @@ def _score_review(service: Service, scenario: dict[str, Any], job_id: str) -> li
     return checks
 
 
+# --- ingest ---------------------------------------------------------------------------
+
+
+def _build_ingest(service: Service, scenario: dict[str, Any]) -> str:
+    started = service.start_text_ingest(
+        EVAL,
+        scenario["pages"],
+        key="eval",
+        name=scenario.get("source", "Example Standard"),
+        version="1",
+        publisher="Evaluation",
+        licence=PUBLIC,
+        origin="scenario",
+        rationale="scenario",
+        idempotency_key="ingest",
+    )
+    return started["jobs"][0]
+
+
+def _score_ingest(service: Service, scenario: dict[str, Any], job_id: str) -> list[Check]:
+    want = scenario["expect"]
+    with service.store.reader() as r:
+        taken = {
+            q["ref"]: q
+            for _, p in r.list("proposal")
+            if p["job_id"] == job_id and p["change"]["type"] == "add_requirements"
+            for q in p["change"]["requirements"]
+        }
+    checks: list[Check] = [(f"{ref} was taken", ref in taken) for ref in want.get("refs", [])]
+    checks += [(f"{ref} was not taken", ref not in taken) for ref in want.get("not_refs", [])]
+    if "at_most" in want:
+        checks.append((f"at most {want['at_most']} were taken", len(taken) <= want["at_most"]))
+    for ref, phrase in want.get("includes", {}).items():
+        checks.append((f"{ref} includes '{phrase}'", phrase in taken.get(ref, {}).get("text", "")))
+    for ref, phrase in want.get("excludes", {}).items():
+        text = taken.get(ref, {}).get("text", "")
+        checks.append((f"{ref} leaves out '{phrase}'", ref in taken and phrase not in text))
+    return checks
+
+
 ROLES = {
     "mapping": (_build_mapping, _score_mapping),
     "review": (_build_review, _score_review),
+    "ingest": (_build_ingest, _score_ingest),
 }
 
 

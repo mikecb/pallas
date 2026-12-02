@@ -12,12 +12,13 @@ from .catalog import Licence
 from .controls import ControlsMixin
 from .docsvc import DocumentsMixin
 from .embedding import Embedder, default_embedder
+from .ingestsvc import IngestMixin
 from .jobs import JobsMixin
 from .model import Op, PallasError, Principal
 from .store import Reader, Store
 
 
-class Service(ControlsMixin, DocumentsMixin, JobsMixin):
+class Service(ControlsMixin, DocumentsMixin, JobsMixin, IngestMixin):
     def __init__(self, store: Store, embedder: Embedder | None = None):
         self.store = store
         self._embedder = embedder

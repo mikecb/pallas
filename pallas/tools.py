@@ -50,6 +50,7 @@ TIERS = {
     "list_jobs": "read",
     "get_job": "job",
     "complete_job": "job",
+    "submit_requirements": "job",
     "propose_document_change": "write",
     "register_document": "write",
     "record_review": "decide",
@@ -78,6 +79,8 @@ AGENT_READS = {
     "get_document",
 }
 JOB_TOOLS = {"get_job", "complete_job"}
+# Tools that exist only for one role's job.
+ROLE_TOOLS = {"submit_requirements"}
 
 
 def tools_for_role(role: str) -> set[str]:
@@ -481,6 +484,21 @@ def build_server(service: Service, principal: Principal) -> MCPServer:
         )
 
     @server.tool()
+    def submit_requirements(
+        requirements: list[dict[str, Any]], rationale: str, idempotency_key: str
+    ) -> dict:
+        """Hand in your split of the section into requirements. Each has
+        `ref` (the publisher's reference, as printed), `text` (its words,
+        copied as written), `page`, and optionally `title` and `parent_ref`.
+        Every one is checked against the section and the call is refused,
+        naming the requirement, if its wording is not the publisher's or its
+        page is outside the section. What passes becomes a proposal for a
+        person."""
+        return call(
+            service.submit_requirements, principal, requirements, rationale, idempotency_key
+        )
+
+    @server.tool()
     def list_jobs(
         role: str | None = None,
         status: Literal["queued", "running", "completed", "failed"] | None = None,
@@ -496,7 +514,7 @@ def build_server(service: Service, principal: Principal) -> MCPServer:
         for name in set(TIERS) - offered:
             server.remove_tool(name)
     else:
-        for name in JOB_TOOLS:
+        for name in JOB_TOOLS | ROLE_TOOLS:
             server.remove_tool(name)
     return server
 

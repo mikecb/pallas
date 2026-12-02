@@ -19,6 +19,7 @@ PLATFORM = Principal(id="platform")
 ROLE_WRITES: dict[str, set[str]] = {
     "mapping": {"propose_mapping", "propose_control"},
     "review": {"propose_document_change", "propose_control"},
+    "ingest": {"submit_requirements"},
 }
 # What a role reads beyond what every agent reads.
 ROLE_READS: dict[str, set[str]] = {

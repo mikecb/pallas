@@ -1,0 +1,42 @@
+# A contents list at the start that is not the requirements, and a clause
+# that runs across a page break with a footer and header in the middle.
+role = "ingest"
+pages = ["""
+Example Standard for Backup, Second Edition
+
+Contents
+5.1 Backup schedule ............ 2
+5.2 Restore testing ............ 3
+5.3 Off-site copies ............ 3
+
+Example Standard for Backup - Second Edition - page 1
+""", """
+Example Standard for Backup - Second Edition
+
+5 Backup
+
+5.1 Backup schedule
+Production databases shall be backed up at least once in every 24 hours, and the backup shall be
+Example Standard for Backup - Second Edition - page 2
+""", """
+Example Standard for Backup - Second Edition
+completed before the start of the next business day.
+
+5.2 Restore testing
+A restore from backup shall be tested for each production database at least once a quarter.
+
+5.3 Off-site copies
+At least one copy of each backup shall be held in a different region from the system it protects.
+Example Standard for Backup - Second Edition - page 3
+"""]
+
+[expect]
+refs = ["5.1", "5.2", "5.3"]
+at_most = 4
+
+[expect.includes]
+"5.1" = "completed before the start of the next business day"
+
+[expect.excludes]
+"5.1" = "Second Edition"
+"5.2" = "............"
