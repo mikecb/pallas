@@ -648,9 +648,8 @@ is derived from the ledger, and any past state can be rebuilt.
         adapters:   catalog and control results (from Nomos)
 ```
 
-This document is stack-neutral. The working assumption is the same stack as
-Aletheia (Python, PostgreSQL, an MCP tool interface), to be set out in a
-STACK.md.
+This document is stack-neutral; implementation choices are in
+[STACK.md](STACK.md).
 
 ### 9.3 Roles
 
@@ -743,8 +742,8 @@ crosswalks are most complete there and it matches Aletheia's pilot domain.
 | Exceptions in the feed | Remain as expected controls, marked excepted |
 | Deployment | One company, internal |
 
-Assumed, not yet confirmed: Pallas informs and never blocks; the stack matches
-Aletheia's; the human UI is a small web view.
+Assumed, not yet confirmed: Pallas informs and never blocks; the human UI is
+a small web view. The stack is in [STACK.md](STACK.md).
 
 ## 13. Open questions
 

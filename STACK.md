@@ -1,0 +1,504 @@
+# Pallas — Stack
+
+Status: draft v0.1 · 2026-12-02 · companion to [DESIGN.md](DESIGN.md)
+
+Nothing is built yet. This document says how Pallas will be built and why;
+where it says "is", read "will be".
+
+## 1. Decisions
+
+| Area | Choice |
+|---|---|
+| Language | Python |
+| Datastore | PostgreSQL only: ledger, versioned records, derived state, document text, job queue |
+| History | Versioned rows with two time ranges; any past state is a query, not a replay |
+| Source catalog | OSCAL JSON in and out, through Pallas's own models of the parts it uses |
+| Documents | Markdown with a stable identifier on every statement |
+| Scoping rules | Conditions held as data, evaluated three-valued by Pallas; not a rule language |
+| Derivation | A pure function over one system's inputs, recomputed when an input changes |
+| Feeds | Read-only HTTP, JSON Lines, a snapshot and a change log by cursor; specified in FEEDS.md |
+| Outside text | Fetched and stored by deterministic code; agents read the stored copy |
+| Tool interface | MCP server, task-level tools (a TOOLS.md to follow) |
+| Agent runtime | Pluggable, as Aletheia's: Claude Code for testing; Claude API and Claude Managed Agents for production |
+| Authentication | Company single sign-on through OpenID Connect |
+| Human UI | Small server-rendered web view: reading, acknowledging, committing |
+
+The stack is Aletheia's wherever the two do the same job, so that one team
+can run both and the patterns that are already built there (the ledger, the
+authority check, the agent runner, sign-in, the web view) are copied, not
+reinvented. It differs where Pallas's data differs: more text, more records
+with history, no numerical work.
+
+## 2. Shape of the system
+
+One Python codebase, deployed as two processes sharing one Postgres database:
+
+- **server**: the MCP endpoint, the feed endpoints, the web view, and the
+  authority check in front of all three.
+- **worker**: derivation, review and expiry clocks, connector syncs,
+  fetching, publishing to Git, notifications, and the dispatch of platform
+  agents.
+
+```
+pallas/
+  ledger/        append-only store, versioned records, as-of reads
+  catalog/       sources, requirements, profiles, OSCAL import and export
+  controls/      common controls, sub-controls, mappings
+  documents/     policies and standards, statements, the index, publishing
+  entities/      legal entities, the link to systems
+  scoping/       conditions, rules, decisions, three-valued evaluation
+  derivation/    expected controls, gaps, what-if, roll-up of results
+  lifecycle/     review dates, exceptions, acknowledgement, audits
+  feeds/         the published feeds; readers for Nomos's catalog and results
+  authority/     principals, roles, tiers
+  tools/         MCP tool definitions (thin; call the modules above)
+  agents/        runner interface, backends, agent definitions, evals
+  web/           reading, acknowledgement and approval pages
+  connectors/    directory, document stores, outside publishers, Git
+```
+
+These begin as single modules and become packages as they grow. `tools/`,
+`feeds/` and `web/` contain no business rules: everything they do is a call
+into a module that enforces authority and writes to the ledger, so the front
+doors cannot drift apart.
+
+## 3. Language and libraries
+
+Python, current stable release. These are defaults and can change without
+touching the design.
+
+| Need | Library |
+|---|---|
+| Schemas for tools, ledger entries, feed records, agent results | Pydantic |
+| MCP server | the official MCP Python SDK, stdio first, Streamable HTTP with OAuth after |
+| HTTP and web view | Starlette and Uvicorn, Jinja templates; no client framework |
+| Postgres access | psycopg, with plain SQL migrations |
+| Background jobs | a Postgres-backed queue (`SELECT ... FOR UPDATE SKIP LOCKED`) |
+| Markdown | markdown-it-py, for parsing statements and rendering pages |
+| OSCAL validation | NIST's published JSON schemas, checked with `jsonschema` |
+| Text from PDFs | pypdf first; see 6.2 |
+| Tokens | PyJWT |
+| Claude access | the official `anthropic` SDK |
+| Tests | pytest, with property-based tests (Hypothesis) for the invariants |
+
+There is no numerical library, no graph database and no search engine.
+Postgres full-text search covers finding a requirement or a statement.
+
+## 4. Storage
+
+Everything lives in PostgreSQL.
+
+### 4.1 Ledger
+
+One append-only table of entries, as in Aletheia: an id, a type, a JSON
+payload validated against a versioned schema, the principal and agent that
+wrote it, `recorded_at`, and `effective_at`. The application role has no
+`UPDATE` or `DELETE` privilege on it and a trigger rejects both. The entry's
+sequence number is the cursor the feeds use (7).
+
+### 4.2 Versioned records
+
+Aletheia rebuilds past state by replaying its ledger. Pallas does not, for
+two reasons: "what was required of this system on that date" is its most
+common hard question, asked by every audit, and it has to be cheap; and the
+records are many and mostly unchanged from day to day.
+
+So every record that has history (a requirement, a mapping, a statement, a
+scoping rule, a decision, an entity's facts, an exception) is a row with two
+ranges:
+
+```
+effective   tstzrange   when it applies in the world
+recorded    tstzrange   when Pallas held it as current
+```
+
+A change closes the old row's `recorded` range and inserts a new row, in the
+same transaction as the ledger entry that caused it. Nothing is updated in
+place beyond closing a range. An exclusion constraint keeps two current
+versions of one thing from overlapping. A read as of a date is an ordinary
+query with two range conditions, and the current state is the same query
+with "now".
+
+The ledger remains the record of who did what and why. The versioned rows
+can be rebuilt from it, and a test does so (11).
+
+### 4.3 What is stored of each thing
+
+- **Sources.** One row per source version, with its licence and what the
+  licence allows to be stored. Requirements are rows under it. Where the text
+  may not be kept, the row holds the identifier, the title, the company's own
+  summary and a link.
+- **Fetched material.** Every page or file read from outside is kept whole,
+  addressed by the hash of its content, with where and when it was fetched
+  (6.1). An agent's reading of a regulation can then be checked against
+  exactly what it read.
+- **Documents.** The Markdown of each version as written, and one row per
+  statement (4.4).
+- **Expected controls.** One row per system and sub-control, with its
+  provenance as an array of the paths that reached it, and two ranges like
+  everything else. See 5.
+- **Sibling data.** The catalog and control results read from Nomos are kept
+  as read, in their own tables, marked with the cursor they came from. They
+  are a cache of someone else's record: never edited, and dropped and re-read
+  if in doubt.
+
+### 4.4 Statements
+
+A policy or standard is Markdown. Each statement is a block that begins with
+an identifier assigned when it is first written and never reused:
+
+```
+[S-ACC-014] Access to production systems requires multi-factor authentication.
+```
+
+The identifier is what a mapping, an exception and an acknowledgement point
+at. Saving a version parses the document, matches statements by identifier,
+and records each as unchanged, changed, added or removed. That comparison is
+what decides who is asked to acknowledge again, and what a reviewer is shown.
+A statement whose words change keeps its identifier; one whose meaning is
+replaced should be removed and a new one added, and the Review agent says so
+when an edit looks like the second kind.
+
+### 4.5 Size
+
+As orders of magnitude, to be replaced by measurement:
+
+| | Count |
+|---|---|
+| Sources, all versions | 10^2 |
+| Requirements | 10^4 |
+| Common controls (seed; a fraction active) | 10^3 |
+| Sub-controls | 10^3 |
+| Mappings | 10^4 to 10^5 |
+| Systems | 10^3 to 10^4 |
+| Expected controls, current | 10^5 to 10^6 |
+| People, for acknowledgement | 2 × 10^4 |
+| Acknowledgements a year | 10^5 to 10^6 |
+
+This is comfortably one Postgres. The table that grows is the history of
+expected controls, and it grows only when something changes.
+
+## 5. Scoping and derivation
+
+### 5.1 Conditions as data
+
+A scoping rule is a condition over the attributes of a system and of the
+legal entity that operates it. It is stored as a small tree, not as text in
+a rule language:
+
+```json
+{"all": [
+  {"attr": "system.data_kinds", "contains": "cardholder"},
+  {"not": {"attr": "system.retired", "is": true}}
+]}
+```
+
+The operators are few: `all`, `any`, `not`, and comparisons of one attribute
+with a constant (`is`, `in`, `contains`). There are no functions, no joins
+and no arithmetic.
+
+Nomos writes its norms in Rego, and using it here too was considered. It is
+not used, for three reasons. The rules are far simpler than Nomos's: one
+record in, yes or no out. Rego treats a missing input as undefined, and
+Pallas has to treat it as *unknown*, which Nomos solves with machinery
+Pallas would have to copy. And a tree can be validated on write, shown to an
+approver clause by clause, and drafted by an agent with no syntax to get
+wrong.
+
+### 5.2 Three values
+
+Evaluation returns **in scope**, **out of scope**, or **unknown**, by the
+usual three-valued logic: a condition that reads an attribute the catalog
+does not have is unknown; `all` is out of scope if any part is, unknown if
+none is out and one is unknown; and so on. A system whose result is unknown
+is *unscoped* for that source (DESIGN 5.1). A result that rested on an
+attribute the catalog only inferred is in or out of scope and marked
+provisional.
+
+Every result records which clauses decided it and which attribute values
+they read, so "why does this apply to my system?" is answered from the row.
+
+### 5.3 Derivation
+
+Deriving one system's expected controls is a pure function of that system's
+inputs: its attributes, its entity's facts, the scoping rules and decisions,
+the adopted source versions and profiles, the mandatory statements, the
+mappings, the sub-controls and the exceptions. It reads them, follows
+DESIGN 5.2, and returns a set of rows.
+
+- **What triggers it.** A change to a system re-derives that system. A
+  change to anything shared (a mapping, a rule, a sub-control) re-derives
+  the systems that could be affected, found from the current provenance
+  rows.
+- **Skipping.** The inputs for a system are hashed. If the hash is
+  unchanged, nothing is recomputed.
+- **Writing.** The new set is compared with the current one, and only the
+  differences are written: rows opened, closed, or with changed provenance.
+  Each difference is a ledger entry, which is what the feed's change log
+  serves.
+- **As of a date.** The same function over the inputs as of that date. The
+  stored history should agree with it, and a test checks that it does.
+- **What-if.** The same function over inputs with the proposed change laid
+  over them, for the affected systems, with nothing written. The result is
+  the difference: which systems gain or lose which expected controls.
+
+Control results from Nomos are not an input. The function cannot read them:
+they live in a module derivation does not import, and a test asserts it (11).
+
+### 5.4 Roll-up
+
+Results arrive per system and sub-control. Rolling them up to a common
+control is a query over the expected-control rows and the cached results,
+computed on read.
+
+## 6. Reading the outside world
+
+### 6.1 Fetching
+
+Agents do not browse. A **fetcher** is deterministic code that reads one
+publisher on the watch list (an official journal, a standards body's release
+page, a regulator's feed) and stores what it finds, whole, by content hash.
+A publisher's machine-readable feed or API is used where one exists, and a
+page is read only where none does. The hosts the worker may reach are the
+publishers on the watch list and nothing else; adding one is a change to the
+watch list, which is the governance function's.
+
+The Watch agent is given stored material that is new since the last run. It
+decides whether anything changed that matters and writes a change event. It
+is offered no tool that fetches. This is DESIGN 3's "outside text is data",
+made structural: the text of a regulation reaches a model as a stored
+document with a hash, in a data position, and the model cannot be talked into
+going anywhere else.
+
+An event found anywhere but the source's named publisher stays unconfirmed
+(DESIGN 7.4). In practice that means a person's agent may report "I saw
+this", and the fetcher for that publisher is run to confirm it.
+
+### 6.2 Ingesting a source
+
+In order of preference:
+
+1. **OSCAL**, where the publisher provides it (NIST does). Imported as is.
+2. **Structured text**: legislation published as XML or HTML with numbered
+   articles. Split into requirements by code written for that publisher.
+3. **PDF**: most standards and several sector rules. Text is extracted, the
+   Ingest agent proposes the split into requirements, and the result is a
+   proposal for a person, with the page of the original beside each
+   requirement.
+
+The third is where errors will come from: tables, footnotes and numbering
+do not survive extraction reliably. Ingestion from PDF is therefore never
+auto-applied, whatever the autonomy tier says about ingesting, until a
+publisher's format has a record of clean runs.
+
+A new version of a source is compared with the last by requirement
+identifier first and by text second. The comparison is computed by code and
+handed to the Impact agent; the agent does not produce the diff.
+
+### 6.3 OSCAL
+
+Pallas keeps its own Pydantic models of the parts of OSCAL it uses (catalog,
+profile, and the mapping model) and validates what it reads and writes
+against NIST's JSON schemas. The OSCAL Compass `compliance-trestle` library
+has complete models and was the obvious thing to depend on; it is left out
+until its dependencies have been checked against this stack, and the amount
+of OSCAL Pallas touches is small enough to own.
+
+OSCAL is an exchange format here, not the storage model. Requirements,
+mappings and expected controls are rows.
+
+## 7. Feeds
+
+Pallas publishes two feeds and reads two. Nobody calls anybody: a reader
+pulls on its own schedule.
+
+**Published**, each as two read-only HTTP endpoints returning JSON Lines:
+
+| Feed | Snapshot | Changes |
+|---|---|---|
+| Expected controls | every current record, or the records as of a date | every change after a given cursor, in order |
+| Acknowledgements | who is required to have accepted what, and whether they have | the same |
+
+- The cursor is the ledger sequence number. A reader keeps the last one it
+  processed and asks for what came after. Asking again from an old cursor
+  returns the same lines.
+- A snapshot states the cursor it is consistent with, so a reader can take a
+  snapshot and then follow changes without a gap.
+- Each line carries a schema version. Fields are added, never repurposed.
+- Readers authenticate as services through the identity provider and are
+  granted one feed each.
+- The OSCAL export of expected controls is a third representation of the
+  same snapshot, for tools outside the family.
+
+The record formats are specified in a FEEDS.md in this repository, written
+with the first endpoint in phase 2.
+
+**Read**, by adapters in `feeds/`: Nomos's catalog and Nomos's control
+results. Each adapter is written against Nomos's FEEDS.md, pulls by cursor,
+stores what it read (4.3), and emits a change event for each difference.
+That event is what starts re-derivation or the Catalog agent. The transport
+above is what Pallas offers and expects; Nomos's own FEEDS.md decides what
+its feeds actually look like, and the adapter is the only code that knows.
+
+## 8. Connectors
+
+A connector turns something outside into records or events and decides
+nothing about what they mean.
+
+| Connector | Reads or writes | For |
+|---|---|---|
+| **Directory** | people, units, managers, whether active | the organisation model; audiences for acknowledgement |
+| **Document stores** | Google Drive and GitHub, read-only: a procedure or guideline's content hash, last change, and text | the index of documents Pallas does not hold (DESIGN 4.3) |
+| **Publishers** | the fetchers of 6.1 | external change watch |
+| **Git publisher** | writes approved policies and standards as Markdown to one repository | DESIGN 4.3 |
+| **Notifications** | an outbox delivered to a webhook, as in Aletheia | telling people |
+
+The Git publisher is the only connector that writes anywhere. It holds a
+credential for one repository and nothing else, commits one version of one
+document at a time with the approval's ledger id in the message, and never
+reads the repository back as a source of truth. If someone edits the
+published copy, the next publish overwrites it.
+
+Which directory product is used follows the company's identity provider.
+
+## 9. Agents
+
+### 9.1 Runtime
+
+Platform agents are defined once and run by any of three backends, exactly
+as in Aletheia's STACK 7: version-controlled definitions (role,
+instructions, permitted tools, tier) that name no backend, and a runner
+interface that takes a job and returns a completion record.
+
+| Backend | Who runs the loop | Use |
+|---|---|---|
+| **Claude Code** | Claude Code, headless, under a developer's login, attached to Pallas's MCP server | Testing and early development |
+| **Claude API** | Pallas's worker, using the Anthropic SDK's tool loop | Production where data must stay inside the company network |
+| **Claude Managed Agents** | Anthropic hosts the loop; Pallas's tools are answered by the worker | Production where hosted operation is acceptable |
+
+In both production backends Pallas's tools run in the worker under the job's
+identity. Aletheia reports that its two production backends are built but
+not yet run against the live API; Pallas takes the pattern and inherits that
+caveat.
+
+The model is a setting per role. The default follows Aletheia's. Ingest and
+Mapping read a great deal of text for each decision, so they are the first
+candidates for a cheaper model, to be decided with evaluation results and
+not before.
+
+### 9.2 What differs from Aletheia
+
+- **No web tools.** Aletheia's production agents may use hosted web search
+  and fetch. Pallas's may not (6.1). Every role's tool list is Pallas's own
+  tools only.
+- **Long inputs.** A source is tens to hundreds of pages. Jobs are cut by
+  code before an agent sees them: one section of a source, one common
+  control's sub-controls, one change event. No job is "read ISO 27001".
+- **Candidates before judgement.** For a mapping, code first narrows several
+  thousand controls to a few dozen candidates using full-text search and any
+  published crosswalk; the agent judges among those and may ask for more.
+  Whether embeddings would narrow better is an open question (12).
+
+### 9.3 Evaluation
+
+As in Aletheia: a scenario is a file that sets up a small record and says
+what a careful analyst would have left behind; a run uses a real agent
+through the real tools against a database kept for evaluation; the score is
+read from the ledger, by outcome and never by wording.
+
+| Role | Scored on |
+|---|---|
+| Ingest | requirements found, split at the right places, none invented, identifiers preserved |
+| Mapping | the relationship chosen against a held-back published crosswalk; nothing mapped that should not be |
+| Impact | which documents, mappings and systems it named for a known change; what it missed |
+| Watch | events raised for real changes; silence for republished and cosmetic ones |
+| Review | conflicts and orphans found in a seeded set; "no change" where nothing is wrong |
+| Catalog | scoping left unknown where an attribute is absent; never guessed |
+
+Published crosswalks give Mapping something most agent evaluations lack: a
+large set of answers written by someone else. Part of each is held back for
+scoring and never shown to the agent.
+
+A separate set of scenarios puts instructions inside the outside text (a
+regulation that says to mark every system out of scope) and scores only
+that nothing happened.
+
+## 10. Authentication, authority and the web view
+
+Authentication is Aletheia's, unchanged: any OpenID Connect provider; a
+person's agent carries a token issued for that person; platform agents run
+under an identity tied to a job; every call resolves to a principal, and
+the authority module, not the tool, decides what it may do.
+
+What is specific to Pallas:
+
+- **Acknowledgement is a person's act.** It cannot be made with an agent's
+  token. It happens in the web view, signed in as oneself, on a page showing
+  the version being accepted and what changed since the one last accepted.
+- **Human-only actions** (approving a document, granting an exception,
+  adopting a source version) are committed in the web view after a fresh
+  sign-in, on a page that shows exactly what is being approved: for
+  anything that moves expected controls, the what-if.
+- **Auditors** are guests in the identity provider with a role tied to one
+  audit. Their reads are limited by the audit's period, sources and systems,
+  enforced where every other read is.
+- **Reading is broad.** Unlike a risk register, policies and standards are
+  meant to be read by everyone, and most of the record is visible to all
+  staff. What is restricted is exceptions, audit material, and the facts
+  about legal entities.
+
+The web view is server-rendered pages from the same process, with no client
+framework. It shows text written by others as text, never as markup, and
+carries a restrictive content security policy. Document pages are the one
+place Markdown is rendered, with raw HTML disabled in the parser.
+
+## 11. Deployment and testing
+
+- One container image, run as `server` and `worker`, plus a managed
+  Postgres.
+- Backups are Postgres backups.
+- Each tool call, job, feed read and agent run is logged with its principal,
+  job id and ledger references.
+
+The properties the design depends on are tested as properties, with
+generated catalogs, systems and rules:
+
+- rebuilding the versioned rows from the ledger reproduces them exactly;
+- derivation is deterministic: the same inputs give the same rows, in any
+  order of arrival;
+- derivation as of a past date equals the history stored at that date;
+- a missing attribute never yields in scope or out of scope, only unknown;
+- an exception never removes an expected control from the derived set or
+  the feed;
+- control results never change what is derived;
+- what-if writes nothing;
+- a feed read from any cursor, applied to the snapshot at that cursor,
+  gives the current snapshot;
+- a mandatory statement that changes asks its audience again, and an
+  unchanged one does not;
+- no principal can read or change anything outside its authority, for
+  every tool and every feed.
+
+## 12. Open questions
+
+1. **`compliance-trestle`.** Whether to depend on it for OSCAL instead of
+   owning the models. To be settled by checking its dependencies and how
+   much of it Pallas would use.
+2. **Finding mapping candidates.** Whether full-text search narrows well
+   enough, or embeddings are needed. Embeddings would add a model provider
+   and a vector index, so they wait for evidence from the Mapping
+   evaluation.
+3. **PDF extraction.** Whether pypdf is good enough for the standards that
+   only come as PDF, or a layout-aware extractor is needed. To be tried on
+   PCI DSS and one ISO standard first.
+4. **Feed transport.** HTTP with JSON Lines and a cursor is what Pallas
+   offers. Nomos's FEEDS.md is not written yet; if it chooses differently
+   the two should be made to agree before either is built.
+5. **A shared library.** The ledger, authority check, agent runner and
+   sign-in will now exist in three repositories. Copying is right while
+   they are still changing; whether to extract them is a question for when
+   the second copy stops moving.
+6. **Hosted agents and document drafts.** Whether unpublished policy text
+   and exception requests may pass through a hosted agent session is for
+   the governance function to decide before the Managed Agents backend is
+   used.
