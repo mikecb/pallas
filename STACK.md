@@ -78,7 +78,7 @@ touching the design.
 | Postgres access | psycopg, with plain SQL migrations |
 | Background jobs | a Postgres-backed queue (`SELECT ... FOR UPDATE SKIP LOCKED`) |
 | Markdown | markdown-it-py, for parsing statements and rendering pages |
-| OSCAL validation | NIST's published JSON schemas, checked with `jsonschema` |
+| OSCAL validation | NIST's published JSON schemas, checked with `jsonschema`; patterns with `regex`, because the schemas use Unicode classes Python's `re` lacks |
 | Text from PDFs | pypdf, on trial; see 6.2 |
 | Embeddings | pgvector in Postgres; the model behind a small interface (9.2) |
 | Tokens | PyJWT |
@@ -116,6 +116,11 @@ ranges:
 effective   tstzrange   when it applies in the world
 recorded    tstzrange   when Pallas held it as current
 ```
+
+As built, these rows share one table, `record`, keyed by kind and identifier
+with the content as JSON, so the temporal logic exists once and is tested
+once. Columns can be drawn out of the JSON for a kind when a query needs
+them.
 
 A change closes the old row's `recorded` range and inserts a new row, in the
 same transaction as the ledger entry that caused it. Nothing is updated in
