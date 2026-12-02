@@ -1,6 +1,6 @@
 # Pallas — Stack
 
-Status: draft v0.1 · 2026-12-02 · companion to [DESIGN.md](DESIGN.md)
+Status: draft v0.2 · 2026-12-02 · companion to [DESIGN.md](DESIGN.md)
 
 Nothing is built yet. This document says how Pallas will be built and why;
 where it says "is", read "will be".
@@ -10,13 +10,15 @@ where it says "is", read "will be".
 | Area | Choice |
 |---|---|
 | Language | Python |
-| Datastore | PostgreSQL only: ledger, versioned records, derived state, document text, job queue |
+| Datastore | PostgreSQL only: ledger, versioned records, derived state, document text, embeddings, job queue |
 | History | Versioned rows with two time ranges; any past state is a query, not a replay |
-| Source catalog | OSCAL JSON in and out, through Pallas's own models of the parts it uses |
+| Source catalog | OSCAL JSON in and out, through Pallas's own models of the parts it uses; no OSCAL library |
 | Documents | Markdown with a stable identifier on every statement |
 | Scoping rules | Conditions held as data, evaluated three-valued by Pallas; not a rule language |
 | Derivation | A pure function over one system's inputs, recomputed when an input changes |
-| Feeds | Read-only HTTP, JSON Lines, a snapshot and a change log by cursor; specified in FEEDS.md |
+| Feeds | Read-only HTTP, JSON Lines, a snapshot and a change log by cursor; specified in FEEDS.md. The convention for all three siblings |
+| Mapping candidates | Embeddings in Postgres (pgvector) beside full-text search, from the start |
+| Shared code with the siblings | Copied for now; extracted once it stops changing |
 | Outside text | Fetched and stored by deterministic code; agents read the stored copy |
 | Tool interface | MCP server, task-level tools (a TOOLS.md to follow) |
 | Agent runtime | Pluggable, as Aletheia's: Claude Code for testing; Claude API and Claude Managed Agents for production |
@@ -76,13 +78,15 @@ touching the design.
 | Background jobs | a Postgres-backed queue (`SELECT ... FOR UPDATE SKIP LOCKED`) |
 | Markdown | markdown-it-py, for parsing statements and rendering pages |
 | OSCAL validation | NIST's published JSON schemas, checked with `jsonschema` |
-| Text from PDFs | pypdf first; see 6.2 |
+| Text from PDFs | pypdf, on trial; see 6.2 |
+| Embeddings | pgvector in Postgres; the model behind a small interface (9.2) |
 | Tokens | PyJWT |
 | Claude access | the official `anthropic` SDK |
 | Tests | pytest, with property-based tests (Hypothesis) for the invariants |
 
-There is no numerical library, no graph database and no search engine.
-Postgres full-text search covers finding a requirement or a statement.
+There is no numerical library, no graph database and no separate search
+engine. Finding a requirement or a statement is Postgres full-text search
+and a vector index in the same database.
 
 ## 4. Storage
 
@@ -134,6 +138,10 @@ can be rebuilt from it, and a test does so (11).
   exactly what it read.
 - **Documents.** The Markdown of each version as written, and one row per
   statement (4.4).
+- **Embeddings.** One vector per requirement, statement, common control and
+  sub-control, in a pgvector column beside the text, with the model and
+  version that produced it. They are derived and disposable: changing the
+  model means recomputing them, and nothing else refers to them.
 - **Expected controls.** One row per system and sub-control, with its
   provenance as an array of the paths that reached it, and two ranges like
   everything else. See 5.
@@ -281,10 +289,12 @@ In order of preference:
 1. **OSCAL**, where the publisher provides it (NIST does). Imported as is.
 2. **Structured text**: legislation published as XML or HTML with numbered
    articles. Split into requirements by code written for that publisher.
-3. **PDF**: most standards and several sector rules. Text is extracted, the
-   Ingest agent proposes the split into requirements, and the result is a
-   proposal for a person, with the page of the original beside each
-   requirement.
+3. **PDF**: most standards and several sector rules. Text is extracted with
+   pypdf, the Ingest agent proposes the split into requirements, and the
+   result is a proposal for a person, with the page of the original beside
+   each requirement. pypdf is on trial: phase 1 runs it on PCI DSS and one
+   ISO standard, and it is replaced by a layout-aware extractor only if
+   tables and numbering come out wrong.
 
 The third is where errors will come from: tables, footnotes and numbering
 do not survive extraction reliably. Ingestion from PDF is therefore never
@@ -299,10 +309,9 @@ handed to the Impact agent; the agent does not produce the diff.
 
 Pallas keeps its own Pydantic models of the parts of OSCAL it uses (catalog,
 profile, and the mapping model) and validates what it reads and writes
-against NIST's JSON schemas. The OSCAL Compass `compliance-trestle` library
-has complete models and was the obvious thing to depend on; it is left out
-until its dependencies have been checked against this stack, and the amount
-of OSCAL Pallas touches is small enough to own.
+against NIST's JSON schemas. It depends on no OSCAL library. The amount of
+OSCAL Pallas touches is small enough to own, and the price is that Pallas
+follows new OSCAL versions itself.
 
 OSCAL is an exchange format here, not the storage model. Requirements,
 mappings and expected controls are rows.
@@ -311,6 +320,12 @@ mappings and expected controls are rows.
 
 Pallas publishes two feeds and reads two. Nobody calls anybody: a reader
 pulls on its own schedule.
+
+The transport described here is the convention for all three siblings.
+Nomos and Aletheia write their FEEDS.md to the same shape (HTTP, JSON Lines,
+snapshot and changes by cursor, as-of reads, a schema version on every
+line), so that one reader pattern serves every feed. What the records
+contain remains each publisher's to define.
 
 **Published**, each as two read-only HTTP endpoints returning JSON Lines:
 
@@ -336,9 +351,8 @@ with the first endpoint in phase 2.
 **Read**, by adapters in `feeds/`: Nomos's catalog and Nomos's control
 results. Each adapter is written against Nomos's FEEDS.md, pulls by cursor,
 stores what it read (4.3), and emits a change event for each difference.
-That event is what starts re-derivation or the Catalog agent. The transport
-above is what Pallas offers and expects; Nomos's own FEEDS.md decides what
-its feeds actually look like, and the adapter is the only code that knows.
+That event is what starts re-derivation or the Catalog agent. The adapter is
+the only code that knows Nomos's record formats.
 
 ## 8. Connectors
 
@@ -376,6 +390,12 @@ interface that takes a job and returns a completion record.
 | **Claude API** | Pallas's worker, using the Anthropic SDK's tool loop | Production where data must stay inside the company network |
 | **Claude Managed Agents** | Anthropic hosts the loop; Pallas's tools are answered by the worker | Production where hosted operation is acceptable |
 
+Both production backends are built, as Aletheia's were. Which may be used in
+production is the governance function's decision: with Managed Agents,
+everything Pallas's tools return passes through a hosted session, including
+unpublished drafts and exception requests. Until it has ruled, production
+runs on the Claude API backend.
+
 In both production backends Pallas's tools run in the worker under the job's
 identity. Aletheia reports that its two production backends are built but
 not yet run against the live API; Pallas takes the pattern and inherits that
@@ -395,9 +415,19 @@ not before.
   code before an agent sees them: one section of a source, one common
   control's sub-controls, one change event. No job is "read ISO 27001".
 - **Candidates before judgement.** For a mapping, code first narrows several
-  thousand controls to a few dozen candidates using full-text search and any
-  published crosswalk; the agent judges among those and may ask for more.
-  Whether embeddings would narrow better is an open question (12).
+  thousand controls to a few dozen candidates; the agent judges among those
+  and may ask for more. Candidates come from three places, merged: any
+  published crosswalk, full-text search, and nearest neighbours by
+  embedding. Embeddings are there from the start because frameworks say the
+  same thing in different words, which is exactly what word search misses.
+
+  The embedding model sits behind a two-function interface (embed these
+  texts; which model are you). The default is an open-weights model run in
+  the worker, for two reasons: Claude's provider does not offer one, so the
+  alternative is a second vendor; and some source text is licensed and
+  should not be sent to another party to be embedded. Which model is open
+  (12). Embeddings only ever propose candidates. No mapping, scoping result
+  or expected control depends on one.
 
 ### 9.3 Evaluation
 
@@ -481,24 +511,26 @@ generated catalogs, systems and rules:
 
 ## 12. Open questions
 
-1. **`compliance-trestle`.** Whether to depend on it for OSCAL instead of
-   owning the models. To be settled by checking its dependencies and how
-   much of it Pallas would use.
-2. **Finding mapping candidates.** Whether full-text search narrows well
-   enough, or embeddings are needed. Embeddings would add a model provider
-   and a vector index, so they wait for evidence from the Mapping
-   evaluation.
-3. **PDF extraction.** Whether pypdf is good enough for the standards that
-   only come as PDF, or a layout-aware extractor is needed. To be tried on
-   PCI DSS and one ISO standard first.
-4. **Feed transport.** HTTP with JSON Lines and a cursor is what Pallas
-   offers. Nomos's FEEDS.md is not written yet; if it chooses differently
-   the two should be made to agree before either is built.
-5. **A shared library.** The ledger, authority check, agent runner and
-   sign-in will now exist in three repositories. Copying is right while
-   they are still changing; whether to extract them is a question for when
-   the second copy stops moving.
-6. **Hosted agents and document drafts.** Whether unpublished policy text
-   and exception requests may pass through a hosted agent session is for
-   the governance function to decide before the Managed Agents backend is
-   used.
+1. **Which embedding model.** An open-weights model run in the worker is the
+   default. Which one, and whether it handles legal and standards text well
+   enough, is to be measured with the Mapping evaluation: recall of the
+   held-back crosswalk answers among the candidates.
+2. **PDF extraction.** The pypdf trial on PCI DSS and one ISO standard in
+   phase 1 decides whether a layout-aware extractor is needed.
+3. **Hosted agents.** Whether unpublished policy text and exception requests
+   may pass through a hosted agent session. For the governance function,
+   before the Managed Agents backend is used in production.
+4. **When to extract shared code.** The ledger, authority check, agent
+   runner, sign-in and now the feed reader exist in three repositories.
+   They are copied until the second copy stops moving.
+
+## 13. Decisions taken since the first draft
+
+| Question | Decision |
+|---|---|
+| OSCAL library | None; Pallas owns its models |
+| Mapping candidates | Embeddings from the start, beside full-text search and published crosswalks |
+| PDF reading | pypdf, on trial in phase 1 |
+| Feed transport | Pallas's is the convention for all three siblings |
+| Shared code | Copy now, extract later |
+| Hosted agents | Both backends built; the governance function decides before production |
