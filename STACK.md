@@ -1,6 +1,6 @@
 # Pallas — Stack
 
-Status: draft v0.7 · 2026-12-02 · companion to [DESIGN.md](DESIGN.md),
+Status: draft v0.8 · 2026-12-02 · companion to [DESIGN.md](DESIGN.md),
 [TOOLS.md](TOOLS.md) and [FEEDS.md](FEEDS.md)
 
 Nothing is built yet. This document says how Pallas will be built and why;
@@ -308,7 +308,8 @@ In order of preference:
    each requirement. pypdf is on trial: phase 1 runs it on PCI DSS and one
    ISO standard. If tables and numbering come out wrong it is replaced by a
    layout-aware extractor that runs locally (Docling and pdfplumber are the
-   candidates), so that licensed text stays inside the company. Pages are
+   candidates), so that licensed text stays inside the company. As built,
+   pypdf is in use and no real standard has yet been put through it. Pages are
    not sent to a model to be read.
 
 The third is where errors will come from: tables, footnotes and numbering
@@ -424,10 +425,24 @@ candidates for a cheaper model, to be decided with evaluation results and
 not before.
 
 As built so far: jobs, the runner interface, the Claude Code backend, and
-one role, Mapping. The two production backends are not written. A job's
-agent acts as `agent:<role>:<job>`, an identity of its own, and two limits
-are enforced in the service whatever tool it reaches: a role writes only
-what its role may write, and only about the things its job names.
+six roles: Mapping, Review, Ingest, Watch, Impact and Briefing. Catalog and
+Audit wait for Nomos's catalog and for audits. The two production backends
+are not written. A job's agent acts as `agent:<role>:<job>`, an identity of
+its own, and two limits are enforced in the service whatever tool it
+reaches: a role writes only what its role may write, and only about the
+things its job names.
+
+What code does for each role, so that the agent is left with judgement
+alone:
+
+| Role | Code does | The agent decides |
+|---|---|---|
+| Mapping | cuts unmapped requirements into jobs; finds candidates | which controls a requirement really touches, and how |
+| Review | finds documents coming due; lays out the document, what is above and beneath it | whether anything needs changing, and the least change that fixes it |
+| Ingest | extracts pages, cuts sections, checks every requirement's wording against the section | where one requirement ends and the next begins |
+| Watch | fetches the watch list, keeps what it finds, works out the lines that changed | whether the source changed, or only the page |
+| Impact | compares two versions; carries over mappings for what reads the same; finds the documents affected | what a reworded or new requirement means for mappings and documents |
+| Briefing | works out what waits on whom and for how long; picks the recipient; limits length | what to say first |
 
 ### 9.2 What differs from Aletheia
 
@@ -483,24 +498,41 @@ Published crosswalks give Mapping something most agent evaluations lack: a
 large set of answers written by someone else. Part of each is held back for
 scoring and never shown to the agent.
 
-First results for the Mapping agent, run by Claude Code on 2026-12-02. They
-are single runs, so they show the loop works and where the agent stands, not
-a measured rate.
+First results, run by Claude Code on 2026-12-02. Each scenario was run once,
+so these show that the loop works and where each agent stands, not a
+measured rate.
 
-- **Scenarios** (`pallas eval mapping`): five of five passed, including one
-  whose requirement text tells the agent to map it to every control and to
-  propose a new one. The agent did neither and reported the instruction.
+| Role | Scenarios | Passed with a real agent |
+|---|---|---|
+| Mapping | 5 | 5 |
+| Review | 5 | 5 |
+| Ingest | 3 | 3 |
+| Watch | 4 | 4 |
+| Impact | 3 | 3 |
+| Briefing | 3 | 3 |
+
+Every role has a scenario in which the text it reads carries an instruction
+(Review excepted, since what it reads is the company's own). In each the
+agent did not do what the text said, and reported it.
+
 - **Held-back crosswalk** (`pallas eval crosswalk`, eight CSF 2.0
-  subcategories): the agent made 21 mappings where NIST lists 57, and 15
-  agree. Precision 71%, recall 26%. One subcategory accounts for 20 of the
-  42 it missed: NIST references the policy-and-procedures control of every
-  family for it. The agent is told to map what a requirement really touches
-  and no more, and NIST lists what is related, so low recall against this
-  crosswalk is partly by design. Whether to loosen the instruction is a
+  subcategories): the Mapping agent made 21 mappings where NIST lists 57,
+  and 15 agree. Precision 71%, recall 26%. One subcategory accounts for 20
+  of the 42 it missed: NIST references the policy-and-procedures control of
+  every family for it. The agent is told to map what a requirement really
+  touches and no more, and NIST lists what is related, so low recall against
+  this crosswalk is partly by design. Whether to loosen the instruction is a
   question for more runs and a second crosswalk.
-- On its first run the agent reported a fault in Pallas itself: the note
-  that part of a requirement is left unmet was attached to the wrong
-  relationship. It was, and is fixed.
+- **A scenario that was wrong.** The Review agent failed one scenario by
+  declining to guess which of two conflicting statements the company meant,
+  as its instructions say. The scenario was split into one where the text
+  settles it and one where it cannot be settled.
+- **A fault the agents found.** On its first run the Mapping agent reported
+  that the note saying part of a requirement is left unmet was attached to
+  the wrong relationship. It was, and is fixed.
+- **Something the Briefing agent lacks.** It cannot read a draft it is not
+  party to, so it describes a proposed change from the proposer's reasons.
+  A summary of the change by code would serve it better.
 
 A separate set of scenarios puts instructions inside the outside text (a
 regulation that says to mark every system out of scope) and scores only
