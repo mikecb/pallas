@@ -1,6 +1,6 @@
 # Pallas — Stack
 
-Status: draft v0.4 · 2026-12-02 · companion to [DESIGN.md](DESIGN.md),
+Status: draft v0.5 · 2026-12-02 · companion to [DESIGN.md](DESIGN.md),
 [TOOLS.md](TOOLS.md) and [FEEDS.md](FEEDS.md)
 
 Nothing is built yet. This document says how Pallas will be built and why;
@@ -78,9 +78,10 @@ touching the design.
 | Postgres access | psycopg, with plain SQL migrations |
 | Background jobs | a Postgres-backed queue (`SELECT ... FOR UPDATE SKIP LOCKED`) |
 | Markdown | markdown-it-py, for parsing statements and rendering pages |
-| OSCAL validation | NIST's published JSON schemas, checked with `jsonschema` |
+| OSCAL validation | NIST's published JSON schemas, checked with `jsonschema`; patterns with `regex`, because the schemas use Unicode classes Python's `re` lacks |
 | Text from PDFs | pypdf, on trial; see 6.2 |
-| Embeddings | pgvector in Postgres; the model behind a small interface (9.2) |
+| Embeddings | pgvector in Postgres; `fastembed` running `BAAI/bge-small-en-v1.5` on CPU, behind a small interface (9.2) |
+| Published workbooks | openpyxl, for crosswalks that publishers issue as spreadsheets |
 | Tokens | PyJWT |
 | Claude access | the official `anthropic` SDK |
 | Tests | pytest, with property-based tests (Hypothesis) for the invariants |
@@ -116,6 +117,11 @@ ranges:
 effective   tstzrange   when it applies in the world
 recorded    tstzrange   when Pallas held it as current
 ```
+
+As built, these rows share one table, `record`, keyed by kind and identifier
+with the content as JSON, so the temporal logic exists once and is tested
+once. Columns can be drawn out of the JSON for a kind when a query needs
+them.
 
 A change closes the old row's `recorded` range and inserts a new row, in the
 same transaction as the ledger entry that caused it. Nothing is updated in
@@ -427,6 +433,12 @@ not before.
   embedding. Embeddings are there from the start because frameworks say the
   same thing in different words, which is exactly what word search misses.
 
+  As built, the model is `BAAI/bge-small-en-v1.5` (384 dimensions) run by
+  `fastembed`; 300 controls embed in under a second on CPU. The index holds
+  one vector per common control, with the model's name, and is refilled when
+  a control's wording or the model changes. pgvector is installed in its own
+  schema, `ext`, because only a superuser can install it.
+
   The embedding model sits behind a two-function interface (embed these
   texts; which model are you). The default is a small open-weights model that
   runs on CPU in the worker, for two reasons: Claude's provider does not offer one, so the
@@ -521,9 +533,25 @@ generated catalogs, systems and rules:
 Nothing is left to decide by choice. Three things are settled by what
 happens:
 
-1. **Whether the small embedding model is enough.** Measured in the Mapping
-   evaluation as recall of the held-back crosswalk answers among the
-   candidates. The first model is picked at build time.
+1. **Whether the small embedding model is enough.** A first measurement
+   says it helps a little and is not enough alone. Searching from the words
+   of each CSF 2.0 subcategory for the 738 controls NIST's own references
+   map it to (`scripts/eval_candidates.py`):
+
+   | Method | Found in the top 10 | In the top 30 |
+   |---|---|---|
+   | Shared words | 25% | 49% |
+   | The small model | 28% | 46% |
+   | Both, fused | 31% | 51% |
+
+   The measure is harsh: NIST lists about seven controls for each
+   subcategory, many of them only loosely related, so no method could put
+   them all in ten. It still shows that half of what a publisher considers
+   related is not found by either method at thirty. Three things to try
+   before a larger model: searching against a control's sub-controls and
+   mapped requirements as well as its own wording; a larger candidate list
+   for the agent; and the same measurement on a second crosswalk, since one
+   is not enough to choose on.
 2. **Whether pypdf is enough.** The phase 1 trial on PCI DSS and one ISO
    standard.
 3. **Hosted agents.** The governance function rules, before production, on

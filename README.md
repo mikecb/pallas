@@ -1,0 +1,126 @@
+# Pallas
+
+A governance platform for one company. It records what the company has
+committed to do and where each commitment applies: its policies and
+standards, the outside frameworks and laws behind them, and the systems each
+applies to. From those it derives the controls expected of every system.
+
+- [DESIGN.md](DESIGN.md): what it does and why
+- [STACK.md](STACK.md): how it is built
+- [TOOLS.md](TOOLS.md): the tool interface agents will use
+- [FEEDS.md](FEEDS.md): the feeds it publishes
+- [FEED-CONVENTION.md](FEED-CONVENTION.md): the feed shape shared with its siblings
+
+Pallas is one of three sibling systems, with
+[Nomos](https://github.com/mikecb/nomos) (inventory and control checking)
+and [Aletheia](https://github.com/mikecb/aletheia) (risk).
+
+## Status
+
+Phase 1 is built except for the tool interface.
+
+- **The ledger and versioned records.** An append-only ledger, and every
+  record kept as versions with two time ranges: when it applies, and when
+  Pallas held it. Any past state is a query. The versions can be rebuilt from
+  the ledger alone, and `pallas verify` checks that they match.
+- **The source catalog.** A source version is ingested from the publisher's
+  OSCAL catalog, checked against NIST's schema, and broken into requirements.
+  The file is kept whole by its hash. Ingesting a version again records only
+  what differs. Text a licence does not allow is not stored.
+- **Common controls and sub-controls.** Seeded from a source, inactive and
+  unowned until something maps to them. Every change to them is a proposal
+  that a person decides: the governance function until a control has an
+  owner, the owner after that.
+- **Mappings.** From a requirement to a common control, with one of five
+  relationships. A mapping applies at once only where it cannot change what
+  any system is expected to meet; otherwise it waits for the control's owner.
+- **Published crosswalks.** A publisher's crosswalk is recorded as links, and
+  the mappings that follow from it are made. NIST's own references from CSF
+  2.0 to SP 800-53 load as 746 links and 738 mappings.
+- **Mapping candidates.** For a requirement, the common controls it most
+  likely relates to, from crosswalks, shared words, and nearness in meaning
+  by a small embedding model run locally.
+- **Roles.** A governance function, set up once by a person.
+
+Not built yet: the tool interface, scoping and derivation, documents, agents,
+feeds.
+
+## Run it
+
+Needs Python 3.12+, [uv](https://docs.astral.sh/uv/), and PostgreSQL 16 with
+[pgvector](https://github.com/pgvector/pgvector) (`apt-get install
+postgresql-16-pgvector`).
+
+```sh
+./scripts/dev-db.sh                    # once; prints the two exports below
+export PALLAS_DATABASE_URL=postgresql://pallas:pallas@localhost/pallas
+uv sync --extra embeddings            # leave the extra out to do without the model
+uv run pallas init-db
+uv run pallas bootstrap --as alice --governance alice
+```
+
+Load NIST's catalogs, which are public domain:
+
+```sh
+base=https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov
+curl -LO $base/SP800-53/rev5/json/NIST_SP-800-53_rev5_catalog.json
+curl -LO $base/CSF/v2.0/json/NIST_CSF_v2.0_catalog.json
+
+uv run pallas import-oscal NIST_SP-800-53_rev5_catalog.json --as alice \
+    --key nist_sp800_53 --name "NIST SP 800-53" --publisher NIST \
+    --licence "Public domain" --rationale "Seed for the common controls"
+uv run pallas import-oscal NIST_CSF_v2.0_catalog.json --as alice \
+    --key nist_csf --name "NIST Cybersecurity Framework" --version 2.0 \
+    --publisher NIST --licence "Public domain" --rationale "First security source"
+```
+
+Then read what is held:
+
+```sh
+uv run pallas sources
+uv run pallas source src_nist_csf_2.0
+uv run pallas requirement req_nist_sp800_53_5.2.0_ac-2
+uv run pallas verify
+```
+
+Start the common controls from 800-53, then load NIST's own references from
+CSF 2.0 to it (a workbook from NIST's reference tool):
+
+```sh
+uv run pallas seed-controls src_nist_sp800_53_5.2.0 --as alice \
+    --rationale "Seed the common controls"
+curl -L -o csf2.xlsx "https://csrc.nist.gov/extensions/nudp/services/json/csf/download?olirids=all"
+uv run pallas import-crosswalk csf2.xlsx --as alice --format nist-csf2-xlsx \
+    --target "SP 800-53 Rev 5.2.0" --from-source src_nist_csf_2.0 \
+    --to-source src_nist_sp800_53_5.2.0 --rationale "NIST's own references"
+
+uv run pallas control cc_ac-2
+uv run pallas candidates req_nist_sp800_53_5.2.0_ac-2.1
+```
+
+Propose a change to a control, and decide it:
+
+```sh
+uv run pallas propose-control --as alice --rationale "CSF maps here" \
+    '{"type": "activate", "common_control_id": "cc_ac-2", "owner": "dana"}'
+uv run pallas proposals --for alice
+uv run pallas decide <proposal_id> accept --as alice --rationale "Agreed"
+```
+
+The embedding model (`BAAI/bge-small-en-v1.5`, about 70 MB) is downloaded
+from Hugging Face the first time it is needed and runs on CPU; no text leaves
+the machine. Set `PALLAS_EMBEDDER=hashing` to do without it.
+
+`--version` is the publication's version where the file's differs: NIST's CSF
+2.0 file calls itself 1.2.1. For a source whose text may not be stored, add
+`--withhold-text`.
+
+## Tests
+
+```sh
+export PALLAS_TEST_DATABASE_URL=postgresql://pallas:pallas@localhost/pallas_test
+uv run pytest -q
+```
+
+The tests need the database and empty it. Set `PALLAS_OSCAL_DIR` to a folder
+holding the two NIST files above to also run the test that ingests them.

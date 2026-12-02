@@ -1,0 +1,46 @@
+[project]
+name = "pallas"
+version = "0.1.0"
+description = "Company governance platform: policies, obligations, and the controls expected of each system"
+requires-python = ">=3.12"
+dependencies = [
+    "pydantic>=2.7",
+    "psycopg[binary]>=3.2",
+    "jsonschema>=4.21",
+    "regex>=2026.11.30",
+    "openpyxl>=3.1.5",
+]
+
+[project.scripts]
+pallas = "pallas.cli:main"
+
+[project.optional-dependencies]
+embeddings = [
+    "fastembed>=0.9.1",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "hypothesis>=6",
+    "ruff>=0.8",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+# Errors, pyflakes, import order, likely bugs, and modernisations.
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["E501"]  # line length is the formatter's job
+
+[tool.hatch.build.targets.wheel]
+packages = ["pallas"]

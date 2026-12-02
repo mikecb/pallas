@@ -1,0 +1,419 @@
+"""Storage: the append-only ledger and the versioned records (STACK 4).
+
+Every record that has history is a row with two ranges: `effective`, when it
+applies in the world, and `recorded`, when Pallas held it as current. A change
+closes `recorded` on the rows it replaces and inserts new ones, in the same
+transaction as the ledger entry that caused it. Reading the past is a query.
+
+The rows can be rebuilt from the ledger alone, because each entry carries the
+record ops it made."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import uuid
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
+from importlib import resources
+from typing import Any
+
+import psycopg
+from psycopg.types.json import Jsonb
+
+from .model import Entry, Op, PallasError, Principal, Version
+
+Clock = Callable[[], datetime]
+
+_LOCK = 7_255_001  # advisory lock: one writer at a time
+_TICK = timedelta(microseconds=1)
+
+
+def utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+def new_id(prefix: str) -> str:
+    return f"{prefix}_{uuid.uuid4().hex[:12]}"
+
+
+def _apply(cur, op: Op, seq: int, at: datetime) -> None:
+    """Make one op true as of recorded time `at`. Used live and on rebuild, so
+    the two cannot differ."""
+    if op.end is not None and op.end <= op.start:
+        raise PallasError("invalid_input", "a record must end after it starts", "end")
+    cur.execute(
+        "SELECT rid, data, lower(effective), upper(effective), lower(recorded) FROM record"
+        " WHERE kind = %s AND id = %s AND upper_inf(recorded)"
+        " AND effective && tstzrange(%s, %s) ORDER BY lower(effective) FOR UPDATE",
+        (op.kind, op.id, op.start, op.end),
+    )
+    replaced = cur.fetchall()
+    # A version written earlier in this same entry was never held for any
+    # length of time, so it is dropped; anything older is closed.
+    fresh = [r[0] for r in replaced if r[4] == at]
+    older = [r[0] for r in replaced if r[4] != at]
+    if fresh:
+        cur.execute("DELETE FROM record WHERE rid = ANY(%s)", (fresh,))
+    if older:
+        cur.execute(
+            "UPDATE record SET recorded = tstzrange(lower(recorded), %s), closed_seq = %s"
+            " WHERE rid = ANY(%s)",
+            (at, seq, older),
+        )
+    keep: list[tuple[dict, datetime, datetime | None]] = []
+    for _, data, lo, hi, _ in replaced:
+        # What the old version still says outside the span being rewritten.
+        if lo < op.start:
+            keep.append((data, lo, op.start))
+        if op.end is not None and (hi is None or hi > op.end):
+            keep.append((data, op.end, hi))
+    if op.op == "put":
+        keep.append((op.data or {}, op.start, op.end))
+    for data, lo, hi in keep:
+        cur.execute(
+            "INSERT INTO record (kind, id, data, effective, recorded, seq)"
+            " VALUES (%s, %s, %s, tstzrange(%s, %s), tstzrange(%s, NULL), %s)",
+            (op.kind, op.id, Jsonb(data), lo, hi, at, seq),
+        )
+
+
+_ENTRY_COLS = "seq, id, type, payload, principal, rationale, idempotency_key, recorded_at, job_id"
+
+
+def _entry(row) -> Entry:
+    payload = dict(row[3])
+    ops = [Op.model_validate(o) for o in payload.pop("ops", [])]
+    return Entry(
+        seq=row[0],
+        id=row[1],
+        type=row[2],
+        payload=payload,
+        ops=ops,
+        principal=row[4],
+        rationale=row[5],
+        idempotency_key=row[6],
+        recorded_at=row[7],
+        job_id=row[8],
+    )
+
+
+_VERSION_COLS = (
+    "kind, id, data, lower(effective), upper(effective), lower(recorded), upper(recorded),"
+    " seq, closed_seq"
+)
+
+
+def _version(row) -> Version:
+    return Version(
+        kind=row[0],
+        id=row[1],
+        data=row[2],
+        effective_from=row[3],
+        effective_to=row[4],
+        recorded_from=row[5],
+        recorded_to=row[6],
+        seq=row[7],
+        closed_seq=row[8],
+    )
+
+
+class Reader:
+    """Reads of the versioned records, inside or outside a transaction.
+
+    `as_of` asks what applied at a moment; the default is now. `known_at` asks
+    what Pallas held at a moment; the default is what it holds now."""
+
+    def __init__(self, cur, clock: Clock):
+        self._cur = cur
+        self._clock = clock
+
+    def _when(self, as_of: datetime | None, known_at: datetime | None) -> tuple[str, list]:
+        sql = " AND effective @> %s::timestamptz"
+        args: list[Any] = [as_of or known_at or self._clock()]
+        if known_at is None:
+            sql += " AND upper_inf(recorded)"
+        else:
+            sql += " AND recorded @> %s::timestamptz"
+            args.append(known_at)
+        return sql, args
+
+    def get(
+        self,
+        kind: str,
+        id: str,
+        *,
+        as_of: datetime | None = None,
+        known_at: datetime | None = None,
+    ) -> dict[str, Any] | None:
+        when, args = self._when(as_of, known_at)
+        self._cur.execute(
+            f"SELECT data FROM record WHERE kind = %s AND id = %s{when}", [kind, id, *args]
+        )
+        row = self._cur.fetchone()
+        return row[0] if row else None
+
+    def list(
+        self,
+        kind: str,
+        *,
+        where: dict[str, Any] | None = None,
+        as_of: datetime | None = None,
+        known_at: datetime | None = None,
+        order_by: str = "id",
+    ) -> list[tuple[str, dict[str, Any]]]:
+        """Every record of a kind whose data contains `where`, as (id, data)."""
+        when, args = self._when(as_of, known_at)
+        sql = f"SELECT id, data FROM record WHERE kind = %s{when}"
+        params: list[Any] = [kind, *args]
+        if where:
+            sql += " AND data @> %s"
+            params.append(Jsonb(where))
+        order = "id" if order_by == "id" else "data->>%s, id"
+        if order_by != "id":
+            params.append(order_by)
+        self._cur.execute(f"{sql} ORDER BY {order}", params)
+        return [(r[0], r[1]) for r in self._cur.fetchall()]
+
+    def history(self, kind: str, id: str) -> list[Version]:
+        """Every version ever held of one thing, oldest belief first."""
+        self._cur.execute(
+            f"SELECT {_VERSION_COLS} FROM record WHERE kind = %s AND id = %s"
+            " ORDER BY lower(recorded), lower(effective)",
+            (kind, id),
+        )
+        return [_version(r) for r in self._cur.fetchall()]
+
+    def entry_for_key(self, principal: str, key: str) -> Entry | None:
+        self._cur.execute(
+            f"SELECT {_ENTRY_COLS} FROM ledger WHERE principal = %s AND idempotency_key = %s",
+            (principal, key),
+        )
+        row = self._cur.fetchone()
+        return _entry(row) if row else None
+
+    def search_words(self, kind: str, text: str, limit: int) -> list[tuple[str, float]]:
+        """The entries of a kind that share the most telling words with `text`."""
+        self._cur.execute(
+            "WITH q AS (SELECT to_tsquery('english', string_agg(quote_literal(l), ' | ')) AS q"
+            " FROM unnest(tsvector_to_array(to_tsvector('english', %s))) AS l)"
+            " SELECT id, ts_rank(tsv, q.q) FROM search_index, q"
+            " WHERE kind = %s AND q.q IS NOT NULL AND tsv @@ q.q"
+            " ORDER BY 2 DESC, id LIMIT %s",
+            (text, kind, limit),
+        )
+        return [(r[0], float(r[1])) for r in self._cur.fetchall()]
+
+    def search_similar(
+        self, kind: str, vector: list[float], model: str, limit: int
+    ) -> list[tuple[str, float]]:
+        """The entries of a kind nearest in meaning, by the named model."""
+        literal = "[" + ",".join(f"{x:.6f}" for x in vector) + "]"
+        self._cur.execute(
+            "SELECT id, 1 - (embedding <=> %s::vector) FROM search_index"
+            " WHERE kind = %s AND model = %s ORDER BY embedding <=> %s::vector, id LIMIT %s",
+            (literal, kind, model, literal, limit),
+        )
+        return [(r[0], float(r[1])) for r in self._cur.fetchall()]
+
+    def ledger_is_empty(self) -> bool:
+        self._cur.execute("SELECT NOT EXISTS (SELECT 1 FROM ledger)")
+        return self._cur.fetchone()[0]
+
+
+class Transaction(Reader):
+    """One atomic change: ledger entries and the record versions they make."""
+
+    def __init__(self, cur, clock: Clock):
+        super().__init__(cur, clock)
+        cur.execute("SELECT max(recorded_at) FROM ledger")
+        self._last: datetime | None = cur.fetchone()[0]
+        self.appended: list[Entry] = []
+
+    def _now(self) -> datetime:
+        # Recorded time never repeats or runs backwards, whatever the clock does,
+        # so a version is never closed at the instant it was opened.
+        now = self._clock()
+        if self._last is not None and now <= self._last:
+            now = self._last + _TICK
+        self._last = now
+        return now
+
+    def append(
+        self,
+        type: str,
+        principal: Principal,
+        rationale: str,
+        *,
+        payload: dict[str, Any] | None = None,
+        ops: list[Op] | None = None,
+        idempotency_key: str | None = None,
+    ) -> Entry:
+        entry = Entry(
+            id=new_id("led"),
+            type=type,
+            payload=payload or {},
+            ops=ops or [],
+            principal=principal.id,
+            rationale=rationale,
+            idempotency_key=idempotency_key,
+            recorded_at=self._now(),
+            job_id=principal.job_id,
+        )
+        for op in entry.ops:
+            if op.start is None:
+                op.start = entry.recorded_at
+        stored = entry.payload | {"ops": [o.model_dump(mode="json") for o in entry.ops]}
+        self._cur.execute(
+            "INSERT INTO ledger (id, type, payload, principal, rationale, idempotency_key,"
+            " recorded_at, job_id) VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING seq",
+            (
+                entry.id,
+                entry.type,
+                Jsonb(stored),
+                entry.principal,
+                entry.rationale,
+                entry.idempotency_key,
+                entry.recorded_at,
+                entry.job_id,
+            ),
+        )
+        entry.seq = self._cur.fetchone()[0]
+        for op in entry.ops:
+            _apply(self._cur, op, entry.seq, entry.recorded_at)
+        self.appended.append(entry)
+        return entry
+
+    def index_sync(self, kind: str, bodies: dict[str, str], embedder) -> int:
+        """Make the search index for a kind match `bodies`, embedding only
+        what is new or changed. Returns how many entries were written."""
+        self._cur.execute("SELECT id, body_hash, model FROM search_index WHERE kind = %s", (kind,))
+        have = {r[0]: (r[1], r[2]) for r in self._cur.fetchall()}
+        gone = [i for i in have if i not in bodies]
+        if gone:
+            self._cur.execute(
+                "DELETE FROM search_index WHERE kind = %s AND id = ANY(%s)", (kind, gone)
+            )
+        hashes = {i: hashlib.sha256(b.encode()).hexdigest() for i, b in bodies.items()}
+        stale = [i for i in bodies if have.get(i) != (hashes[i], embedder.name)]
+        for start in range(0, len(stale), 64):
+            batch = stale[start : start + 64]
+            vectors = embedder.embed([bodies[i] for i in batch])
+            for i, vec in zip(batch, vectors, strict=True):
+                literal = "[" + ",".join(f"{x:.6f}" for x in vec) + "]"
+                self._cur.execute(
+                    "INSERT INTO search_index (kind, id, body, body_hash, model, embedding)"
+                    " VALUES (%s, %s, %s, %s, %s, %s::vector)"
+                    " ON CONFLICT (kind, id) DO UPDATE SET body = EXCLUDED.body,"
+                    " body_hash = EXCLUDED.body_hash, model = EXCLUDED.model,"
+                    " embedding = EXCLUDED.embedding",
+                    (kind, i, bodies[i], hashes[i], embedder.name, literal),
+                )
+        return len(stale)
+
+    def put_material(self, content: bytes, media_type: str, origin: str) -> str:
+        digest = "sha256:" + hashlib.sha256(content).hexdigest()
+        self._cur.execute(
+            "INSERT INTO material (hash, media_type, content, origin, fetched_at)"
+            " VALUES (%s, %s, %s, %s, %s) ON CONFLICT (hash) DO NOTHING",
+            (digest, media_type, content, origin, self._clock()),
+        )
+        return digest
+
+
+class Store:
+    def __init__(self, dsn: str, clock: Clock = utcnow):
+        self._dsn = dsn
+        self.clock = clock
+
+    def _connect(self):
+        # pgvector's type and operators live in the `ext` schema.
+        return psycopg.connect(self._dsn, options="-c search_path=public,ext")
+
+    def migrate(self) -> list[str]:
+        """Apply any migration not yet applied, in name order."""
+        files = sorted(
+            f for f in resources.files("pallas.migrations").iterdir() if f.name.endswith(".sql")
+        )
+        done: list[str] = []
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute("SELECT pg_advisory_xact_lock(%s)", (_LOCK,))
+            cur.execute(
+                "CREATE TABLE IF NOT EXISTS schema_migrations"
+                " (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())"
+            )
+            cur.execute("SELECT name FROM schema_migrations")
+            have = {r[0] for r in cur.fetchall()}
+            for f in files:
+                if f.name not in have:
+                    cur.execute(f.read_text())
+                    cur.execute("INSERT INTO schema_migrations (name) VALUES (%s)", (f.name,))
+                    done.append(f.name)
+        return done
+
+    @contextmanager
+    def transaction(self) -> Iterator[Transaction]:
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute("SELECT pg_advisory_xact_lock(%s)", (_LOCK,))
+            yield Transaction(cur, self.clock)
+
+    @contextmanager
+    def reader(self) -> Iterator[Reader]:
+        with self._connect() as conn, conn.cursor() as cur:
+            yield Reader(cur, self.clock)
+
+    def entries(self, after: int = 0) -> list[Entry]:
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(f"SELECT {_ENTRY_COLS} FROM ledger WHERE seq > %s ORDER BY seq", (after,))
+            return [_entry(r) for r in cur.fetchall()]
+
+    def get_material(self, digest: str) -> bytes | None:
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute("SELECT content FROM material WHERE hash = %s", (digest,))
+            row = cur.fetchone()
+            return bytes(row[0]) if row else None
+
+    @staticmethod
+    def _rows(cur) -> list[tuple]:
+        cur.execute(
+            f"SELECT {_VERSION_COLS} FROM record"
+            " ORDER BY kind, id, lower(recorded), lower(effective)"
+        )
+        return [(*r[:2], json.dumps(r[2], sort_keys=True), *r[3:]) for r in cur.fetchall()]
+
+    def verify(self) -> dict[str, Any]:
+        """Rebuild every record version from the ledger alone and compare with
+        what is stored. The stored rows are left as they were."""
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute("SELECT pg_advisory_xact_lock(%s)", (_LOCK,))
+            stored = self._rows(cur)
+            cur.execute("SAVEPOINT before_rebuild")
+            cur.execute("TRUNCATE record")
+            cur.execute(f"SELECT {_ENTRY_COLS} FROM ledger ORDER BY seq")
+            entries = [_entry(r) for r in cur.fetchall()]
+            for entry in entries:
+                for op in entry.ops:
+                    _apply(cur, op, entry.seq, entry.recorded_at)
+            rebuilt = self._rows(cur)
+            cur.execute("ROLLBACK TO SAVEPOINT before_rebuild")
+        differing = len(set(stored) ^ set(rebuilt))
+        return {
+            "consistent": stored == rebuilt,
+            "entries": len(entries),
+            "versions": len(stored),
+            "differing": differing,
+        }
+
+    def rebuild(self) -> int:
+        """Replace the record versions with a replay of the ledger."""
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute("SELECT pg_advisory_xact_lock(%s)", (_LOCK,))
+            cur.execute("TRUNCATE record")
+            cur.execute(f"SELECT {_ENTRY_COLS} FROM ledger ORDER BY seq")
+            entries = [_entry(r) for r in cur.fetchall()]
+            for entry in entries:
+                for op in entry.ops:
+                    _apply(cur, op, entry.seq, entry.recorded_at)
+            cur.execute("SELECT count(*) FROM record")
+            return cur.fetchone()[0]
