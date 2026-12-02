@@ -4,8 +4,10 @@ Status: draft v0.2 · 2026-12-02 · companion to [DESIGN.md](DESIGN.md),
 [STACK.md](STACK.md) and [FEED-CONVENTION.md](FEED-CONVENTION.md)
 
 Pallas publishes three feeds. This document is what a reader is written
-against. Neither feed is built yet; schema version 1 below is a draft until
-the first reader exists.
+against. Schema version 1 below is a draft until the first reader exists. Built so
+far: the snapshot of the acknowledgements feed, printed by `pallas feed
+acknowledgements`. The HTTP endpoints, the change logs and the other two
+feeds are not built.
 
 | Feed | Says | Readers |
 |---|---|---|

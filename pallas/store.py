@@ -129,6 +129,10 @@ class Reader:
         self._cur = cur
         self._clock = clock
 
+    def today(self):
+        """The current date, by the store's clock."""
+        return self._clock().date()
+
     def _when(self, as_of: datetime | None, known_at: datetime | None) -> tuple[str, list]:
         sql = " AND effective @> %s::timestamptz"
         args: list[Any] = [as_of or known_at or self._clock()]

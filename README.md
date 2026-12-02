@@ -17,7 +17,8 @@ and [Aletheia](https://github.com/mikecb/aletheia) (risk).
 
 ## Status
 
-Phase 1 is built.
+Phase 1 is built, and most of phase 3 (documents). Phase 2, scoping and
+derivation, waits for Nomos's catalog.
 
 - **The ledger and versioned records.** An append-only ledger, and every
   record kept as versions with two time ranges: when it applies, and when
@@ -40,14 +41,32 @@ Phase 1 is built.
 - **Mapping candidates.** For a requirement, the common controls it most
   likely relates to, from crosswalks, shared words, and nearness in meaning
   by a small embedding model run locally.
-- **The tool interface.** Twelve tools over the Model Context Protocol, on
-  stdio, each call made as the person the agent acts for. An agent can read
-  and search the record, find candidates, map requirements, propose changes
-  to controls, and decide proposals on its person's instruction.
+- **Policies and standards.** Written in Markdown, where every requirement is
+  a statement with a permanent identifier (`[S-ACC-014]`) that survives
+  rewording and is never reused. A draft is proposed and its owner decides
+  it; a version is in force only once the approver, who is never the owner,
+  publishes it in person. A version can be published now and take effect
+  later.
+- **The index.** Procedures and guidelines stay where their teams keep them;
+  Pallas records where, who owns each, and the standard it implements.
+- **Reviews.** Every document has a review date; the owner records the
+  outcome.
+- **Acknowledgement.** Everyone in a document's audience is asked to accept
+  it, and asked again only when a statement is added or changed. Accepting
+  is a person's own act. The acknowledgements feed is produced as a snapshot.
+- **Publishing.** Each approved version is committed to a Git repository as
+  Markdown, for reading; Pallas holds the master.
+- **The tool interface.** Twenty-one tools over the Model Context Protocol,
+  on stdio, each call made as the person the agent acts for. An agent can
+  read and search the record, map requirements, propose changes to controls
+  and to document drafts, prepare an approval, and decide proposals on its
+  person's instruction.
 - **Roles.** A governance function, set up once by a person.
 
-Not built yet: the tool interface over HTTP with sign-in, scoping and
-derivation, documents, platform agents, feeds.
+Not built yet: the tool interface and feeds over HTTP with sign-in, the web
+view (the command line stands in for what a person does in person), scoping
+and derivation, mappings from statements, the connectors that read indexed
+documents and the directory, platform agents.
 
 ## Run it
 
@@ -110,6 +129,48 @@ uv run pallas propose-control --as alice --rationale "CSF maps here" \
 uv run pallas proposals --for alice
 uv run pallas decide <proposal_id> accept --as alice --rationale "Agreed"
 ```
+
+## Documents
+
+People first, from a JSON list (this stands in for the directory):
+
+```sh
+echo '[{"email": "dana", "unit": "Engineering", "manager": "olga"}]' > people.json
+uv run pallas import-people people.json --as alice
+```
+
+Write a policy as Markdown, marking each requirement with `[S]`:
+
+```markdown
+# Access Policy
+
+[S] Access to production requires multi-factor authentication.
+```
+
+Propose it, have the governance function accept it as a draft, then approve
+and publish it as the approver:
+
+```sh
+uv run pallas new-document --as olga --rationale "We have none" --file access.md \
+    '{"kind": "policy", "key": "ACC", "title": "Access Policy", "owner": "olga", "approver": "anton"}'
+uv run pallas decide <proposal_id> accept --as alice --rationale "Agreed"
+uv run pallas draft-approval doc_pol_access_policy --as anton --rationale "Ready"
+uv run pallas approve <approval_id> --as anton
+```
+
+The statement is now `[S-ACC-001]`. To change the policy, edit the published
+text, keep the identifiers, and `pallas redraft doc_pol_access_policy
+access.md --as olga --rationale "..."`.
+
+```sh
+uv run pallas acknowledge doc_pol_access_policy --as dana
+uv run pallas acknowledgement-status doc_pol_access_policy --as olga
+uv run pallas feed acknowledgements
+git init published && uv run pallas publish --repo published --as alice
+```
+
+`approve` and `acknowledge` are the two things only a person does. Until the
+web view exists they are typed by the person named in `--as`.
 
 ## Connect an agent
 

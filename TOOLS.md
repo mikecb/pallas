@@ -1,6 +1,6 @@
 # Pallas — Tool Interface
 
-Status: draft v0.3 · 2026-12-02 · companion to [DESIGN.md](DESIGN.md) and
+Status: draft v0.4 · 2026-12-02 · companion to [DESIGN.md](DESIGN.md) and
 [STACK.md](STACK.md)
 
 The tool interface is how every agent, a person's or the platform's, works
@@ -8,15 +8,27 @@ with Pallas. It is served over the Model Context Protocol. There are 55
 tools, each named for a task someone actually has. Each is marked with the
 phase of DESIGN 11 it arrives in.
 
-**Built so far (phase 1):** `whoami`, `list_my_actions`, `search`,
+**Built so far (phases 1 and 3):** `whoami`, `list_my_actions`, `search`,
 `list_sources`, `get_source`, `get_requirement`, `get_control`,
 `find_mapping_candidates`, `propose_mapping`, `propose_control`,
-`get_proposal`, `decide_proposal`. They are served on stdio by `pallas
-serve`, acting for the person named in `PALLAS_PRINCIPAL`. Serving over HTTP
-to anyone signed in through the identity provider is not built yet. Two
-differences from the catalogue below: `get_source` returns the top of the
-outline unless `full_outline` is set, and `decide_proposal` accepts or
-rejects but does not yet amend.
+`get_proposal`, `decide_proposal`, `list_documents`, `get_document`,
+`compare_document_versions`, `propose_document_change`, `register_document`,
+`record_review`, `draft_document_approval`, `list_my_acknowledgements`,
+`get_acknowledgement_status`. They are served on stdio by `pallas serve`,
+acting for the person named in `PALLAS_PRINCIPAL`. Serving over HTTP to
+anyone signed in through the identity provider is not built yet.
+
+Differences from the catalogue below, as built:
+
+- `get_source` returns the top of the outline unless `full_outline` is set.
+- `decide_proposal` accepts or rejects but does not yet amend.
+- `propose_document_change` takes the whole Markdown of the new draft, and
+  `new` to start a document. A new document is decided by the governance
+  function, since it has no owner until it exists.
+- `draft_document_approval` returns the command a person types to commit,
+  `pallas approve`, where it will later return a link to the web view. The
+  same goes for accepting a document, `pallas acknowledge`.
+- `propose_mapping` does not yet take a statement.
 
 ## 1. Conventions
 

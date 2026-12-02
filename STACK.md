@@ -1,6 +1,6 @@
 # Pallas — Stack
 
-Status: draft v0.5 · 2026-12-02 · companion to [DESIGN.md](DESIGN.md),
+Status: draft v0.6 · 2026-12-02 · companion to [DESIGN.md](DESIGN.md),
 [TOOLS.md](TOOLS.md) and [FEEDS.md](FEEDS.md)
 
 Nothing is built yet. This document says how Pallas will be built and why;
@@ -160,7 +160,12 @@ can be rebuilt from it, and a test does so (11).
 ### 4.4 Statements
 
 A policy or standard is Markdown. Each statement is a block that begins with
-an identifier assigned when it is first written and never reused:
+an identifier assigned when its version is approved and never reused. In a
+draft, a new statement is marked `[S]`. As built, statements are found by a
+small line-based reader, not a Markdown parser: a statement is a paragraph
+or list item beginning with the marker, outside a code block, and runs to
+the next blank line or block. That is enough to find and number statements;
+a parser is still needed to render pages in the web view.
 
 ```
 [S-ACC-014] Access to production systems requires multi-factor authentication.

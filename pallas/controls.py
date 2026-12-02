@@ -45,6 +45,11 @@ def describe_change(change: dict[str, Any]) -> str:
         )
     if kind == "remove_mapping":
         return f"Remove mapping {change['mapping_id']}"
+    if kind == "create_document":
+        d = change["data"]
+        return f"Start the {d['kind']} '{d['title']}' ({d['key']}), owner {d['owner']}"
+    if kind == "update_draft":
+        return f"Change the draft of {change['id']}"
     if kind == "add_common_control":
         return f"Add common control {change['id']}: {change['data']['name']}"
     if kind == "activate":
@@ -221,6 +226,8 @@ class ControlsMixin:
         now. Used when a change is applied at once and when a proposal is
         accepted, so the two cannot differ."""
         kind = change["type"]
+        if (ops := self._document_change_ops(tx, change)) is not None:
+            return ops
         if kind == "set_mapping":
             m = change["mapping"]
             self._control(tx, m["common_control_id"])
@@ -522,12 +529,32 @@ class ControlsMixin:
 
     # --- proposals -----------------------------------------------------------------
 
-    def get_proposal(self, proposal_id: str) -> dict[str, Any]:
+    def get_proposal(self, proposal_id: str, principal: Principal | None = None) -> dict[str, Any]:
+        """One proposal. The text of a document draft is shown only to those
+        with a part in it: whoever proposed it, whoever decides it, and the
+        governance function."""
         with self.store.reader() as r:
             p = r.get("proposal", proposal_id)
-        if p is None:
-            raise PallasError("not_found", f"no proposal {proposal_id}")
-        return {"id": proposal_id, "summary": describe_change(p["change"]), **p}
+            if p is None:
+                raise PallasError("not_found", f"no proposal {proposal_id}")
+            change = p["change"]
+            if change["type"] in ("create_document", "update_draft"):
+                who = principal.id if principal else None
+                entitled = principal is not None and (
+                    who == p["proposed_by"]
+                    or p["decides"] in authority.decides_as(r, principal)
+                    or GOVERNANCE in self._roles(r, who)
+                )
+                if not entitled:
+                    hidden = {"markdown": None, "text_withheld": True}
+                    change = dict(change)
+                    if "draft" in change:
+                        change["draft"] = change["draft"] | hidden
+                    else:
+                        change["data"] = change["data"] | {
+                            "draft": change["data"]["draft"] | hidden
+                        }
+        return {"id": proposal_id, "summary": describe_change(p["change"]), **p, "change": change}
 
     def list_proposals(
         self, principal: Principal | None = None, state: str | None = "open"

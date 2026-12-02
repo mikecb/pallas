@@ -10,12 +10,13 @@ from . import authority, catalog, oscal
 from .authority import GOVERNANCE, ROLES
 from .catalog import Licence
 from .controls import ControlsMixin
+from .docsvc import DocumentsMixin
 from .embedding import Embedder, default_embedder
 from .model import Op, PallasError, Principal
 from .store import Reader, Store
 
 
-class Service(ControlsMixin):
+class Service(ControlsMixin, DocumentsMixin):
     def __init__(self, store: Store, embedder: Embedder | None = None):
         self.store = store
         self._embedder = embedder
@@ -114,9 +115,9 @@ class Service(ControlsMixin):
         }
 
     def list_my_actions(self, principal: Principal) -> dict[str, Any]:
-        """Everything waiting on the caller. In this phase that is proposals to
-        decide; reviews, exceptions and acknowledgements join as they are built."""
-        waiting = [
+        """Everything waiting on the caller: proposals to decide, approvals to
+        commit, reviews that are due, and documents to accept."""
+        proposals = [
             {
                 "proposal_id": p["id"],
                 "summary": p["summary"],
@@ -125,7 +126,31 @@ class Service(ControlsMixin):
             }
             for p in self.list_proposals(principal)
         ]
-        return {"proposals_to_decide": waiting, "count": len(waiting)}
+        approvals = [
+            {
+                "approval_id": a["id"],
+                "document_id": a["document_id"],
+                "effective_from": a["effective_from"],
+                "commit": f"pallas approve {a['id']} --as {principal.id}",
+            }
+            for a in self.list_approvals(principal)
+        ]
+        today = self.store.clock().date().isoformat()
+        reviews = [
+            {"document_id": d["id"], "title": d["title"], "due": d["next_review"]}
+            for d in self.list_documents(owner=principal.id, review_due_by=today)
+        ]
+        accept = self.list_my_acknowledgements(principal)["items"]
+        return {
+            "proposals_to_decide": proposals,
+            "approvals_to_commit": approvals,
+            "reviews_due": reviews,
+            "documents_to_accept": [
+                {k: a[k] for k in ("document_id", "title", "version", "asked_since")}
+                for a in accept
+            ],
+            "count": len(proposals) + len(approvals) + len(reviews) + len(accept),
+        }
 
     # --- sources and requirements ---------------------------------------------
 

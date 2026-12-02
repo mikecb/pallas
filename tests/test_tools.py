@@ -60,7 +60,8 @@ def test_whoami_and_what_is_waiting(servers):
     me = tool(servers["gia"], "whoami")
     assert (me["id"], me["human"], me["roles"]) == ("gia", False, ["governance"])
     assert tool(servers["mapper"], "whoami")["roles"] == []
-    assert tool(servers["gia"], "list_my_actions") == {"proposals_to_decide": [], "count": 0}
+    waiting = tool(servers["gia"], "list_my_actions")
+    assert waiting["count"] == 0 and waiting["proposals_to_decide"] == []
 
 
 def test_reading_sources_and_requirements(servers):
@@ -218,3 +219,107 @@ def test_the_server_speaks_mcp_over_stdio(servers):
     names, me = asyncio.run(asyncio.wait_for(go(), 60))
     assert names == set(TIERS)
     assert me["id"] == "gia" and me["roles"] == ["governance"]
+
+
+# --- documents ---------------------------------------------------------------------------
+
+POLICY = "# Access Policy\n\n[S] Access to production requires multi-factor authentication.\n"
+PDOC = "doc_pol_access_policy"
+
+
+def test_a_policy_goes_from_proposal_to_published_through_the_tools(service, servers):
+    writer, gia = servers["mapper"], servers["gia"]
+    olga, anton = (build_server(service, Principal(id=w)) for w in ("olga", "anton"))
+    service.import_people(
+        agent("gia"), [{"email": "dana", "unit": "Engineering", "manager": "olga"}], "Sync", "ppl"
+    )
+    new = {"kind": "policy", "key": "ACC", "title": "Access Policy", "owner": "olga"}
+    p = tool(
+        writer,
+        "propose_document_change",
+        new=new | {"approver": "anton"},
+        markdown=POLICY,
+        rationale="We have none.",
+        idempotency_key="n1",
+    )
+    assert p["outcome"] == "proposed" and p["decided_by"] == "role:governance"
+    assert (
+        "the policy 'Access Policy'"
+        in tool(gia, "list_my_actions")["proposals_to_decide"][0]["summary"]
+    )
+    tool(
+        gia,
+        "decide_proposal",
+        proposal_id=p["proposal_id"],
+        decision="accept",
+        rationale="Yes",
+        idempotency_key="d1",
+    )
+
+    # The owner's agent sees the draft; a bystander's does not.
+    assert "draft" in tool(olga, "get_document", document_id=PDOC)
+    assert "draft" not in tool(servers["dana"], "get_document", document_id=PDOC)
+    diff = tool(
+        olga, "compare_document_versions", document_id=PDOC, from_version=0, to_version="draft"
+    )
+    assert len(diff["added"]) == 1 and diff["asks_audience_again"]
+
+    # Only the approver's agent may prepare the approval, and no agent commits it.
+    args = {"document_id": PDOC, "rationale": "Ready", "idempotency_key": "a1"}
+    refused(olga, "draft_document_approval", "not_permitted_for_tier", **args)
+    a = tool(anton, "draft_document_approval", **args)
+    assert a["commit"] == f"pallas approve {a['approval_id']} --as anton"
+    assert (
+        tool(anton, "list_my_actions")["approvals_to_commit"][0]["approval_id"] == a["approval_id"]
+    )
+    assert tool(olga, "get_document", document_id=PDOC)["state"] == "draft"
+    service.commit_approval(Principal(id="anton", human=True), a["approval_id"])
+
+    doc = tool(servers["dana"], "get_document", document_id=PDOC)
+    assert doc["state"] == "published"
+    assert doc["text"]["statements"][0]["written"] == "[S-ACC-001]"
+    assert [d["id"] for d in tool(writer, "list_documents", state="published")["items"]] == [PDOC]
+
+    # dana is asked to accept it, and dana's agent cannot do that for them.
+    assert tool(servers["dana"], "list_my_acknowledgements")["count"] == 1
+    assert tool(servers["dana"], "list_my_actions")["documents_to_accept"][0]["document_id"] == PDOC
+    assert "acknowledge" not in TIERS and "commit_approval" not in TIERS
+    status = tool(olga, "get_acknowledgement_status", document_id=PDOC)
+    assert (status["asked"], status["accepted"], status["not_yet_accepted"]) == (1, 0, ["dana"])
+
+    refused(
+        servers["dana"],
+        "record_review",
+        "not_permitted_for_tier",
+        document_id=PDOC,
+        outcome="no_change",
+        rationale="r",
+        idempotency_key="r0",
+    )
+    done = tool(
+        olga,
+        "record_review",
+        document_id=PDOC,
+        outcome="no_change",
+        rationale="Still right",
+        idempotency_key="r1",
+    )
+    assert done["outcome"] == "no_change"
+
+
+def test_a_procedure_is_indexed_through_the_tools(servers):
+    reg = tool(
+        servers["dana"],
+        "register_document",
+        document={
+            "kind": "procedure",
+            "title": "Access review",
+            "location": "https://x.example/1",
+            "owner": "dana",
+        },
+        rationale="We keep this in the wiki.",
+        idempotency_key="g1",
+    )
+    assert reg["outcome"] == "applied" and reg["orphan"]
+    items = tool(servers["mapper"], "list_documents", kind="procedure")["items"]
+    assert [d["state"] for d in items] == ["indexed"]
