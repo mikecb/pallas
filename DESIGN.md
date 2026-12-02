@@ -1,6 +1,6 @@
 # Pallas — Governance Platform Design
 
-Status: draft v0.4 · 2026-12-02
+Status: draft v0.5 · 2026-12-02
 
 ## 1. Summary
 
@@ -160,11 +160,25 @@ controls that are merely attested. A sub-control with no check is a gap to
 close, not a category.
 
 The common controls are seeded from NIST SP 800-53, which is public domain
-and published in OSCAL with NIST's own mappings. The Secure Controls Framework
-was the first choice, but its terms are reported to be Creative Commons
-Attribution-NoDerivatives, which does not fit a seed the company edits and
-agents draft from (13). The seed is a starting point, not a dependency: after
-import, nothing reads from it.
+and published in OSCAL with NIST's own mappings. The seed is a starting point,
+not a dependency: after import, nothing reads from it.
+
+The Secure Controls Framework was the first choice and is ruled out. Its
+terms are Creative Commons Attribution-NoDerivatives 4.0, and say in so many
+words that the bar on derivative works "includes utilizing Artificial
+Intelligence (AI) (or similar technologies) to leverage SCF content to
+generate policies, standards, procedures, metrics, risks, threats or other
+derivative content". Editing its controls into the company's own and having
+agents draft sub-controls and standards from them is what those terms
+forbid. A commercial licence exists for GRC platforms, from 25,000 USD a
+year. SCF may still be carried unmodified, with attribution, as one more
+source in the catalog that requirements can be mapped against.
+
+Mappings come from published crosswalks first: NIST's own, the NIST OLIR
+catalog, and the mappings to 800-53 that a source's publisher provides. Where
+none exists, which will be common for privacy, AI and sector sources, the
+Mapping agent drafts the mapping and it goes to the control's owner as a
+proposal (7.3).
 
 The whole seed is imported as reference, and almost all of it stays inactive.
 A common control becomes **active**, and its sub-controls are drafted, only
@@ -246,8 +260,10 @@ Whether some laws apply at all turns on what the company is, not on what a
 system does: SOX on being listed, HIPAA on being a covered entity or business
 associate, DORA on being a financial entity or a critical provider to one.
 Pallas holds the company's legal entities with those facts, set by the
-governance function with their reasoning, and each system is linked to the
-entity that operates it. A scoping rule can then test both: "DORA applies to
+governance function with their reasoning. The governance function also
+assigns each system to the entity that operates it; that link is kept in
+Pallas and is not read from the catalog. A system with no entity assigned is
+unscoped for every rule that tests one. A scoping rule can then test both: "DORA applies to
 systems operated by a financial entity that support a critical function."
 
 These are legal facts, decided by people, so they are norms in the sense of
@@ -572,8 +588,10 @@ here go beyond it:
 - **Criticality.** Its catalog would publish a system's criticality, asserted
   by the owner, with the other attributes.
 - **Sources about people.** Checking training, screening and reviews means
-  reading four kinds of system: HR, the training platform, ticketing and
-  change, and the records of meetings and sign-offs. Nomos holds people only
+  reading four kinds of system: HR and the training platform (products not
+  yet chosen), tickets and change records (GitHub issues and pull requests),
+  and the records of meetings and sign-offs (Google Workspace). Nomos already
+  reads the last two. Nomos holds people only
   for ownership and custody and attaches nothing else to them. The exception
   asked for is narrow: per person, only whether each required item is met and
   since when. No scores, no content, no history beyond that. Records of
@@ -677,12 +695,17 @@ crosswalks are most complete there and it matches Aletheia's pilot domain.
 | Domains | Security, privacy, AI governance, sector and financial |
 | Sector sources | PCI DSS, SOX (IT general controls), HIPAA, DORA |
 | Cross-framework model | The company's own controls at two levels: common controls for mapping, with NIST IR 8477 relationships, and sub-controls for checking |
-| Seed | NIST SP 800-53. SCF set aside: reported as no-derivatives |
+| Seed | NIST SP 800-53. SCF ruled out: CC BY-ND 4.0, and its terms bar AI-generated derivatives |
+| Mappings | Published crosswalks first; the Mapping agent drafts the rest as proposals |
+| Entity of a system | Assigned in Pallas by the governance function |
+| Change and review records | GitHub issues and pull requests |
+| Governance records | Google Workspace |
+| Carrying asks to the siblings | Listed in 8.5; taken up when those designs are next revised |
 | Size of the control set | The seed is reference; a common control is activated only when a source or standard maps to it |
 | Approving drafted sub-controls | The governance function approves the first set; owners take later changes |
 | Facts about the company | Legal entities held in Pallas, set by the governance function; systems linked to the entity that operates them |
 | Facts about people | Nomos keeps, per person, only whether a required item is met and since when |
-| Systems read for non-technical controls | HR, training, ticketing and change, meeting and document records |
+| Systems read for non-technical controls | HR, training, change and review records, governance records |
 | Non-technical controls | Checked by machine like the rest, from HR, training and ticketing systems read by Nomos. No attested class |
 | Criticality | Published by Nomos's catalog as an owner-asserted attribute |
 | Contracts as sources | Later; the model allows for them |
@@ -706,21 +729,10 @@ Aletheia's; the human UI is a small web view.
    behind Nomos's catalog, which is late in its build. Whether Nomos brings a
    minimal catalog forward is to be decided once Nomos is under way and its
    real schedule is known.
-2. **SCF terms, read at first hand.** The framework's terms page is reported
-   as CC BY-ND 4.0 with a commercial licence for wider use, and a third party
-   says the terms also restrict generating policies and standards from SCF
-   content with AI. The page itself could not be read while writing this. If
-   the terms turn out to allow an edited internal copy, or a commercial
-   licence is worth having for the crosswalks, the seed can be revisited.
-3. **Crosswalks without SCF.** NIST publishes mappings from 800-53 to some
-   sources and not others. Privacy, AI and sector sources will need more
-   mappings made by agents and approved by people than the SCF route would.
-4. **Which products.** The actual HR, training, ticketing and records
-   systems, and who owns Nomos's access to each.
-5. **Entity to system.** Whether the link from a system to the legal entity
-   that operates it is kept in Pallas or comes with the catalog.
-6. **The siblings' side.** The four changes asked of Nomos in 8.5, and
-   Aletheia's intake, are still to be agreed in those designs.
+2. **HR and training products.** Not yet chosen. The design names only the
+   kind of system.
+
+Neither blocks the first four phases.
 
 ## 14. References
 
@@ -728,8 +740,8 @@ Aletheia's; the human UI is a small web view.
   models. <https://pages.nist.gov/OSCAL/>
 - NIST IR 8477, *Mapping Relationships Between Documentary Standards,
   Regulations, Frameworks, and Guidelines*. The relationship types in 4.2.
-- Secure Controls Framework, set theory relationship mapping.
-  <https://securecontrolsframework.com/set-theory-relationship-mapping-strm>
+- Secure Controls Framework, terms and conditions (read 2026-12-02).
+  <https://securecontrolsframework.com/terms-and-conditions>
 - OSCAL Compass, *compliance-trestle*: compliance as code over OSCAL.
   <https://github.com/oscal-compass/compliance-trestle>
 - intuitem, *CISO Assistant*: an open-source GRC tool that separates
