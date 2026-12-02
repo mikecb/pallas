@@ -1,10 +1,10 @@
 # Pallas — Tool Interface
 
-Status: draft v0.1 · 2026-12-02 · companion to [DESIGN.md](DESIGN.md) and
+Status: draft v0.2 · 2026-12-02 · companion to [DESIGN.md](DESIGN.md) and
 [STACK.md](STACK.md)
 
 The tool interface is how every agent, a person's or the platform's, works
-with Pallas. It is served over the Model Context Protocol. There are 54
+with Pallas. It is served over the Model Context Protocol. There are 55
 tools, each named for a task someone actually has. None is built yet; each
 is marked with the phase of DESIGN 11 it arrives in.
 
@@ -58,9 +58,11 @@ becomes a proposal, whoever sent it.
   from a sibling feed that has not been read recently.
 
 **Three-valued answers.** Scoping is `in_scope`, `out_of_scope` or `unknown`.
-A control result is `conforms`, `deviates`, `unknown`, `excepted` or
-`unbound`, or `absent` when no result has been read. `unknown` and `absent`
-are never to be reported to a person as a pass. A scoping result may also
+A control result is `conforms`, `partial`, `unknown`, `unbound`, `deviates`
+or `excepted`, or `absent` when no result has been read. Only `conforms` is
+a pass: `partial`, `unknown`, `unbound` and `absent` are never to be
+reported to a person as one. Results rolled up to a common control take the
+worst, in the order `deviates`, `unbound`, `unknown`, `partial`, `conforms`. A scoping result may also
 carry `provisional: true`: it rests on an attribute the catalog only
 inferred.
 
@@ -69,6 +71,9 @@ inferred.
 (sub-control), `map_`, `doc_`, `stm_` (statement), `ent_` (legal entity),
 `rule_`, `exc_`, `evt_` (change event), `prop_`, `aud_`. System identifiers
 are Nomos's and are passed through unchanged.
+
+**People.** A person is returned as their email and, where Pallas has
+learned it from the catalog, Nomos's `per_` identifier.
 
 **Untrusted text.** Text that originated outside Pallas (the words of a
 regulation, a fetched page, an indexed procedure, a catalog description) is
@@ -100,6 +105,7 @@ changed; re-read and retry), `stale_draft`.
 | Tool | Tier | Phase | Purpose |
 |---|---|---|---|
 | `list_systems` | Read | 2 | Systems from the catalog, filtered by owner, attribute, legal entity, or by the source or control that applies to them. Includes retired systems on request. |
+| `list_criticality_tiers` | Read | 2 | The three criticality tiers and the current wording of each, as an owner should read them before asserting one in Nomos. |
 | `get_system` | Read | 2 | One system: its attributes with whether each is asserted or inferred, its legal entity and whether that link is decided or proposed, the scoping result for every source, a count of expected controls by result, open exceptions, and what it is unscoped for and why. |
 | `get_scoping` | Read | 2 | Why a source or document does or does not apply to a system: the rule or decision, the clauses that decided it, and the attribute values they read. |
 | `list_expected_controls` | Read | 2 | The expected controls of a system, or the systems a sub-control is expected of. Each with its common control, basis, effective date, exception, and latest result. |
@@ -206,7 +212,7 @@ it.
 Input
 
 ```json
-{ "system_id": "sys_payments", "result": ["deviates", "unknown", "unbound"] }
+{ "system_id": "sys_payments", "result": ["deviates", "unknown", "partial", "unbound"] }
 ```
 
 Give `system_id` or `sub_control_id`. Optional filters: `common_control_id`,
@@ -234,8 +240,8 @@ Output
       "paths": 3
     }
   ],
-  "counts": { "conforms": 212, "deviates": 4, "unknown": 9, "excepted": 1,
-              "unbound": 31, "absent": 0 },
+  "counts": { "conforms": 212, "partial": 6, "unknown": 9, "unbound": 31,
+              "deviates": 4, "excepted": 1, "absent": 0 },
   "cursor": null
 }
 ```
@@ -440,7 +446,8 @@ agents call `answer_evidence_request`.
 - Bindings. They are written in Nomos and approved there by the control's
   owner.
 - Bulk import. The seed and the first sources are loaded by scripts.
-- The watch list, review intervals and roles. These belong to the governance
-  function and are edited through the web view for now.
+- The watch list, review intervals, roles and the definitions of the
+  criticality tiers. These belong to the governance function and are edited
+  through the web view for now.
 - Subscriptions. Agents poll `list_my_actions`; people are told by
   notifications.
