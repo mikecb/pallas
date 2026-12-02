@@ -188,6 +188,15 @@ def main(argv: list[str] | None = None) -> None:
     p = command("close-event", "record how a change event ended", who=True)
     p.add_argument("id")
     p.add_argument("outcome")
+    p = command("compare-sources", "what differs between two versions of a source")
+    p.add_argument("old")
+    p.add_argument("new")
+    p = command(
+        "queue-impact", "follow a change event from one version of a source to the next", who=True
+    )
+    p.add_argument("event_id")
+    p.add_argument("old")
+    p.add_argument("new")
     p = command("queue-mapping", "cut a source's unmapped requirements into mapping jobs", who=True)
     p.add_argument("source_id")
     p.add_argument("--limit", type=int, help="at most this many jobs")
@@ -489,6 +498,11 @@ def _run(args) -> None:
                     _person(args), args.id, args.outcome, f"cli:close:{args.id}"
                 )
             )
+        case "compare-sources":
+            _show(service.compare_source_versions(args.old, args.new))
+        case "queue-impact":
+            key = f"cli:impact:{args.event_id}:{args.new}"
+            _show(service.queue_impact_job(_person(args), args.event_id, args.old, args.new, key))
         case "queue-mapping":
             _show(service.queue_mapping_jobs(_person(args), args.source_id, args.limit))
         case "queue-reviews":

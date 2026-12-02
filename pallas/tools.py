@@ -47,6 +47,7 @@ TIERS = {
     "list_my_acknowledgements": "read",
     "get_acknowledgement_status": "read",
     "list_gaps": "read",
+    "compare_source_versions": "read",
     "list_jobs": "read",
     "get_job": "job",
     "complete_job": "job",
@@ -196,6 +197,13 @@ def build_server(service: Service, principal: Principal) -> MCPServer:
                 requirement_id, _when(as_of, "as_of"), _when(known_at, "known_at")
             )
         )
+
+    @server.tool()
+    def compare_source_versions(from_source_id: str, to_source_id: str) -> dict:
+        """The differences between two versions of a source, by requirement
+        reference: added, removed, reworded (with the words before and
+        after), and how many read the same. Worked out by code."""
+        return call(service.compare_source_versions, from_source_id, to_source_id)
 
     # --- controls and mappings ---
 

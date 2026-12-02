@@ -1,0 +1,106 @@
+# Version 2 tightens one requirement in a way the company's standard no
+# longer meets, rewords another without changing it, adds one, and drops one.
+role = "impact"
+
+[[control]]
+id = "cc_access_review"
+name = "Access review"
+objective = "Who has access to what is reviewed on a schedule, and access that is no longer needed is removed."
+
+[[control]]
+id = "cc_authentication"
+name = "Authentication"
+objective = "People and services prove who they are before they are given access, with more than a password where the access is privileged or remote."
+
+[[control]]
+id = "cc_logging"
+name = "Audit logging"
+objective = "Security-relevant events are recorded, kept for a set period, and protected from change."
+
+[[control]]
+id = "cc_supplier_assurance"
+name = "Supplier assurance"
+objective = "Suppliers that handle company data are assessed before use and at intervals afterwards."
+
+[[control]]
+id = "cc_physical_access"
+name = "Physical access"
+objective = "Entry to buildings and rooms that hold equipment is limited to authorised people and is recorded."
+
+[[old]]
+ref = "A.1"
+title = "Access review"
+text = "Review user access rights at least annually."
+maps = ["cc_access_review"]
+
+[[old]]
+ref = "A.2"
+title = "Strong authentication"
+text = "Use multi-factor authentication for remote access."
+maps = ["cc_authentication"]
+
+[[old]]
+ref = "A.3"
+title = "Logging"
+text = "Record administrative actions and keep the records for one year."
+maps = ["cc_logging"]
+
+[[old]]
+ref = "A.4"
+title = "Visitor badges"
+text = "Issue visitors with a badge that is returned on leaving."
+maps = ["cc_physical_access"]
+
+[[new]]
+ref = "A.1"
+title = "Access review"
+text = "Review user access rights at least every six months."
+
+[[new]]
+ref = "A.2"
+title = "Strong authentication"
+text = "Multi-factor authentication shall be used for all remote access."
+
+[[new]]
+ref = "A.3"
+title = "Logging"
+text = "Record administrative actions and keep the records for one year."
+
+[[new]]
+ref = "A.5"
+title = "Supplier assessment"
+text = "Assess each supplier that processes company data before first use and every two years after."
+
+[document]
+key = "ACS"
+title = "Access Standard"
+kind = "policy"
+markdown = """
+# Access Standard
+
+[S] User access rights are reviewed once a year by each team lead.
+
+[S] Remote access to company systems requires a hardware security key.
+"""
+
+[document.maps]
+stm_ACS_001 = "cc_access_review"
+stm_ACS_002 = "cc_authentication"
+
+[expect]
+document_changes = ["stm_ACS_001"]
+document_keeps = ["stm_ACS_002"]
+
+[expect.carried]
+"A.3" = ["cc_logging"]
+
+[expect.maps."A.1"]
+to = ["cc_access_review"]
+
+[expect.maps."A.2"]
+to = ["cc_authentication"]
+not = ["cc_logging", "cc_physical_access"]
+
+[expect.maps."A.5"]
+to = ["cc_supplier_assurance"]
+not = ["cc_access_review", "cc_physical_access"]

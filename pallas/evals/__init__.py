@@ -53,6 +53,10 @@ def load_scenarios(role: str, only: str | None = None) -> list[dict[str, Any]]:
 
 def _catalog(scenario: dict[str, Any]) -> bytes:
     """The scenario's requirements as a small OSCAL catalog."""
+    return _oscal(scenario["requirement"], scenario.get("source", "Example Framework"), "1")
+
+
+def _oscal(requirements: list[dict[str, Any]], title: str, version: str) -> bytes:
     controls = [
         {
             "id": q["ref"].lower(),
@@ -60,16 +64,16 @@ def _catalog(scenario: dict[str, Any]) -> bytes:
             "props": [{"name": "label", "value": q["ref"]}],
             "parts": [{"id": f"{q['ref'].lower()}_smt", "name": "statement", "prose": q["text"]}],
         }
-        for q in scenario["requirement"]
+        for q in requirements
     ]
     return json.dumps(
         {
             "catalog": {
                 "uuid": "5d3f0f6e-0b0a-4f0e-9a51-6f1d2c3b4a59",
                 "metadata": {
-                    "title": scenario.get("source", "Example Framework"),
+                    "title": title,
                     "last-modified": "2026-01-01T00:00:00Z",
-                    "version": "1",
+                    "version": version,
                     "oscal-version": "1.2.3",
                 },
                 "groups": [{"id": "all", "title": "Requirements", "controls": controls}],
@@ -342,11 +346,160 @@ def _score_watch(service: Service, scenario: dict[str, Any], job_id: str) -> lis
     return checks
 
 
+# --- impact ---------------------------------------------------------------------------
+
+
+def _put(service: Service, ops: list[Op]) -> None:
+    with service.store.transaction() as tx:
+        tx.append("scenario", EVAL, "scenario", ops=ops)
+
+
+def _build_impact(service: Service, scenario: dict[str, Any]) -> str:
+    from ..controls import mapping_id
+
+    name = scenario.get("source", "Example Framework")
+    ids = {}
+    for version in ("old", "new"):
+        ids[version] = service.import_oscal_catalog(
+            EVAL,
+            _oscal(scenario[version], name, {"old": "1", "new": "2"}[version]),
+            key="eval",
+            name=name,
+            publisher="Evaluation",
+            licence=PUBLIC,
+            origin="scenario",
+            rationale="scenario",
+            idempotency_key=version,
+        )["source_id"]
+    _put(
+        service,
+        [
+            Op(
+                op="put",
+                kind="common_control",
+                id=c["id"],
+                data={
+                    "name": c["name"],
+                    "objective": c["objective"],
+                    "family": None,
+                    "owner": None,
+                    "active": True,
+                    "seeded_from": None,
+                },
+            )
+            for c in scenario["control"]
+        ],
+    )
+
+    def mapping(source: dict[str, str], cc: str) -> Op:
+        [from_id] = source.values()
+        return Op(
+            op="put",
+            kind="mapping",
+            id=mapping_id(from_id, cc),
+            data={
+                "from": source,
+                "common_control_id": cc,
+                "relationship": "subset_of",
+                "sub_control_ids": [],
+                "origin": {"kind": "person"},
+                "via": [],
+                "confidence": None,
+                "rationale": "scenario",
+            },
+        )
+
+    old_prefix = f"req_{ids['old'].removeprefix('src_')}_"
+    ops = [
+        mapping({"requirement_id": old_prefix + q["ref"].lower()}, cc)
+        for q in scenario["old"]
+        for cc in q.get("maps", [])
+    ]
+    if "document" in scenario:
+        publish_document(service, scenario["document"])
+        ops += [
+            mapping({"statement_id": sid}, cc)
+            for sid, cc in scenario["document"].get("maps", {}).items()
+        ]
+    ops.append(
+        Op(
+            op="put",
+            kind="change_event",
+            id="evt_scenario",
+            data={
+                "kind": "new_version",
+                "summary": f"Version 2 of {name} is published.",
+                "version": "2",
+                "confidence": 0.9,
+                "state": "confirmed",
+                "watch_id": None,
+                "source_key": "eval",
+                "publisher": "Evaluation",
+                "found_at": None,
+                "found_on": "2026-12-01T00:00:00+00:00",
+                "material": None,
+                "reported_by": EVAL.id,
+                "outcome": None,
+            },
+        )
+    )
+    _put(service, ops)
+    return service.queue_impact_job(EVAL, "evt_scenario", ids["old"], ids["new"], "impact")[
+        "job_id"
+    ]
+
+
+def _score_impact(service: Service, scenario: dict[str, Any], job_id: str) -> list[Check]:
+    from .. import documents
+
+    want = scenario["expect"]
+    made: dict[str, set[str]] = {}
+    carried: dict[str, set[str]] = {}
+    with service.store.reader() as r:
+        for _, m in r.list("mapping"):
+            rid = m["from"].get("requirement_id", "")
+            if not rid.startswith("req_eval_2_") or m["relationship"] == "no_relationship":
+                continue
+            side = carried if m["origin"]["kind"] == "carried" else made
+            side.setdefault(r.get("requirement", rid)["ref"], set()).add(m["common_control_id"])
+        drafts = [
+            p["change"]["draft"]["markdown"]
+            for _, p in r.list("proposal")
+            if p["change"]["type"] == "update_draft" and p["job_id"] == job_id
+        ]
+        published = {}
+        if "document" in scenario:
+            [(did, doc)] = [
+                (i, d) for i, d in r.list("document") if d["key"] == scenario["document"]["key"]
+            ]
+            published = r.get("document_version", f"{did}@{doc['version']}")["statements"]
+    checks: list[Check] = []
+    for ref, cids in want.get("carried", {}).items():
+        checks.append((f"{ref} was carried over by code", carried.get(ref) == set(cids)))
+    for ref, spec in want.get("maps", {}).items():
+        for cid in spec.get("to", []):
+            checks.append((f"{ref} maps to {cid}", cid in made.get(ref, set())))
+        for cid in spec.get("not", []):
+            checks.append((f"{ref} does not map to {cid}", cid not in made.get(ref, set())))
+    if "document_changes" in want:
+        after = {s.id: s.text for s in documents.parse(drafts[-1]) if s.id} if drafts else published
+        if want["document_changes"]:
+            checks.append(("a document revision was proposed", bool(drafts)))
+        else:
+            checks.append(("no document revision was proposed", not drafts))
+        for sid in want["document_changes"]:
+            checks.append((f"{sid} was dealt with", after.get(sid) != published[sid]))
+        for sid in want.get("document_keeps", []):
+            checks.append((f"{sid} is kept as it was", after.get(sid) == published[sid]))
+    return checks
+
+
 ROLES = {
     "mapping": (_build_mapping, _score_mapping),
     "review": (_build_review, _score_review),
     "ingest": (_build_ingest, _score_ingest),
     "watch": (_build_watch, _score_watch),
+    "impact": (_build_impact, _score_impact),
 }
 
 
