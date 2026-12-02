@@ -56,7 +56,14 @@ derivation, waits for Nomos's catalog.
   is a person's own act. The acknowledgements feed is produced as a snapshot.
 - **Publishing.** Each approved version is committed to a Git repository as
   Markdown, for reading; Pallas holds the master.
-- **The tool interface.** Twenty-one tools over the Model Context Protocol,
+- **Statements map to controls.** A statement of a policy or standard maps
+  to a common control like an outside requirement does, and that mapping
+  always waits for the control's owner. It ends when the statement does.
+- **Gaps.** A report of where the record does not hold together: outside
+  requirements nothing answers, statements that lead nowhere, mappings made
+  before a statement was reworded, standards with no policy or procedure,
+  overdue reviews.
+- **The tool interface.** Twenty-two tools over the Model Context Protocol,
   on stdio, each call made as the person the agent acts for. An agent can
   read and search the record, map requirements, propose changes to controls
   and to document drafts, prepare an approval, and decide proposals on its
@@ -65,8 +72,8 @@ derivation, waits for Nomos's catalog.
 
 Not built yet: the tool interface and feeds over HTTP with sign-in, the web
 view (the command line stands in for what a person does in person), scoping
-and derivation, mappings from statements, the connectors that read indexed
-documents and the directory, platform agents.
+and derivation, the connectors that read indexed documents and the directory,
+platform agents.
 
 ## Run it
 
@@ -167,6 +174,16 @@ uv run pallas acknowledge doc_pol_access_policy --as dana
 uv run pallas acknowledgement-status doc_pol_access_policy --as olga
 uv run pallas feed acknowledgements
 git init published && uv run pallas publish --repo published --as alice
+```
+
+Map a statement to a control, and see what does not yet hold together:
+
+```sh
+uv run pallas candidates stm_ACC_001
+uv run pallas map stm_ACC_001 cc_ac-2 --relationship subset_of --as olga \
+    --rationale "MFA is part of account management"
+uv run pallas gaps
+uv run pallas gaps --source src_nist_csf_2.0 --full
 ```
 
 `approve` and `acknowledge` are the two things only a person does. Until the

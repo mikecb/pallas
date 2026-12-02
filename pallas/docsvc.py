@@ -105,6 +105,35 @@ class DocumentsMixin:
             raise PallasError("not_found", f"no document {document_id}")
         return doc
 
+    @staticmethod
+    def _statement(r: Reader, statement_id: str) -> dict[str, Any] | None:
+        """A statement of the version of its document now published, whether
+        or not that version has taken effect yet; None if there is none."""
+        parts = statement_id.split("_")
+        if len(parts) != 3:
+            return None
+        for did, doc in r.list("document", where={"key": parts[1], "state": "published"}):
+            v = r.get("document_version", f"{did}@{doc['version']}")
+            if statement_id in v["statements"]:
+                changed = r.history("statement", statement_id)
+                return {
+                    "document_id": did,
+                    "document": doc,
+                    "text": v["statements"][statement_id],
+                    # The version that last changed its words.
+                    "version": max((h.data["version"] for h in changed), default=doc["version"]),
+                }
+        return None
+
+    @staticmethod
+    def _end_mappings(r: Reader, statement_ids: list[str], start: datetime) -> list[Op]:
+        """A mapping from a statement ends when the statement does."""
+        return [
+            Op(op="end", kind="mapping", id=mid, start=start)
+            for sid in statement_ids
+            for mid, _ in r.list("mapping", where={"from": {"statement_id": sid}})
+        ]
+
     def _sees_draft(self, r: Reader, principal: Principal | None, doc: dict[str, Any]) -> bool:
         """Drafts are for those with a role in the document (TOOLS 1)."""
         if principal is None:
@@ -576,6 +605,7 @@ class DocumentsMixin:
                 if a["basis"] != _digest({"retire": doc["version"]}):
                     raise PallasError("stale_draft", "the document changed since this was drafted")
                 ops = [Op(op="end", kind="statement", id=i, start=start) for i in old]
+                ops += self._end_mappings(tx, list(old), start)
                 ops.append(
                     Op(
                         op="put",
@@ -626,6 +656,7 @@ class DocumentsMixin:
                 ]
                 removed = [i for i in old if i not in statements]
                 ops += [Op(op="end", kind="statement", id=i, start=start) for i in removed]
+                ops += self._end_mappings(tx, removed, start)
                 ops.append(
                     Op(
                         op="put",
@@ -831,6 +862,147 @@ class DocumentsMixin:
             )
         lines.append({"type": "end", "cursor": cursor, "count": len(rows), "more": False})
         return lines
+
+    # --- gaps in the governance record (DESIGN 5.3) --------------------------------------
+
+    def list_gaps(
+        self, source_id: str | None = None, document_id: str | None = None
+    ) -> dict[str, Any]:
+        """Where the governance record does not hold together. Narrow to one
+        source or one document. Sources are checked if they are adopted, or
+        if asked for by name."""
+        today = self.store.clock().date().isoformat()
+        partial = ("subset_of", "intersects_with")
+        with self.store.reader() as r:
+            maps = [m for _, m in r.list("mapping") if m["relationship"] != "no_relationship"]
+            docs = dict(r.list("document"))
+            if document_id:
+                self._doc(r, document_id)
+            if source_id and r.get("source", source_id) is None:
+                raise PallasError("not_found", f"no source {source_id}")
+            controls = dict(r.list("common_control"))
+            with_subs = {s["common_control_id"] for _, s in r.list("sub_control")}
+
+            by_requirement: dict[str, list[dict[str, Any]]] = {}
+            by_statement: dict[str, list[dict[str, Any]]] = {}
+            for m in maps:
+                f = m["from"]
+                side = by_requirement if "requirement_id" in f else by_statement
+                side.setdefault(f.get("requirement_id") or f["statement_id"], []).append(m)
+
+            # Outside requirements nothing internal answers, or only in part.
+            unmapped, partly, required = [], [], set()
+            for sid, source in r.list("source"):
+                if document_id or (source_id and sid != source_id):
+                    continue
+                if not source_id and source["state"] != "adopted":
+                    continue
+                for rid, q in r.list("requirement", where={"source_id": sid}):
+                    if q["level"] != "control" or q["withdrawn"]:
+                        continue
+                    found = by_requirement.get(rid, [])
+                    required.update(m["common_control_id"] for m in found)
+                    item = {"requirement_id": rid, "ref": q["ref"], "title": q["title"]}
+                    if not found:
+                        unmapped.append(item)
+                    elif all(m["relationship"] in partial for m in found):
+                        partly.append(
+                            item | {"common_controls": [m["common_control_id"] for m in found]}
+                        )
+
+            # The company's own statements, and what they lead to.
+            stated = {m["common_control_id"] for ms in by_statement.values() for m in ms}
+            statements_unmapped, reworded = [], []
+            for did, doc in docs.items():
+                if doc["state"] != "published" or (document_id and did != document_id):
+                    continue
+                if source_id:
+                    continue
+                v = r.get("document_version", f"{did}@{doc['version']}")
+                for stm, text in v["statements"].items():
+                    found = by_statement.get(stm, [])
+                    here = {
+                        "statement_id": stm,
+                        "written": documents.display(stm),
+                        "document_id": did,
+                    }
+                    if not found:
+                        statements_unmapped.append(here | {"text": text})
+                    current = self._statement(r, stm)["version"]
+                    for m in found:
+                        if m.get("statement_version", current) < current:
+                            reworded.append(
+                                here
+                                | {
+                                    "common_control_id": m["common_control_id"],
+                                    "mapped_at_version": m["statement_version"],
+                                    "reworded_in_version": current,
+                                }
+                            )
+
+            def about(did: str) -> bool:
+                return not source_id and (not document_id or did == document_id)
+
+            def brief(did: str) -> dict[str, Any]:
+                d = docs[did]
+                return {
+                    "document_id": did,
+                    "kind": d["kind"],
+                    "title": d["title"],
+                    "owner": d["owner"],
+                }
+
+            live = {
+                i: d for i, d in docs.items() if d["state"] in ("published", "indexed") and about(i)
+            }
+            implemented = {d["parent_id"] for d in docs.values() if d["kind"] == "procedure"}
+            gaps = {
+                "requirements_unmapped": unmapped,
+                "requirements_partly_mapped": partly,
+                "controls_required_with_no_standard": [
+                    {"common_control_id": c, "name": controls[c]["name"]}
+                    for c in sorted(required - stated)
+                    if not document_id
+                ],
+                "active_controls_with_no_sub_controls": [
+                    {"common_control_id": c, "name": cc["name"], "owner": cc["owner"]}
+                    for c, cc in controls.items()
+                    if cc["active"] and c not in with_subs and not (source_id or document_id)
+                ],
+                "statements_unmapped": statements_unmapped,
+                "mappings_older_than_the_wording": reworded,
+                "standards_with_no_policy": [
+                    brief(i)
+                    for i, d in live.items()
+                    if d["kind"] == "standard" and not d["parent_id"]
+                ],
+                "procedures_and_guidelines_with_no_standard": [
+                    brief(i)
+                    for i, d in live.items()
+                    if d["state"] == "indexed" and not d["parent_id"]
+                ],
+                "standards_with_no_procedure": [
+                    brief(i)
+                    for i, d in live.items()
+                    if d["kind"] == "standard" and i not in implemented
+                ],
+                "reviews_overdue": [
+                    brief(i) | {"due": d["next_review"]}
+                    for i, d in live.items()
+                    if d["next_review"] and d["next_review"] < today
+                ],
+            }
+        return {
+            "counts": {k: len(v) for k, v in gaps.items()},
+            **gaps,
+            # Gaps that need what is not built yet.
+            "not_yet_reported": [
+                "unscoped systems",
+                "statements that conflict",
+                "controls unbound or partial",
+                "statements widely deviated from",
+            ],
+        }
 
     # --- publishing to Git ----------------------------------------------------------
 

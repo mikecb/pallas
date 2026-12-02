@@ -14,7 +14,7 @@ phase of DESIGN 11 it arrives in.
 `get_proposal`, `decide_proposal`, `list_documents`, `get_document`,
 `compare_document_versions`, `propose_document_change`, `register_document`,
 `record_review`, `draft_document_approval`, `list_my_acknowledgements`,
-`get_acknowledgement_status`. They are served on stdio by `pallas serve`,
+`get_acknowledgement_status`, `list_gaps`. They are served on stdio by `pallas serve`,
 acting for the person named in `PALLAS_PRINCIPAL`. Serving over HTTP to
 anyone signed in through the identity provider is not built yet.
 
@@ -28,7 +28,12 @@ Differences from the catalogue below, as built:
 - `draft_document_approval` returns the command a person types to commit,
   `pallas approve`, where it will later return a link to the web view. The
   same goes for accepting a document, `pallas acknowledge`.
-- `propose_mapping` does not yet take a statement.
+- `list_gaps` reports the gaps that need no systems: those about sources,
+  mappings, statements and documents. It names the ones it cannot report
+  yet (unscoped systems, conflicts, unbound controls, wide deviation).
+- `find_mapping_candidates` and `propose_mapping` take a `statement_id` in
+  place of a `requirement_id`. A mapping from a statement is always
+  proposed, and records the version of the wording it was judged against.
 
 ## 1. Conventions
 

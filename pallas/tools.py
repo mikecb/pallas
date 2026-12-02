@@ -46,6 +46,7 @@ TIERS = {
     "compare_document_versions": "read",
     "list_my_acknowledgements": "read",
     "get_acknowledgement_status": "read",
+    "list_gaps": "read",
     "propose_document_change": "write",
     "register_document": "write",
     "record_review": "decide",
@@ -95,11 +96,12 @@ def build_server(service: Service, principal: Principal) -> MCPServer:
     @server.tool()
     def search(
         query: str,
-        kinds: list[Literal["requirement", "common_control", "sub_control"]] | None = None,
+        kinds: list[Literal["requirement", "common_control", "sub_control", "statement"]]
+        | None = None,
         limit: int = 20,
     ) -> dict:
-        """Find requirements, common controls and sub-controls by words or by
-        meaning. Each hit says its kind and which method found it. Searches
+        """Find requirements, common controls, sub-controls and the statements
+        of published documents by words or by meaning. Each hit says its kind and which method found it. Searches
         what is held now. Narrow with `kinds`."""
         return call(service.search, query, kinds, limit)
 
@@ -162,28 +164,41 @@ def build_server(service: Service, principal: Principal) -> MCPServer:
         return call(service.get_control, control_id)
 
     @server.tool()
-    def find_mapping_candidates(requirement_id: str, limit: int = 10) -> dict:
-        """The common controls a requirement most likely relates to, from
+    def find_mapping_candidates(
+        requirement_id: str | None = None, statement_id: str | None = None, limit: int = 10
+    ) -> dict:
+        """The common controls a requirement of a source, or a statement of
+        one of the company's documents, most likely relates to: from
         published crosswalks, shared words and nearness in meaning. Each says
         where it came from. Controls already mapped are listed apart. A
-        candidate is a suggestion to judge, not a mapping."""
-        return call(service.find_mapping_candidates, requirement_id, limit)
+        candidate is a suggestion to judge, not a mapping. Give one of the
+        two identifiers."""
+
+        def run() -> dict:
+            if bool(requirement_id) == bool(statement_id):
+                raise PallasError("invalid_input", "one requirement or one statement", "from")
+            return service.find_mapping_candidates(requirement_id or statement_id, limit)
+
+        return call(run)
 
     @server.tool()
     def propose_mapping(
         rationale: str,
         idempotency_key: str,
         requirement_id: str | None = None,
+        statement_id: str | None = None,
         common_control_id: str | None = None,
         relationship: Relationship | None = None,
         sub_control_ids: list[str] | None = None,
         confidence: float | None = None,
         remove_mapping_id: str | None = None,
     ) -> dict:
-        """Map a requirement to a common control, change that mapping, or
-        remove one. `relationship` reads from the requirement to the control:
-        `subset_of` means the requirement asks for less than the control
-        covers. Record `no_relationship` where you looked and found none, so
+        """Map a requirement of a source (`requirement_id`), or a statement of
+        one of the company's own documents (`statement_id`, like
+        `stm_ACC_014`), to a common control; change that mapping; or remove
+        one. `relationship` reads from the requirement or statement to the
+        control: `subset_of` means it asks for less than the control covers.
+        A mapping from a statement always waits for the control's owner. Record `no_relationship` where you looked and found none, so
         it is not proposed again. The result is `applied`, or `proposed` to
         the control's owner where it could change what systems are expected
         to meet. To remove, give only `remove_mapping_id`."""
@@ -191,6 +206,7 @@ def build_server(service: Service, principal: Principal) -> MCPServer:
             service.propose_mapping,
             principal,
             requirement_id=requirement_id,
+            statement_id=statement_id,
             common_control_id=common_control_id,
             relationship=relationship,
             sub_control_ids=sub_control_ids,
@@ -370,6 +386,18 @@ def build_server(service: Service, principal: Principal) -> MCPServer:
             rationale=rationale,
             idempotency_key=idempotency_key,
         )
+
+    @server.tool()
+    def list_gaps(source_id: str | None = None, document_id: str | None = None) -> dict:
+        """Where the governance record does not hold together: requirements
+        of a source with no mapping or only a partial one; controls a source
+        requires that no statement of the company's answers; statements that
+        map to nothing; mappings made before a statement was reworded;
+        standards with no policy above or no procedure beneath; procedures
+        with no standard; active controls with no sub-controls; overdue
+        reviews. Sources are checked when adopted, or when named in
+        `source_id`. Narrow to one document with `document_id`."""
+        return call(service.list_gaps, source_id, document_id)
 
     @server.tool()
     def list_my_acknowledgements() -> dict:

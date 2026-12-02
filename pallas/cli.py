@@ -86,12 +86,12 @@ def main(argv: list[str] | None = None) -> None:
     p = command("controls", "list common controls")
     p.add_argument("--active", action="store_true")
     command("control", "one common control or sub-control").add_argument("id")
-    p = command("candidates", "common controls a requirement might map to")
-    p.add_argument("requirement_id")
+    p = command("candidates", "common controls a requirement or statement might map to")
+    p.add_argument("requirement_id", help="a requirement id, or a statement id (stm_...)")
     p.add_argument("--limit", type=int, default=10)
 
-    p = command("map", "map a requirement to a common control", who=True)
-    p.add_argument("requirement_id")
+    p = command("map", "map a requirement or statement to a common control", who=True)
+    p.add_argument("requirement_id", help="a requirement id, or a statement id (stm_...)")
     p.add_argument("common_control_id")
     p.add_argument("--relationship", required=True)
     p.add_argument("--rationale", required=True)
@@ -153,6 +153,10 @@ def main(argv: list[str] | None = None) -> None:
 
     p = command("publish", "commit approved versions to a Git repository", who=True)
     p.add_argument("--repo", type=Path, required=True)
+    p = command("gaps", "where the governance record does not hold together")
+    p.add_argument("--source")
+    p.add_argument("--document")
+    p.add_argument("--full", action="store_true", help="list every gap, not just the counts")
     p = command("feed", "print a feed's snapshot as JSON Lines")
     p.add_argument("name", choices=["acknowledgements"])
 
@@ -241,7 +245,11 @@ def _run(args) -> None:
             _show(
                 service.propose_mapping(
                     _person(args),
-                    requirement_id=args.requirement_id,
+                    **{
+                        "statement_id"
+                        if args.requirement_id.startswith("stm_")
+                        else "requirement_id": args.requirement_id
+                    },
                     common_control_id=args.common_control_id,
                     relationship=args.relationship,
                     rationale=args.rationale,
@@ -332,6 +340,9 @@ def _run(args) -> None:
             _show(service.get_acknowledgement_status(_person(args), args.id))
         case "publish":
             _show(service.publish_to_git(_person(args), args.repo))
+        case "gaps":
+            gaps = service.list_gaps(args.source, args.document)
+            _show(gaps if args.full else gaps["counts"])
         case "feed":
             for line in service.acknowledgement_feed():
                 print(json.dumps(line))

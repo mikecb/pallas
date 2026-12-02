@@ -287,6 +287,31 @@ def test_a_policy_goes_from_proposal_to_published_through_the_tools(service, ser
     status = tool(olga, "get_acknowledgement_status", document_id=PDOC)
     assert (status["asked"], status["accepted"], status["not_yet_accepted"]) == (1, 0, ["dana"])
 
+    # A statement maps to a control, and the gap closes.
+    assert tool(writer, "list_gaps")["counts"]["statements_unmapped"] == 1
+    found = tool(writer, "find_mapping_candidates", statement_id="stm_ACC_001")
+    assert found["statement_id"] == "stm_ACC_001"
+    refused(writer, "find_mapping_candidates", "invalid_input")
+    m = tool(
+        writer,
+        "propose_mapping",
+        statement_id="stm_ACC_001",
+        common_control_id="cc_ac-1",
+        relationship="subset_of",
+        rationale="MFA is part of account management.",
+        idempotency_key="sm1",
+    )
+    assert m["outcome"] == "proposed"
+    tool(
+        gia,
+        "decide_proposal",
+        proposal_id=m["proposal_id"],
+        decision="accept",
+        rationale="ok",
+        idempotency_key="sd1",
+    )
+    assert tool(writer, "list_gaps", document_id=PDOC)["counts"]["statements_unmapped"] == 0
+
     refused(
         servers["dana"],
         "record_review",

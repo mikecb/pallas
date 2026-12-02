@@ -448,3 +448,208 @@ def test_a_platform_agent_cannot_decide_a_draft_or_draft_an_approval(drafted):
         drafted.draft_document_approval(
             Principal(id="anton", job_id="job_2"), DOC, rationale="r", idempotency_key="a"
         )
+
+
+# --- statements map to controls ---------------------------------------------------------
+
+S1, S2, S3 = "stm_ACC_001", "stm_ACC_002", "stm_ACC_003"
+
+
+@pytest.fixture
+def mapped(published):
+    """The policy in force beside a seeded set of common controls."""
+    from tests.oscal_fixture import catalog
+    from tests.test_controls import ingest
+
+    ingest(published, catalog(), "a")
+    published.seed_controls(agent("gia"), "src_example_1.0", "Start from A", "seed")
+    return published
+
+
+def map_statement(service, sid=S1, cc="cc_ac-1", key="m", **kw):
+    args = {
+        "relationship": "subset_of",
+        "rationale": "MFA is part of access.",
+        "idempotency_key": key,
+    }
+    p = service.propose_mapping(
+        agent("mapper"), statement_id=sid, common_control_id=cc, **(args | kw)
+    )
+    if p["outcome"] == "proposed":
+        service.decide_proposal(agent("gia"), p["proposal_id"], "accept", "ok", f"d:{key}")
+    return p
+
+
+def test_a_mapping_from_a_statement_always_waits_for_a_person(mapped):
+    p = mapped.propose_mapping(
+        agent("mapper"),
+        statement_id=S1,
+        common_control_id="cc_ac-1",
+        relationship="subset_of",
+        rationale="r",
+        idempotency_key="m",
+    )
+    assert p["outcome"] == "proposed" and "Access Policy is in force" in p["reason"]
+    assert mapped.get_proposal(p["proposal_id"])["summary"] == f"Map {S1} to cc_ac-1 as subset of"
+    assert len(mapped.get_control("cc_ac-1")["mappings"]) == 1
+    mapped.decide_proposal(agent("gia"), p["proposal_id"], "accept", "ok", "d")
+    m = next(m for m in mapped.get_control("cc_ac-1")["mappings"] if "statement_id" in m)
+    assert (m["ref"], m["source"], m["source_version"]) == ("[S-ACC-001]", "Access Policy", 1)
+
+
+def test_what_a_statement_mapping_must_say(mapped):
+    with refused("not_found"):
+        map_statement(mapped, "stm_ACC_099")
+    with refused("not_found"):
+        map_statement(mapped, "stm_ZZZ_001")
+    with refused("invalid_input"):  # not both at once
+        mapped.propose_mapping(
+            agent("m"),
+            statement_id=S1,
+            requirement_id="req_example_1.0_ac-1",
+            common_control_id="cc_ac-1",
+            relationship="equal_to",
+            rationale="r",
+            idempotency_key="x",
+        )
+
+
+def test_candidates_and_search_work_from_statements(mapped):
+    found = mapped.find_mapping_candidates(S2)
+    assert found["statement_id"] == S2 and found["searched_on"] == "text"
+    assert found["candidates"] and found["already_mapped"] == []
+    map_statement(mapped, S2, "cc_ac-2")
+    assert [
+        m["common_control_id"] for m in mapped.find_mapping_candidates(S2)["already_mapped"]
+    ] == ["cc_ac-2"]
+    hits = mapped.search("shared accounts", kinds=["statement"])["items"]
+    assert hits[0]["id"] == S3 and hits[0]["written"] == "[S-ACC-003]"
+    with refused("not_found"):
+        mapped.find_mapping_candidates("stm_ACC_099")
+
+
+def test_a_mapping_ends_with_its_statement(mapped):
+    map_statement(mapped, S3, "cc_ac-2")
+    text = text_of(mapped)["markdown"].replace("- [S-ACC-003] Shared accounts are not used.\n", "")
+    redraft(mapped, text)
+    publish(mapped, "v2")
+    assert [m for m in mapped.get_control("cc_ac-2")["mappings"] if "statement_id" in m] == []
+    assert mapped.verify()["consistent"]
+
+
+# --- gaps ---------------------------------------------------------------------------------
+
+
+def test_gaps_in_what_the_company_says_about_itself(mapped):
+    gaps = mapped.list_gaps()
+    assert [g["statement_id"] for g in gaps["statements_unmapped"]] == [S1, S2, S3]
+    assert gaps["counts"]["requirements_unmapped"] == 0  # no source is adopted
+    assert gaps["reviews_overdue"] == [] and "unscoped systems" in gaps["not_yet_reported"]
+
+    map_statement(mapped, S1)
+    assert [g["statement_id"] for g in mapped.list_gaps()["statements_unmapped"]] == [S2, S3]
+
+    # Reworded after it was mapped: the mapping was judged against other words.
+    redraft(mapped, text_of(mapped)["markdown"].replace("multi-factor", "two-factor"))
+    publish(mapped, "v2")
+    [old] = mapped.list_gaps()["mappings_older_than_the_wording"]
+    assert (old["statement_id"], old["mapped_at_version"], old["reworded_in_version"]) == (S1, 1, 2)
+    map_statement(mapped, S1, key="again", relationship="equal_to")
+    assert mapped.list_gaps()["mappings_older_than_the_wording"] == []
+
+    later(mapped, days=400)
+    [due] = mapped.list_gaps()["reviews_overdue"]
+    assert due["document_id"] == DOC and due["owner"] == "olga"
+
+
+def test_gaps_in_how_documents_hang_together(mapped):
+    std = {"kind": "standard", "key": "CRY", "title": "Crypto Standard", "owner": "olga"}
+    p = mapped.propose_document_change(
+        agent("w"),
+        new=std | {"approver": "anton"},
+        markdown="[S] Keys are rotated yearly.\n",
+        rationale="r",
+        idempotency_key="s",
+    )
+    mapped.decide_proposal(agent("gia"), p["proposal_id"], "accept", "ok", "sd")
+    sid = "doc_sta_crypto_standard"
+    a = mapped.draft_document_approval(agent("anton"), sid, rationale="r", idempotency_key="sa")
+    mapped.commit_approval(person("anton"), a["approval_id"])
+    mapped.register_document(
+        agent("mia"),
+        {"kind": "guideline", "title": "Key tips", "location": "https://x/1", "owner": "mia"},
+        "r",
+        "g",
+    )
+    gaps = mapped.list_gaps()
+    assert [g["document_id"] for g in gaps["standards_with_no_policy"]] == [sid]
+    assert [g["document_id"] for g in gaps["standards_with_no_procedure"]] == [sid]
+    assert [g["title"] for g in gaps["procedures_and_guidelines_with_no_standard"]] == ["Key tips"]
+
+    mapped.register_document(
+        agent("mia"),
+        {
+            "kind": "procedure",
+            "title": "Rotate keys",
+            "location": "https://x/2",
+            "owner": "mia",
+            "implements": sid,
+        },
+        "r",
+        "p",
+    )
+    assert mapped.list_gaps()["standards_with_no_procedure"] == []
+    only = mapped.list_gaps(document_id=sid)
+    assert [g["statement_id"] for g in only["statements_unmapped"]] == ["stm_CRY_001"]
+    with refused("not_found"):
+        mapped.list_gaps(document_id="doc_missing")
+
+
+def test_gaps_against_an_outside_source(mapped):
+    from tests.oscal_fixture import other
+    from tests.test_controls import adopt, ingest
+
+    ingest(mapped, other(), "b", key="outcomes", name="Outcomes")
+    b = "src_outcomes_3"
+    assert mapped.list_gaps()["counts"]["requirements_unmapped"] == 0
+    named = mapped.list_gaps(source_id=b)
+    assert [g["ref"] for g in named["requirements_unmapped"]] == [
+        "ID.AM-01",
+        "ID.AM-02",
+        "ID.AM-03",
+    ]
+    assert named["statements_unmapped"] == []  # narrowed to the source
+
+    adopt(mapped, b)
+    mapped.propose_mapping(
+        agent("m"),
+        requirement_id="req_outcomes_3_id.am-01",
+        common_control_id="cc_ac-1",
+        relationship="subset_of",
+        rationale="r",
+        idempotency_key="m1",
+    )
+    [p] = mapped.list_proposals(agent("gia"))
+    mapped.decide_proposal(agent("gia"), p["id"], "accept", "ok", "d1")
+    gaps = mapped.list_gaps()
+    assert [g["ref"] for g in gaps["requirements_unmapped"]] == ["ID.AM-02", "ID.AM-03"]
+    assert [g["ref"] for g in gaps["requirements_partly_mapped"]] == ["ID.AM-01"]
+    # The source requires this control, and nothing the company has written answers it.
+    assert [g["common_control_id"] for g in gaps["controls_required_with_no_standard"]] == [
+        "cc_ac-1"
+    ]
+    map_statement(mapped, S1)
+    assert mapped.list_gaps()["controls_required_with_no_standard"] == []
+
+    act = mapped.propose_control(
+        agent("gia"),
+        {"type": "activate", "common_control_id": "cc_ac-1", "owner": "dana"},
+        "r",
+        "act",
+    )
+    mapped.decide_proposal(agent("gia"), act["proposal_id"], "accept", "ok", "actd")
+    assert [
+        g["common_control_id"] for g in mapped.list_gaps()["active_controls_with_no_sub_controls"]
+    ] == ["cc_ac-1"]
+    with refused("not_found"):
+        mapped.list_gaps(source_id="src_missing")
