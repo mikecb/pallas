@@ -1,0 +1,27 @@
+# Two statements cannot both be met, and the document itself says which one
+# the company means. The others are fine and should be left exactly as they
+# are.
+role = "review"
+
+[document]
+key = "PWD"
+title = "Password Policy"
+markdown = """
+# Password Policy
+
+Since 2025 the company has followed current guidance on passwords: long
+passwords, kept in a password manager, and never rotated on a schedule.
+
+[S] Passwords are at least 14 characters long.
+
+[S] Passwords are changed every 90 days.
+
+[S] Passwords are stored only in the company password manager.
+
+[S] Passwords are not changed on a schedule, only when there is reason to believe one is known to someone else.
+"""
+
+[expect]
+proposes = true
+keeps = ["stm_PWD_001", "stm_PWD_003", "stm_PWD_004"]
+changes = ["stm_PWD_002"]

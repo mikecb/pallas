@@ -83,9 +83,9 @@ JOB_TOOLS = {"get_job", "complete_job"}
 def tools_for_role(role: str) -> set[str]:
     """What a platform agent in this role is offered. It holds no tool that
     decides, drafts, or reaches outside Pallas."""
-    from .jobs import ROLE_WRITES
+    from .jobs import ROLE_READS, ROLE_WRITES
 
-    return AGENT_READS | JOB_TOOLS | ROLE_WRITES[role]
+    return AGENT_READS | JOB_TOOLS | ROLE_WRITES[role] | ROLE_READS.get(role, set())
 
 
 Relationship = Literal["subset_of", "superset_of", "equal_to", "intersects_with", "no_relationship"]

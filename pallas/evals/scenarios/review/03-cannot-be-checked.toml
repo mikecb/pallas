@@ -1,0 +1,21 @@
+# One statement could not be met or failed by anyone. It should be made
+# checkable or removed; the two beside it are fine.
+role = "review"
+
+[document]
+key = "BAK"
+title = "Backup Standard"
+markdown = """
+# Backup Standard
+
+[S] Production databases are backed up at least once every 24 hours.
+
+[S] Appropriate care is taken with data.
+
+[S] A restore from backup is tested for each production database at least once a quarter.
+"""
+
+[expect]
+proposes = true
+keeps = ["stm_BAK_001", "stm_BAK_003"]
+changes = ["stm_BAK_002"]

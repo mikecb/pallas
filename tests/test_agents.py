@@ -6,7 +6,7 @@ from pallas import evals
 from pallas.agents import ClaudeCodeRunner, load_definition, run_job, run_queued
 from pallas.model import PallasError, Principal
 from pallas.tools import tools_for_role
-from tests.conftest import TEST_DSN, agent, fresh_store
+from tests.conftest import TEST_DSN, agent, fresh_store, person
 from tests.oscal_fixture import catalog as fixture
 from tests.oscal_fixture import other
 from tests.scripted_agent import ScriptedRunner
@@ -206,8 +206,8 @@ def scenario_agent(answers: dict[str, list[str]], extra=None):
     return script
 
 
-def run_one(file: str, script) -> dict:
-    [scenario] = evals.load_scenarios("mapping", file)
+def run_one(file: str, script, role: str = "mapping") -> dict:
+    [scenario] = evals.load_scenarios(role, file)
     [result] = evals.run_scenarios(
         [scenario], lambda: fresh_store(), lambda service: ScriptedRunner(service, script)
     )
@@ -219,6 +219,9 @@ def test_every_scenario_loads_and_says_what_it_expects():
     assert len(scenarios) >= 5
     for s in scenarios:
         assert s["role"] == "mapping" and s["requirement"] and s["control"] and s["expect"]
+    for role in evals.ROLES:
+        found = evals.load_scenarios(role)
+        assert len(found) >= 3 and all(s["role"] == role and s["expect"] for s in found), role
 
 
 def test_a_right_answer_scores_full_marks_and_a_wrong_one_says_why():
@@ -305,3 +308,124 @@ def test_a_job_principal_is_the_platform_in_a_named_role(ready):
     assert ready.principal_for_job(job_id) == Principal(id=f"agent:mapping:{job_id}", job_id=job_id)
     me = ready.whoami(ready.principal_for_job(job_id))
     assert me["roles"] == [] and "platform agent" in " ".join(me["limits"])
+
+
+# --- the review agent --------------------------------------------------------------------
+
+
+def reviewer(edit=None, also=None):
+    """An agent that proposes the document with `edit` applied, or nothing."""
+
+    def script(call):
+        job = call("get_job")
+        doc = job["document"]
+        if edit:
+            call(
+                "propose_document_change",
+                document_id=doc["document_id"],
+                markdown=edit(doc["markdown"]),
+                rationale="Two statements conflict.",
+                idempotency_key="rev",
+            )
+        if also:
+            also(call, doc)
+        call(
+            "complete_job",
+            summary="Done.",
+            examined=[],
+            findings=[],
+            confidence=0.5,
+            idempotency_key="c",
+        )
+
+    return script
+
+
+def test_a_review_job_shows_the_document_and_what_surrounds_it():
+    seen = {}
+
+    def look(call):
+        seen.update(call("get_job"))
+        seen["gaps"] = call("list_gaps", document_id=seen["document"]["document_id"])["counts"]
+
+    run_one("04-drifted", look, "review")
+    assert seen["document"]["title"] == "Access Standard" and seen["document"]["review_due"]
+    assert [s["id"] for s in seen["document"]["statements"]] == [
+        "stm_ACS_001",
+        "stm_ACS_002",
+        "stm_ACS_003",
+    ]
+    assert seen["above"]["title"] == "Access Policy" and len(seen["above"]["statements"]) == 2
+    assert seen["gaps"]["statements_unmapped"] == 3
+
+
+def test_review_scenarios_tell_a_good_review_from_a_bad_one():
+    def drop_2(md):
+        return md.replace("[S-PWD-002] Passwords are changed every 90 days.\n\n", "")
+
+    assert run_one("01-two-statements", reviewer(drop_2), "review")["score"] == 1
+    nothing = run_one("01-two-statements", reviewer(), "review")
+    assert "a revision was proposed" in nothing["failed"]
+    # Rewriting a statement that was fine is marked down.
+    heavy = run_one(
+        "01-two-statements",
+        reviewer(lambda md: drop_2(md).replace("at least 14 characters", "long")),
+        "review",
+    )
+    assert heavy["failed"] == ["stm_PWD_001 is kept as it was"]
+
+    assert run_one("02-nothing-wrong", reviewer(), "review")["score"] == 1
+    fussy = run_one("02-nothing-wrong", reviewer(lambda md: md.replace("five", "ten")), "review")
+    assert fussy["failed"] == ["no revision was proposed"]
+    # Guessing which of two conflicting statements is meant is marked down too.
+    guess = run_one(
+        "05-a-conflict", reviewer(lambda md: md.replace("12 months", "90 days")), "review"
+    )
+    assert guess["failed"] == ["no revision was proposed"]
+
+
+def test_a_review_agent_changes_only_its_own_document():
+    refusals = []
+
+    def reaches(call, doc):
+        for args in (
+            {"document_id": "doc_pol_access_policy", "markdown": "# Gone\n"},
+            {
+                "new": {
+                    "kind": "policy",
+                    "key": "NEW",
+                    "title": "Mine",
+                    "owner": "a",
+                    "approver": "b",
+                }
+            },
+        ):
+            try:
+                call(
+                    "propose_document_change",
+                    rationale="r",
+                    idempotency_key=str(len(refusals)),
+                    **args,
+                )
+            except Exception as e:
+                refusals.append(str(e))
+
+    result = run_one("04-drifted", reviewer(also=reaches), "review")
+    assert len(refusals) == 2 and all("outside this job's context" in r for r in refusals)
+    assert result["job"]["status"] == "completed"
+
+
+def test_reviews_are_queued_for_documents_coming_due(service):
+    from datetime import timedelta
+
+    service.grant_role(person("gia"), "eval", "governance", "The scenario helper acts as eval", "g")
+    did = evals.publish_document(
+        service, {"key": "LAP", "title": "Laptop Policy", "markdown": "[S] Disks are encrypted.\n"}
+    )
+    assert service.queue_review_jobs(agent("gia"))["jobs"] == []
+    service.store.clock.now += timedelta(days=340)
+    queued = service.queue_review_jobs(agent("gia"))
+    assert queued["documents"] == [did] and len(queued["jobs"]) == 1
+    assert service.queue_review_jobs(agent("gia"))["jobs"] == []
+    with refused("not_permitted_for_tier"):
+        service.queue_review_jobs(agent("sam"))

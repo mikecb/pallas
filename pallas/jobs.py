@@ -18,6 +18,11 @@ PLATFORM = Principal(id="platform")
 # What each role may write (TOOLS 4). Everything else it is offered is a read.
 ROLE_WRITES: dict[str, set[str]] = {
     "mapping": {"propose_mapping", "propose_control"},
+    "review": {"propose_document_change", "propose_control"},
+}
+# What a role reads beyond what every agent reads.
+ROLE_READS: dict[str, set[str]] = {
+    "review": {"list_gaps"},
 }
 BATCH = 8  # requirements to a mapping job: one sitting's work
 
@@ -117,42 +122,89 @@ class JobsMixin:
 
     def get_job(self, principal: Principal) -> dict[str, Any]:
         """The job this agent is running: its role, its question, and the
-        things it is about. For a mapping job, each requirement or statement
-        to map, with what is already mapped."""
+        things it is about, laid out for that role."""
         with self.store.reader() as r:
             job = self._job(r, principal)
-            items = []
-            for item_id in job["context"].get("item_ids", []):
-                if item_id.startswith("stm_"):
-                    found = self._statement(r, item_id)
-                    item = {
-                        "statement_id": item_id,
-                        "document": found["document"]["title"] if found else None,
-                        "text": found["text"] if found else None,
-                    }
-                    key = "statement_id"
-                else:
-                    q = r.get("requirement", item_id) or {}
-                    item = {
-                        "requirement_id": item_id,
-                        "ref": q.get("ref"),
-                        "title": q.get("title"),
-                        "untrusted_text": q.get("text"),
-                        "text_withheld": q.get("text_withheld"),
-                    }
-                    key = "requirement_id"
-                item["already_mapped"] = [
-                    {"common_control_id": m["common_control_id"], "relationship": m["relationship"]}
-                    for _, m in r.list("mapping", where={"from": {key: item_id}})
-                ]
-                items.append(item)
+            view = getattr(self, f"_view_{job['role']}")(r, job)
         return {
             "job_id": principal.job_id,
             "role": job["role"],
             "status": job["status"],
             "question": job["question"],
-            "source": job["context"].get("source"),
-            "items": items,
+            **view,
+        }
+
+    def _view_mapping(self, r: Reader, job: dict[str, Any]) -> dict[str, Any]:
+        """Each requirement or statement to map, with what is already mapped."""
+        items = []
+        for item_id in job["context"].get("item_ids", []):
+            if item_id.startswith("stm_"):
+                found = self._statement(r, item_id)
+                item = {
+                    "statement_id": item_id,
+                    "document": found["document"]["title"] if found else None,
+                    "text": found["text"] if found else None,
+                }
+                key = "statement_id"
+            else:
+                q = r.get("requirement", item_id) or {}
+                item = {
+                    "requirement_id": item_id,
+                    "ref": q.get("ref"),
+                    "title": q.get("title"),
+                    "untrusted_text": q.get("text"),
+                    "text_withheld": q.get("text_withheld"),
+                }
+                key = "requirement_id"
+            item["already_mapped"] = [
+                {"common_control_id": m["common_control_id"], "relationship": m["relationship"]}
+                for _, m in r.list("mapping", where={"from": {key: item_id}})
+            ]
+            items.append(item)
+        return {"source": job["context"].get("source"), "items": items}
+
+    def _view_review(self, r: Reader, job: dict[str, Any]) -> dict[str, Any]:
+        """The document under review as it is published: its text, each
+        statement with what it maps to, the document above it, and the
+        procedures and guidelines indexed beneath it."""
+        [did] = job["context"]["item_ids"]
+        doc = self._doc(r, did)
+        v = r.get("document_version", f"{did}@{doc['version']}")
+
+        def brief(other_id: str | None) -> dict[str, Any] | None:
+            other = r.get("document", other_id) if other_id else None
+            if other is None:
+                return None
+            out = {"document_id": other_id, "kind": other["kind"], "title": other["title"]}
+            if other["version"]:
+                ov = r.get("document_version", f"{other_id}@{other['version']}")
+                out["statements"] = [{"id": i, "text": t} for i, t in ov["statements"].items()]
+            return out
+
+        return {
+            "document": {
+                "document_id": did,
+                "kind": doc["kind"],
+                "title": doc["title"],
+                "owner": doc["owner"],
+                "version": doc["version"],
+                "review_due": doc["next_review"],
+                "markdown": v["markdown"],
+                "statements": [
+                    {
+                        "id": i,
+                        "text": t,
+                        "maps_to": [
+                            m["common_control_id"]
+                            for _, m in r.list("mapping", where={"from": {"statement_id": i}})
+                            if m["relationship"] != "no_relationship"
+                        ],
+                    }
+                    for i, t in v["statements"].items()
+                ],
+            },
+            "above": brief(doc["parent_id"]),
+            "beneath": [brief(i) for i, d in r.list("document", where={"parent_id": did})],
         }
 
     def complete_job(
@@ -271,3 +323,35 @@ class JobsMixin:
             for batch in batches
         ]
         return {"source_id": source_id, "jobs": jobs, "requirements": sum(map(len, batches))}
+
+    def queue_review_jobs(self, principal: Principal, within_days: int = 30) -> dict[str, Any]:
+        """A review job for each published policy or standard whose review
+        falls due within so many days and has none waiting."""
+        from datetime import timedelta
+
+        with self.store.reader() as r:
+            self._require(r, principal, GOVERNANCE)
+            horizon = (r.today() + timedelta(days=within_days)).isoformat()
+            waiting = {
+                i
+                for _, j in r.list("job", where={"role": "review"})
+                if j["status"] in ("queued", "running")
+                for i in j["context"]["item_ids"]
+            }
+            due = [
+                (did, d)
+                for did, d in r.list("document", where={"state": "published"})
+                if d["next_review"] and d["next_review"] <= horizon and did not in waiting
+            ]
+        jobs = [
+            self.create_job(
+                principal,
+                "review",
+                f"Review '{d['title']}', due {d['next_review']}: is it still right, "
+                "and does it hold together?",
+                {"item_ids": [did]},
+                f"reviewjob:{did}:{d['next_review']}",
+            )["job_id"]
+            for did, d in due
+        ]
+        return {"jobs": jobs, "documents": [did for did, _ in due]}

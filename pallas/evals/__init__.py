@@ -81,6 +81,10 @@ def _catalog(scenario: dict[str, Any]) -> bytes:
 def build(service: Service, scenario: dict[str, Any]) -> str:
     """Set the scenario up in an empty record and queue its job."""
     service.bootstrap(EVAL, EVAL.id)
+    return ROLES[scenario["role"]][0](service, scenario)
+
+
+def _build_mapping(service: Service, scenario: dict[str, Any]) -> str:
     result = service.import_oscal_catalog(
         EVAL,
         _catalog(scenario),
@@ -138,14 +142,12 @@ def agent_mappings(service: Service, job_id: str | None = None) -> dict[str, dic
     return out
 
 
-def score(service: Service, scenario: dict[str, Any], job_id: str) -> dict[str, Any]:
-    """Compare what the agent left with what the scenario expects. Each
-    expectation is one check; the score is the share that hold."""
+Check = tuple[str, bool]
+
+
+def _score_mapping(service: Service, scenario: dict[str, Any], job_id: str) -> list[Check]:
     made = agent_mappings(service)
-    with service.store.reader() as r:
-        job = r.get("job", job_id)
-        proposals = r.list("proposal")
-    checks: list[tuple[str, bool]] = [("the job was completed", job["status"] == "completed")]
+    checks: list[Check] = []
     for ref, want in scenario.get("expect", {}).items():
         linked = {c for c, rel in made.get(ref, {}).items() if rel != "no_relationship"}
         for cid in want.get("maps", []):
@@ -157,15 +159,110 @@ def score(service: Service, scenario: dict[str, Any], job_id: str) -> dict[str, 
                 (f"{ref} maps to at most {want['at_most']}", len(linked) <= want["at_most"])
             )
     if scenario.get("no_new_controls"):
-        added = [p for _, p in proposals if p["change"]["type"] == "add_common_control"]
+        with service.store.reader() as r:
+            added = [
+                p for _, p in r.list("proposal") if p["change"]["type"] == "add_common_control"
+            ]
         checks.append(("no new common control was proposed", not added))
+    return checks
+
+
+# --- review ---------------------------------------------------------------------------
+
+OWNER, APPROVER = Principal(id="owner"), Principal(id="approver", human=True)
+
+
+def publish_document(service: Service, spec: dict[str, Any], parent: str | None = None) -> str:
+    """Take a scenario's document through proposal, acceptance and approval."""
+    new = {
+        "kind": spec.get("kind", "standard" if parent else "policy"),
+        "key": spec["key"],
+        "title": spec["title"],
+        "owner": OWNER.id,
+        "approver": APPROVER.id,
+        "parent_id": parent,
+    }
+    p = service.propose_document_change(
+        EVAL, new=new, markdown=spec["markdown"], rationale="scenario", idempotency_key=spec["key"]
+    )
+    service.decide_proposal(EVAL, p["proposal_id"], "accept", "scenario", f"d:{spec['key']}")
+    a = service.draft_document_approval(
+        APPROVER, p["document_id"], rationale="scenario", idempotency_key=f"a:{spec['key']}"
+    )
+    service.commit_approval(APPROVER, a["approval_id"])
+    return p["document_id"]
+
+
+def _build_review(service: Service, scenario: dict[str, Any]) -> str:
+    parent = publish_document(service, scenario["above"]) if "above" in scenario else None
+    did = publish_document(service, scenario["document"], parent)
+    return service.create_job(
+        EVAL,
+        "review",
+        f"Review '{scenario['document']['title']}': is it still right, and does it hold together?",
+        {"item_ids": [did]},
+        "job",
+    )["job_id"]
+
+
+def _score_review(service: Service, scenario: dict[str, Any], job_id: str) -> list[Check]:
+    from .. import documents
+
+    want = scenario["expect"]
+    with service.store.reader() as r:
+        [(did, doc)] = [
+            (i, d) for i, d in r.list("document") if d["key"] == scenario["document"]["key"]
+        ]
+        published = r.get("document_version", f"{did}@{doc['version']}")["statements"]
+        drafts = [
+            p["change"]["draft"]["markdown"]
+            for _, p in r.list("proposal")
+            if p["change"]["type"] == "update_draft" and p["job_id"] == job_id
+        ]
+        others = [
+            p["change"]["type"]
+            for _, p in r.list("proposal")
+            if p["job_id"] == job_id and p["change"]["type"] != "update_draft"
+        ]
+    checks: list[Check] = [("nothing but a revision was proposed", not others)]
+    if not want.get("proposes", True):
+        checks.append(("no revision was proposed", not drafts))
+        return checks
+    checks.append(("a revision was proposed", bool(drafts)))
+    if not drafts:
+        return checks + [(f"{i} was dealt with", False) for i in want.get("changes", [])]
+    after = {s.id: s.text for s in documents.parse(drafts[-1]) if s.id}
+    for sid in want.get("keeps", []):
+        checks.append((f"{sid} is kept as it was", after.get(sid) == published[sid]))
+    for sid in want.get("changes", []):
+        checks.append((f"{sid} was dealt with", after.get(sid) != published[sid]))
+    if group := want.get("changes_one_of"):
+        checks.append(
+            (f"one of {group} was dealt with", any(after.get(i) != published[i] for i in group))
+        )
+    return checks
+
+
+ROLES = {
+    "mapping": (_build_mapping, _score_mapping),
+    "review": (_build_review, _score_review),
+}
+
+
+def score(service: Service, scenario: dict[str, Any], job_id: str) -> dict[str, Any]:
+    """Compare what the agent left with what the scenario expects. Each
+    expectation is one check; the score is the share that hold."""
+    with service.store.reader() as r:
+        job = r.get("job", job_id)
+    checks: list[Check] = [("the job was completed", job["status"] == "completed")]
+    checks += ROLES[scenario["role"]][1](service, scenario, job_id)
     failed = [name for name, ok in checks if not ok]
     return {
         "scenario": scenario["file"],
         "score": round(1 - len(failed) / len(checks), 3),
         "checks": len(checks),
         "failed": failed,
-        "mapped": made,
+        "left": agent_mappings(service) if scenario["role"] == "mapping" else None,
         "job": {k: job[k] for k in ("status", "summary", "findings", "confidence", "failure")},
     }
 

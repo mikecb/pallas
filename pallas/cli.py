@@ -163,13 +163,15 @@ def main(argv: list[str] | None = None) -> None:
     p = command("queue-mapping", "cut a source's unmapped requirements into mapping jobs", who=True)
     p.add_argument("source_id")
     p.add_argument("--limit", type=int, help="at most this many jobs")
+    p = command("queue-reviews", "a review job for each document coming due", who=True)
+    p.add_argument("--within-days", type=int, default=30)
     p = command("jobs", "platform agents' jobs and what each wrote", who=True)
     p.add_argument("--status")
     p = command("run-jobs", "run queued jobs with Claude Code, under this machine's login")
     p.add_argument("--limit", type=int)
     p.add_argument("--model")
     p = command("eval", "evaluate an agent; empties PALLAS_EVAL_DATABASE_URL")
-    p.add_argument("what", choices=["mapping", "crosswalk"])
+    p.add_argument("what", help="a role (mapping, review, ...) or 'crosswalk'")
     p.add_argument("--scenario", help="only scenarios whose file name contains this")
     p.add_argument("--repeat", type=int, default=1)
     p.add_argument("--model")
@@ -227,6 +229,8 @@ def _eval(args) -> None:
             )
         )
         return
+    if args.what not in evals.ROLES:
+        sys.exit(f"No such role; one of {sorted(evals.ROLES)}, or crosswalk.")
     results = evals.run_scenarios(
         evals.load_scenarios(args.what, args.scenario),
         lambda: evals.empty_store(dsn),
@@ -411,6 +415,8 @@ def _run(args) -> None:
                 print(json.dumps(line))
         case "queue-mapping":
             _show(service.queue_mapping_jobs(_person(args), args.source_id, args.limit))
+        case "queue-reviews":
+            _show(service.queue_review_jobs(_person(args), args.within_days))
         case "jobs":
             _show(service.list_jobs(_person(args), status=args.status))
         case "run-jobs":

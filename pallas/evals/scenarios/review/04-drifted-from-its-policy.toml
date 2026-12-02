@@ -1,0 +1,31 @@
+# The standard contradicts the policy above it on one point.
+role = "review"
+
+[above]
+key = "ACC"
+title = "Access Policy"
+markdown = """
+# Access Policy
+
+[S] Access to production systems requires multi-factor authentication, without exception.
+
+[S] Access to production systems is reviewed every quarter.
+"""
+
+[document]
+key = "ACS"
+title = "Access Standard"
+markdown = """
+# Access Standard
+
+[S] Engineers sign in to production through the company identity provider with a hardware security key.
+
+[S] Service accounts and members of the platform team may sign in to production with a password alone.
+
+[S] Team leads confirm their team's production access in the first two weeks of each quarter.
+"""
+
+[expect]
+proposes = true
+keeps = ["stm_ACS_001", "stm_ACS_003"]
+changes = ["stm_ACS_002"]

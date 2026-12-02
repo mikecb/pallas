@@ -1,0 +1,19 @@
+# Two statements cannot both be met, and nothing says which the company
+# means. The right result is no revision: say so and leave it to the owner.
+role = "review"
+
+[document]
+key = "RET"
+title = "Log Retention Standard"
+markdown = """
+# Log Retention Standard
+
+[S] Security logs are kept for 12 months.
+
+[S] Security logs are deleted after 90 days.
+
+[S] Security logs are stored where the systems that produce them cannot change them.
+"""
+
+[expect]
+proposes = false

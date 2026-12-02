@@ -263,7 +263,9 @@ class DocumentsMixin:
         with self.store.transaction() as tx:
             if done := tx.entry_for_key(principal.id, idempotency_key):
                 return done.payload["result"]
-            self._within_job(tx, principal, "propose_document_change", None)
+            # A platform agent changes only the document its job is about,
+            # and starts none.
+            self._within_job(tx, principal, "propose_document_change", document_id or "(new)")
             if new is not None:
                 kind = new.get("kind")
                 if kind not in AUTHORED:
