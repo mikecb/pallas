@@ -1,6 +1,6 @@
 # Pallas — Governance Platform Design
 
-Status: draft v0.3 · 2026-12-02
+Status: draft v0.4 · 2026-12-02
 
 ## 1. Summary
 
@@ -87,6 +87,7 @@ Non-goals (for now)
 | **Document** | A policy, standard, procedure or guideline. |
 | **Statement** | One addressable sentence of a document that requires or recommends something. |
 | **System** | A product or system, held as a reference to the catalog, with the attributes that decide applicability read from it. |
+| **Legal entity** | A company or subsidiary, with the facts about it that decide whether a law applies. |
 | **Scoping decision** | Whether a source or document applies to a system, with the rule or reasoning and the approver. |
 | **Expected control** | A sub-control that a system is expected to meet, with the requirements and statements that produce it. Derived, never entered. |
 | **Exception** | An approved, time-limited departure from an expected control for a named system. |
@@ -158,12 +159,22 @@ can read it as it reads any source. Pallas therefore has no separate class of
 controls that are merely attested. A sub-control with no check is a gap to
 close, not a category.
 
-The common controls are seeded from the Secure Controls Framework and its
-published crosswalks if its licence allows, and from NIST SP 800-53, which is
-public domain, if it does not. Sub-controls are drafted by agents from the
-seed and from the company's standards, and approved by each control's owner.
-The seed is a starting point, not a dependency: after import, nothing reads
-from it.
+The common controls are seeded from NIST SP 800-53, which is public domain
+and published in OSCAL with NIST's own mappings. The Secure Controls Framework
+was the first choice, but its terms are reported to be Creative Commons
+Attribution-NoDerivatives, which does not fit a seed the company edits and
+agents draft from (13). The seed is a starting point, not a dependency: after
+import, nothing reads from it.
+
+The whole seed is imported as reference, and almost all of it stays inactive.
+A common control becomes **active**, and its sub-controls are drafted, only
+when an adopted source or an approved standard maps to it. The set grows with
+real obligations and not ahead of them.
+
+Sub-controls are drafted by agents from the seed and the company's standards.
+The governance function approves the first set, one common control at a
+time, so that the start does not wait on every owner. From then on each
+change goes to the control's owner.
 
 ### 4.3 Documents
 
@@ -229,7 +240,22 @@ With a catalog that is not Nomos and lacks some of these attributes, Pallas
 stores the missing ones itself, proposed by an agent and confirmed by the
 system's owner. That is the fallback, not the design.
 
-### 4.5 Organisation
+### 4.5 Legal entities
+
+Whether some laws apply at all turns on what the company is, not on what a
+system does: SOX on being listed, HIPAA on being a covered entity or business
+associate, DORA on being a financial entity or a critical provider to one.
+Pallas holds the company's legal entities with those facts, set by the
+governance function with their reasoning, and each system is linked to the
+entity that operates it. A scoping rule can then test both: "DORA applies to
+systems operated by a financial entity that support a critical function."
+
+These are legal facts, decided by people, so they are norms in the sense of
+7.3 and are never changed by an agent. When one changes (an acquisition, a
+listing), every rule that reads it is re-evaluated and the effect is shown
+before it is committed.
+
+### 4.6 Organisation
 
 Pallas keeps its own organisation model, synced from the directory: people,
 the units they belong to, and who is accountable for what. It does not read
@@ -243,7 +269,8 @@ to its own structure, that matching is configuration on its adapter (8).
 
 A source or document applies to a system by a **rule** or by a **decision**.
 
-- A rule is a condition over system attributes: "PCI DSS applies to any system
+- A rule is a condition over system attributes and, where the law turns on
+  it, the attributes of the legal entity that operates the system (4.5): "PCI DSS applies to any system
   that stores, processes or transmits cardholder data." Rules are approved
   once and then evaluated automatically as systems change.
 - A decision is a recorded judgement for one system where no rule fits, with
@@ -545,9 +572,12 @@ here go beyond it:
 - **Criticality.** Its catalog would publish a system's criticality, asserted
   by the owner, with the other attributes.
 - **Sources about people.** Checking training, screening and reviews means
-  reading HR, training and ticketing systems. Nomos holds people only for
-  ownership and custody and attaches nothing else to them, so this is a
-  change to one of its stated limits, to be decided there (13).
+  reading four kinds of system: HR, the training platform, ticketing and
+  change, and the records of meetings and sign-offs. Nomos holds people only
+  for ownership and custody and attaches nothing else to them. The exception
+  asked for is narrow: per person, only whether each required item is met and
+  since when. No scores, no content, no history beyond that. Records of
+  reviews and meetings are facts about the control, not about a person.
 - **The acknowledgement feed** as one more source.
 
 Of Aletheia: a concept of an expected control, and readers for both feeds.
@@ -647,7 +677,12 @@ crosswalks are most complete there and it matches Aletheia's pilot domain.
 | Domains | Security, privacy, AI governance, sector and financial |
 | Sector sources | PCI DSS, SOX (IT general controls), HIPAA, DORA |
 | Cross-framework model | The company's own controls at two levels: common controls for mapping, with NIST IR 8477 relationships, and sub-controls for checking |
-| Seed | SCF if its licence allows; otherwise NIST SP 800-53 |
+| Seed | NIST SP 800-53. SCF set aside: reported as no-derivatives |
+| Size of the control set | The seed is reference; a common control is activated only when a source or standard maps to it |
+| Approving drafted sub-controls | The governance function approves the first set; owners take later changes |
+| Facts about the company | Legal entities held in Pallas, set by the governance function; systems linked to the entity that operates them |
+| Facts about people | Nomos keeps, per person, only whether a required item is met and since when |
+| Systems read for non-technical controls | HR, training, ticketing and change, meeting and document records |
 | Non-technical controls | Checked by machine like the rest, from HR, training and ticketing systems read by Nomos. No attested class |
 | Criticality | Published by Nomos's catalog as an owner-asserted attribute |
 | Contracts as sources | Later; the model allows for them |
@@ -667,25 +702,25 @@ Aletheia's; the human UI is a small web view.
 
 ## 13. Open questions
 
-1. **Sources about people.** Checking non-technical sub-controls needs Nomos
-   to hold facts such as "completed training on this date" against a person,
-   which its design rules out. Whether Nomos relaxes that, or holds such
-   facts against the control and a count rather than the individual.
-2. **Which people systems.** The HR, training and ticketing systems that
-   would be read, and who owns that access.
-3. **Waiting on Nomos.** Scoping, derivation and every feed to Aletheia sit
-   behind Nomos's phase 6. Whether Nomos brings a minimal catalog forward is
-   a question for its plan, and decides when Pallas is useful to the risk
-   engine at all.
-4. **SCF licence.** Its free content is described as CC BY 4.0; to be
-   confirmed against the current terms. This is a check, not a choice: the
-   fallback is decided.
-5. **Applicability beyond system attributes.** Whether SOX, HIPAA and DORA
-   apply at all turns on facts about the company (listed, a covered entity, a
-   financial entity), not about a system. Where those are recorded.
-6. **Sub-control drafting at scale.** SCF has over a thousand controls. How
-   many sub-controls the first version carries, and how owners review what
-   agents draft without it becoming a queue nobody clears.
+1. **Waiting on Nomos.** Scoping, derivation and every feed to Aletheia sit
+   behind Nomos's catalog, which is late in its build. Whether Nomos brings a
+   minimal catalog forward is to be decided once Nomos is under way and its
+   real schedule is known.
+2. **SCF terms, read at first hand.** The framework's terms page is reported
+   as CC BY-ND 4.0 with a commercial licence for wider use, and a third party
+   says the terms also restrict generating policies and standards from SCF
+   content with AI. The page itself could not be read while writing this. If
+   the terms turn out to allow an edited internal copy, or a commercial
+   licence is worth having for the crosswalks, the seed can be revisited.
+3. **Crosswalks without SCF.** NIST publishes mappings from 800-53 to some
+   sources and not others. Privacy, AI and sector sources will need more
+   mappings made by agents and approved by people than the SCF route would.
+4. **Which products.** The actual HR, training, ticketing and records
+   systems, and who owns Nomos's access to each.
+5. **Entity to system.** Whether the link from a system to the legal entity
+   that operates it is kept in Pallas or comes with the catalog.
+6. **The siblings' side.** The four changes asked of Nomos in 8.5, and
+   Aletheia's intake, are still to be agreed in those designs.
 
 ## 14. References
 
