@@ -86,12 +86,12 @@ def main(argv: list[str] | None = None) -> None:
     p = command("controls", "list common controls")
     p.add_argument("--active", action="store_true")
     command("control", "one common control or sub-control").add_argument("id")
-    p = command("candidates", "common controls a requirement might map to")
-    p.add_argument("requirement_id")
+    p = command("candidates", "common controls a requirement or statement might map to")
+    p.add_argument("requirement_id", help="a requirement id, or a statement id (stm_...)")
     p.add_argument("--limit", type=int, default=10)
 
-    p = command("map", "map a requirement to a common control", who=True)
-    p.add_argument("requirement_id")
+    p = command("map", "map a requirement or statement to a common control", who=True)
+    p.add_argument("requirement_id", help="a requirement id, or a statement id (stm_...)")
     p.add_argument("common_control_id")
     p.add_argument("--relationship", required=True)
     p.add_argument("--rationale", required=True)
@@ -109,6 +109,56 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("proposal_id")
     p.add_argument("decision", choices=["accept", "reject"])
     p.add_argument("--rationale", required=True)
+
+    p = command("import-people", "make the organisation match a JSON list of people", who=True)
+    p.add_argument("file", type=Path)
+    p.add_argument("--rationale", default="Directory sync")
+
+    p = command("documents", "list documents")
+    p.add_argument("--kind")
+    p = command("document", "one document")
+    p.add_argument("id")
+    p.add_argument("--as", dest="as_", help="to see a draft you have a role in")
+    p.add_argument("--version", type=int)
+
+    p = command("new-document", "propose a new policy or standard", who=True)
+    p.add_argument("spec", help="JSON: kind, key, title, owner, approver, ...")
+    p.add_argument("--file", type=Path, help="its first draft, as Markdown")
+    p.add_argument("--rationale", required=True)
+    p = command("redraft", "propose a new draft of a policy or standard", who=True)
+    p.add_argument("id")
+    p.add_argument("file", type=Path)
+    p.add_argument("--rationale", required=True)
+    p = command("register-document", "index a procedure or guideline kept elsewhere", who=True)
+    p.add_argument("spec", help="JSON: kind, title, location, owner, implements, ...")
+    p.add_argument("--rationale", required=True)
+
+    p = command("draft-approval", "prepare the approval of a draft", who=True)
+    p.add_argument("id")
+    p.add_argument("--effective-from")
+    p.add_argument("--retire", action="store_true")
+    p.add_argument("--rationale", required=True)
+    p = command("approvals", "approvals waiting to be committed")
+    p.add_argument("--for", dest="for_")
+    command("approve", "approve and publish, in person", who=True).add_argument("approval_id")
+
+    p = command("review", "record the outcome of a document's review", who=True)
+    p.add_argument("id")
+    p.add_argument("outcome", choices=["no_change", "revision"])
+    p.add_argument("--rationale", required=True)
+
+    command("acknowledge", "accept the current version of a document", who=True).add_argument("id")
+    command("my-acknowledgements", "what you are asked to accept", who=True)
+    command("acknowledgement-status", "who has accepted a document", who=True).add_argument("id")
+
+    p = command("publish", "commit approved versions to a Git repository", who=True)
+    p.add_argument("--repo", type=Path, required=True)
+    p = command("gaps", "where the governance record does not hold together")
+    p.add_argument("--source")
+    p.add_argument("--document")
+    p.add_argument("--full", action="store_true", help="list every gap, not just the counts")
+    p = command("feed", "print a feed's snapshot as JSON Lines")
+    p.add_argument("name", choices=["acknowledgements"])
 
     command("index", "bring the search index up to date")
     command("serve", "run the tool interface on stdio, acting for PALLAS_PRINCIPAL")
@@ -195,7 +245,11 @@ def _run(args) -> None:
             _show(
                 service.propose_mapping(
                     _person(args),
-                    requirement_id=args.requirement_id,
+                    **{
+                        "statement_id"
+                        if args.requirement_id.startswith("stm_")
+                        else "requirement_id": args.requirement_id
+                    },
                     common_control_id=args.common_control_id,
                     relationship=args.relationship,
                     rationale=args.rationale,
@@ -216,6 +270,82 @@ def _run(args) -> None:
                     _person(args), args.proposal_id, args.decision, args.rationale, key
                 )
             )
+        case "import-people":
+            people = json.loads(args.file.read_text())
+            key = "cli:people:" + hashlib.sha256(args.file.read_bytes()).hexdigest()[:16]
+            _show(service.import_people(_person(args), people, args.rationale, key))
+        case "documents":
+            for d in service.list_documents(kind=args.kind):
+                draft = ", draft in progress" if d["has_draft"] else ""
+                print(
+                    f"{d['id']:<40} {d['kind']:<10} {d['state']:<10} v{d['version']}  "
+                    f"{d['title']}  (owner {d['owner']}, review {d['next_review']}{draft})"
+                )
+        case "document":
+            who = Principal(id=args.as_, human=True) if args.as_ else None
+            _show(service.get_document(args.id, who, args.version))
+        case "new-document":
+            key = "cli:newdoc:" + hashlib.sha256(args.spec.encode()).hexdigest()[:16]
+            _show(
+                service.propose_document_change(
+                    _person(args),
+                    new=json.loads(args.spec),
+                    markdown=args.file.read_text() if args.file else None,
+                    rationale=args.rationale,
+                    idempotency_key=key,
+                )
+            )
+        case "redraft":
+            text = args.file.read_text()
+            key = f"cli:redraft:{args.id}:" + hashlib.sha256(text.encode()).hexdigest()[:16]
+            _show(
+                service.propose_document_change(
+                    _person(args),
+                    document_id=args.id,
+                    markdown=text,
+                    rationale=args.rationale,
+                    idempotency_key=key,
+                )
+            )
+        case "register-document":
+            key = "cli:register:" + hashlib.sha256(args.spec.encode()).hexdigest()[:16]
+            _show(
+                service.register_document(_person(args), json.loads(args.spec), args.rationale, key)
+            )
+        case "draft-approval":
+            key = f"cli:approval:{args.id}:{args.effective_from}:{args.retire}:{args.rationale}"
+            _show(
+                service.draft_document_approval(
+                    _person(args),
+                    args.id,
+                    effective_from=args.effective_from,
+                    retire=args.retire,
+                    rationale=args.rationale,
+                    idempotency_key=key,
+                )
+            )
+        case "approvals":
+            who = Principal(id=args.for_, human=True) if args.for_ else None
+            _show(service.list_approvals(who))
+        case "approve":
+            _show(service.commit_approval(_person(args), args.approval_id))
+        case "review":
+            key = f"cli:review:{args.id}:{args.outcome}:{args.rationale}"
+            _show(service.record_review(_person(args), args.id, args.outcome, args.rationale, key))
+        case "acknowledge":
+            _show(service.acknowledge(_person(args), args.id))
+        case "my-acknowledgements":
+            _show(service.list_my_acknowledgements(_person(args)))
+        case "acknowledgement-status":
+            _show(service.get_acknowledgement_status(_person(args), args.id))
+        case "publish":
+            _show(service.publish_to_git(_person(args), args.repo))
+        case "gaps":
+            gaps = service.list_gaps(args.source, args.document)
+            _show(gaps if args.full else gaps["counts"])
+        case "feed":
+            for line in service.acknowledgement_feed():
+                print(json.dumps(line))
         case "serve":
             from .tools import build_server, principal_from_env
 

@@ -6,7 +6,7 @@ from __future__ import annotations
 import hashlib
 from typing import Any, get_args
 
-from . import authority
+from . import authority, documents
 from .authority import DECIDED_BY_GOVERNANCE, GOVERNANCE
 from .catalog import slug
 from .crosswalks import Crosswalk, Relationship, norm_ref
@@ -26,6 +26,13 @@ def mapping_id(from_id: str, common_control_id: str) -> str:
     return f"map_{_hash(from_id, common_control_id)}"
 
 
+def from_id(mapping: dict[str, Any]) -> str:
+    """What a mapping is from: a requirement of a source, or a statement of
+    one of the company's own documents."""
+    f = mapping["from"]
+    return f.get("requirement_id") or f["statement_id"]
+
+
 def control_body(cc: dict[str, Any]) -> str:
     return f"{cc['name']}. {cc['objective'] or ''}".strip()
 
@@ -40,11 +47,15 @@ def describe_change(change: dict[str, Any]) -> str:
     if kind == "set_mapping":
         m = change["mapping"]
         return (
-            f"Map {m['from']['requirement_id']} to {m['common_control_id']} "
-            f"as {m['relationship'].replace('_', ' ')}"
+            f"Map {from_id(m)} to {m['common_control_id']} as {m['relationship'].replace('_', ' ')}"
         )
     if kind == "remove_mapping":
         return f"Remove mapping {change['mapping_id']}"
+    if kind == "create_document":
+        d = change["data"]
+        return f"Start the {d['kind']} '{d['title']}' ({d['key']}), owner {d['owner']}"
+    if kind == "update_draft":
+        return f"Change the draft of {change['id']}"
     if kind == "add_common_control":
         return f"Add common control {change['id']}: {change['data']['name']}"
     if kind == "activate":
@@ -117,15 +128,28 @@ class ControlsMixin:
             maps = r.list("mapping", where={"common_control_id": control_id})
             mappings = []
             for mid, m in maps:
-                q = r.get("requirement", m["from"]["requirement_id"]) or {}
-                source = r.get("source", q.get("source_id", "")) or {}
-                mappings.append(
-                    {
-                        "id": mid,
+                if sid := m["from"].get("statement_id"):
+                    found = self._statement(r, sid)
+                    doc = found["document"] if found else {}
+                    where = {
+                        "statement_id": sid,
+                        "ref": documents.display(sid),
+                        "source": doc.get("title"),
+                        "source_version": doc.get("version"),
+                    }
+                else:
+                    q = r.get("requirement", m["from"]["requirement_id"]) or {}
+                    source = r.get("source", q.get("source_id", "")) or {}
+                    where = {
                         "requirement_id": m["from"]["requirement_id"],
                         "ref": q.get("ref"),
                         "source": source.get("name"),
                         "source_version": source.get("version"),
+                    }
+                mappings.append(
+                    where
+                    | {
+                        "id": mid,
                         "relationship": m["relationship"],
                         "sub_control_ids": m["sub_control_ids"],
                         "origin": m["origin"],
@@ -221,6 +245,8 @@ class ControlsMixin:
         now. Used when a change is applied at once and when a proposal is
         accepted, so the two cannot differ."""
         kind = change["type"]
+        if (ops := self._document_change_ops(tx, change)) is not None:
+            return ops
         if kind == "set_mapping":
             m = change["mapping"]
             self._control(tx, m["common_control_id"])
@@ -312,6 +338,7 @@ class ControlsMixin:
         principal: Principal,
         *,
         requirement_id: str | None = None,
+        statement_id: str | None = None,
         common_control_id: str | None = None,
         relationship: str | None = None,
         sub_control_ids: list[str] | None = None,
@@ -320,13 +347,15 @@ class ControlsMixin:
         rationale: str,
         idempotency_key: str,
     ) -> dict[str, Any]:
-        """Add, change or remove a mapping from a requirement to a common
-        control. `relationship` reads from the requirement to the control.
+        """Add, change or remove a mapping to a common control, from a
+        requirement of a source or from a statement of one of the company's
+        own documents. `relationship` reads from that to the control.
 
         Whether it applies at once is decided by effect (DESIGN 7.3): a
         mapping that could change what any system is expected to meet waits
         for the control's owner. Until scoping exists, that is any mapping
-        from a requirement of a source the company has adopted."""
+        from a requirement of an adopted source, and any from a statement,
+        since a statement exists only in a document that is in force."""
         rationale = self._text(rationale, "rationale")
         with self.store.transaction() as tx:
             if done := tx.entry_for_key(principal.id, idempotency_key):
@@ -337,7 +366,8 @@ class ControlsMixin:
                 if old is None:
                     raise PallasError("not_found", f"no mapping {mapping_id_to_remove}")
                 change = {"type": "remove_mapping", "mapping_id": mapping_id_to_remove}
-                requirement_id = old["from"]["requirement_id"]
+                requirement_id = old["from"].get("requirement_id")
+                statement_id = old["from"].get("statement_id")
                 common_control_id = old["common_control_id"]
                 extra = {"mapping_id": mapping_id_to_remove}
             else:
@@ -345,9 +375,11 @@ class ControlsMixin:
                     raise PallasError(
                         "invalid_input", f"one of {sorted(RELATIONSHIPS)}", "relationship"
                     )
-                if not requirement_id or not common_control_id:
+                if bool(requirement_id) == bool(statement_id) or not common_control_id:
                     raise PallasError(
-                        "invalid_input", "a requirement and a common control are needed", "from"
+                        "invalid_input",
+                        "one requirement or one statement, and a common control, are needed",
+                        "from",
                     )
                 subs = sub_control_ids or []
                 for sid in subs:
@@ -358,12 +390,14 @@ class ControlsMixin:
                             f"{sid} is not a sub-control of {common_control_id}",
                             "sub_control_ids",
                         )
-                mid = mapping_id(requirement_id, common_control_id)
+                mid = mapping_id(requirement_id or statement_id, common_control_id)
                 change = {
                     "type": "set_mapping",
                     "mapping_id": mid,
                     "mapping": {
-                        "from": {"requirement_id": requirement_id},
+                        "from": {"requirement_id": requirement_id}
+                        if requirement_id
+                        else {"statement_id": statement_id},
                         "common_control_id": common_control_id,
                         "relationship": relationship,
                         "sub_control_ids": subs,
@@ -380,19 +414,33 @@ class ControlsMixin:
                         "what is left over will be reported as a gap."
                     )
 
-            q = tx.get("requirement", requirement_id)
-            if q is None:
-                raise PallasError("not_found", f"no requirement {requirement_id}")
             cc = self._control(tx, common_control_id)
-            source = tx.get("source", q["source_id"]) or {}
-            binding = source.get("state") == "adopted"
-            reason = (
-                f"{source.get('name')} {source.get('version')} is adopted, so this could "
-                "change what systems are expected to meet."
-                if binding
-                else f"{source.get('name')} {source.get('version')} is not adopted, so no "
-                "system's expected controls change."
-            )
+            if statement_id:
+                found = self._statement(tx, statement_id)
+                if found is None:
+                    raise PallasError("not_found", f"no statement {statement_id} in force")
+                if change["type"] == "set_mapping":
+                    # The wording this was judged against, so a later rewording
+                    # can be noticed (DESIGN 5.3).
+                    change["mapping"]["statement_version"] = found["version"]
+                binding = True
+                reason = (
+                    f"{found['document']['title']} is in force, so this could change "
+                    "what systems are expected to meet."
+                )
+            else:
+                q = tx.get("requirement", requirement_id)
+                if q is None:
+                    raise PallasError("not_found", f"no requirement {requirement_id}")
+                source = tx.get("source", q["source_id"]) or {}
+                binding = source.get("state") == "adopted"
+                reason = (
+                    f"{source.get('name')} {source.get('version')} is adopted, so this could "
+                    "change what systems are expected to meet."
+                    if binding
+                    else f"{source.get('name')} {source.get('version')} is not adopted, so no "
+                    "system's expected controls change."
+                )
             return self._settle(
                 tx,
                 principal,
@@ -522,12 +570,32 @@ class ControlsMixin:
 
     # --- proposals -----------------------------------------------------------------
 
-    def get_proposal(self, proposal_id: str) -> dict[str, Any]:
+    def get_proposal(self, proposal_id: str, principal: Principal | None = None) -> dict[str, Any]:
+        """One proposal. The text of a document draft is shown only to those
+        with a part in it: whoever proposed it, whoever decides it, and the
+        governance function."""
         with self.store.reader() as r:
             p = r.get("proposal", proposal_id)
-        if p is None:
-            raise PallasError("not_found", f"no proposal {proposal_id}")
-        return {"id": proposal_id, "summary": describe_change(p["change"]), **p}
+            if p is None:
+                raise PallasError("not_found", f"no proposal {proposal_id}")
+            change = p["change"]
+            if change["type"] in ("create_document", "update_draft"):
+                who = principal.id if principal else None
+                entitled = principal is not None and (
+                    who == p["proposed_by"]
+                    or p["decides"] in authority.decides_as(r, principal)
+                    or GOVERNANCE in self._roles(r, who)
+                )
+                if not entitled:
+                    hidden = {"markdown": None, "text_withheld": True}
+                    change = dict(change)
+                    if "draft" in change:
+                        change["draft"] = change["draft"] | hidden
+                    else:
+                        change["data"] = change["data"] | {
+                            "draft": change["data"]["draft"] | hidden
+                        }
+        return {"id": proposal_id, "summary": describe_change(p["change"]), **p, "change": change}
 
     def list_proposals(
         self, principal: Principal | None = None, state: str | None = "open"
@@ -737,7 +805,7 @@ class ControlsMixin:
 
     # --- candidates ----------------------------------------------------------------
 
-    INDEXED = ("common_control", "sub_control", "requirement")
+    INDEXED = ("common_control", "sub_control", "requirement", "statement")
 
     def refresh_index(self, kinds: tuple[str, ...] = INDEXED) -> dict[str, Any]:
         """Bring the search index up to date with the records of these kinds.
@@ -746,6 +814,7 @@ class ControlsMixin:
             "common_control": control_body,
             "sub_control": lambda s: s["statement"],
             "requirement": requirement_body,
+            "statement": lambda s: s["text"],
         }
         out: dict[str, Any] = {"model": self.embedder.name, "written": 0}
         with self.store.transaction() as tx:
@@ -791,6 +860,12 @@ class ControlsMixin:
                     }
                 elif kind == "common_control":
                     item |= {"name": d["name"], "active": d["active"]}
+                elif kind == "statement":
+                    item |= {
+                        "written": documents.display(rid),
+                        "text": d["text"],
+                        "document_id": d["document_id"],
+                    }
                 else:
                     item |= {
                         "statement": d["statement"],
@@ -799,19 +874,28 @@ class ControlsMixin:
                 items.append(item)
         return {"query": query, "model": self.embedder.name, "items": items}
 
-    def find_mapping_candidates(self, requirement_id: str, limit: int = 10) -> dict[str, Any]:
-        """The common controls most likely to relate to a requirement, from
-        three places: published crosswalks, shared words, and nearness in
-        meaning. Each candidate says where it came from. Controls already
-        mapped to the requirement are listed apart, and are not candidates."""
+    def find_mapping_candidates(self, item_id: str, limit: int = 10) -> dict[str, Any]:
+        """The common controls most likely to relate to a requirement or a
+        statement, from three places: published crosswalks, shared words, and
+        nearness in meaning. Each candidate says where it came from. Controls
+        already mapped to it are listed apart, and are not candidates."""
         self.refresh_index(("common_control",))
+        requirement_id = item_id
         with self.store.reader() as r:
-            q = r.get("requirement", requirement_id)
-            if q is None:
-                raise PallasError("not_found", f"no requirement {requirement_id}")
+            if item_id.startswith("stm_"):
+                found = self._statement(r, item_id)
+                if found is None:
+                    raise PallasError("not_found", f"no statement {item_id} in force")
+                q = {"title": None, "text": found["text"]}
+                key = "statement_id"
+            else:
+                q = r.get("requirement", item_id)
+                if q is None:
+                    raise PallasError("not_found", f"no requirement {item_id}")
+                key = "requirement_id"
             mapped = {
                 m["common_control_id"]: {"mapping_id": mid, "relationship": m["relationship"]}
-                for mid, m in r.list("mapping", where={"from": {"requirement_id": requirement_id}})
+                for mid, m in r.list("mapping", where={"from": {key: item_id}})
             }
             text = " ".join(x for x in (q["title"], q["text"]) if x)
 
@@ -868,8 +952,12 @@ class ControlsMixin:
                     }
                 )
         return {
-            "requirement_id": requirement_id,
-            "searched_on": "title and text" if q["text"] else "title only",
+            key: item_id,
+            "searched_on": "title and text"
+            if q["text"] and q["title"]
+            else "text"
+            if q["text"]
+            else "title only",
             "model": self.embedder.name,
             "already_mapped": [{"common_control_id": c, **m} for c, m in mapped.items()],
             "candidates": candidates,
