@@ -580,10 +580,38 @@ class DocumentsMixin:
             )
         return result | {"ledger_ref": [entry.id]}
 
+    def approval_is_stale(self, approval: dict[str, Any]) -> bool:
+        """Whether the draft changed after an approval was prepared for it."""
+        with self.store.reader() as r:
+            doc = self._doc(r, approval["document_id"])
+        return not doc.get("draft") or approval["basis"] != _digest(doc["draft"])
+
     def list_approvals(self, principal: Principal | None = None) -> list[dict[str, Any]]:
         with self.store.reader() as r:
             rows = r.list("approval", where={"state": "pending"})
         return [{"id": i, **a} for i, a in rows if principal is None or a["for"] == principal.id]
+
+    def decline_approval(self, principal: Principal, approval_id: str) -> dict[str, Any]:
+        """The approver, in person, declines what was prepared. The draft
+        stays as it is."""
+        self._human(principal)
+        with self.store.transaction() as tx:
+            a = tx.get("approval", approval_id)
+            if a is None:
+                raise PallasError("not_found", f"no approval {approval_id}")
+            if a["state"] != "pending":
+                raise PallasError("conflict", f"already {a['state']}")
+            if principal.id != a["for"]:
+                raise PallasError("not_permitted_for_tier", f"this is for {a['for']} to decide")
+            result = {"approval_id": approval_id, "state": "declined"}
+            entry = tx.append(
+                "approval_declined",
+                principal,
+                f"Declined {approval_id}",
+                payload={"result": result},
+                ops=[Op(op="put", kind="approval", id=approval_id, data=a | {"state": "declined"})],
+            )
+        return result | {"ledger_ref": [entry.id]}
 
     def commit_approval(self, principal: Principal, approval_id: str) -> dict[str, Any]:
         """A person, the approver, approves and publishes. Human-only."""

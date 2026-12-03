@@ -83,15 +83,19 @@ derivation, waits for Nomos's catalog.
 - **Evaluation.** Scenarios with a known right answer, run by a real agent
   through the real tools and scored from the record; and a larger test that
   holds back part of NIST's own mapping and compares.
-- **The tool interface.** Twenty-two tools over the Model Context Protocol,
-  on stdio, each call made as the person the agent acts for. An agent can
+- **Sign-in.** Through any OpenID Connect provider, as Aletheia does it.
+  The tool interface over HTTP takes a bearer token and makes each call as
+  whoever it names. A web view lets a person read a document, accept it,
+  and approve a version in person, which needs a sign-in from the last 15
+  minutes. The acknowledgements feed is served to a service granted it.
+- **The tool interface.** Over the Model Context Protocol, on stdio or
+  HTTP, each call made as the person the agent acts for. An agent can
   read and search the record, map requirements, propose changes to controls
   and to document drafts, prepare an approval, and decide proposals on its
   person's instruction.
 - **Roles.** A governance function, set up once by a person.
 
-Not built yet: the tool interface and feeds over HTTP with sign-in, the web
-view (the command line stands in for what a person does in person), scoping
+Not built yet: scoping
 and derivation, the connectors that read indexed documents and the directory,
 the Catalog and Audit agents (which need Nomos's catalog and audits), the
 production agent runners, delivery of the outbox, and a worker to run jobs
@@ -208,8 +212,9 @@ uv run pallas gaps
 uv run pallas gaps --source src_nist_csf_2.0 --full
 ```
 
-`approve` and `acknowledge` are the two things only a person does. Until the
-web view exists they are typed by the person named in `--as`.
+`approve` and `acknowledge` are the two things only a person does. In a
+shared deployment they are done in the web view, signed in; on the command
+line they are typed by the person named in `--as`.
 
 ## Platform agents
 
@@ -250,6 +255,39 @@ export PALLAS_EVAL_DATABASE_URL=postgresql://pallas:pallas@localhost/pallas_eval
 uv run pallas eval mapping                      # or review, ingest, watch, impact, briefing
 uv run pallas eval mapping --repeat 3 --instructions draft.md
 uv run pallas eval crosswalk --oscal-dir . --workbook csf2.xlsx --sample 8
+```
+
+## Sign-in, the tools over HTTP, and the web view
+
+The commands above use a local connection where you say who is acting. For
+a shared deployment, people sign in through your identity provider:
+
+```sh
+export PALLAS_OIDC_ISSUER=https://your-idp.example.com     # any OpenID Connect provider
+export PALLAS_OIDC_AUDIENCE=pallas                         # what agents' tokens are issued for
+export PALLAS_MCP_URL=https://governance.example.com/mcp   # where the tool interface is published
+uv run pallas serve --http --host 0.0.0.0 --port 8000
+
+export PALLAS_OIDC_CLIENT_ID=... PALLAS_OIDC_CLIENT_SECRET=...   # the web view's registration
+export PALLAS_PUBLIC_URL=https://governance.example.com    # redirect URI is <this>/callback
+export PALLAS_SESSION_SECRET=$(openssl rand -hex 32)
+uv run pallas web --host 0.0.0.0 --port 8080
+```
+
+A person is identified by the token's `email` claim (set
+`PALLAS_OIDC_PRINCIPAL_CLAIM` to use another), which must match the names
+used for owners, approvers and people. Put both behind TLS.
+
+The web view is where a person reads a document, accepts it, and approves a
+version. `pallas approve` and `pallas acknowledge` remain for local use.
+
+A service reads a feed with a token from the same provider, once the
+governance function has granted it:
+
+```sh
+uv run pallas grant-role --as alice --to svc-nomos --role reader:acknowledgements \
+    --rationale "Nomos checks acceptance"
+curl -H "Authorization: Bearer $TOKEN" https://governance.example.com/feeds/acknowledgements/snapshot
 ```
 
 ## Connect an agent

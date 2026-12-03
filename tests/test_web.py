@@ -1,0 +1,275 @@
+"""The web view: sign-in, reading, accepting and approving in person, and
+the feed endpoint (STACK 10)."""
+
+import base64
+import json
+import time
+from urllib.parse import parse_qs, urlparse
+
+import pytest
+from starlette.testclient import TestClient
+
+from pallas import web
+from pallas.web import create_app
+from tests.conftest import agent, person
+from tests.idp import ISSUER, Idp, settings, verifier
+from tests.test_docsvc import DOC, PEOPLE, V1, redraft, start
+
+
+class Browser:
+    """One person's browser, the web view, and the identity provider."""
+
+    def __init__(self, service, idp):
+        self.service, self.idp, self.now = service, idp, time.time()
+        self.exchanged: list[dict] = []
+        self.id_token_claims: dict = {}
+        app = create_app(service, settings(), verifier(idp), self._exchange, clock=lambda: self.now)
+        self.client = TestClient(app, base_url="http://testserver", follow_redirects=False)
+
+    def _exchange(self, endpoint, fields):
+        self.exchanged.append({"endpoint": endpoint, **fields})
+        return {"id_token": self.idp.token(aud="web", **self.id_token_claims)}
+
+    def sign_in(self, who, path="/login", **claims):
+        """Go to the provider and come back signed in as `who`."""
+        to_provider = self.client.get(path)
+        assert to_provider.status_code == 303
+        asked = parse_qs(urlparse(to_provider.headers["location"]).query)
+        self.id_token_claims = {"email": who, "nonce": asked["nonce"][0]} | claims
+        back = self.client.get(f"/callback?code=abc&state={asked['state'][0]}")
+        return to_provider, asked, back
+
+    def csrf(self):
+        body = self.client.cookies.get(web.SESSION_COOKIE).rsplit(".", 1)[0]
+        return json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))["csrf"]
+
+    def post(self, path, **data):
+        return self.client.post(path, data={"csrf": self.csrf()} | data)
+
+
+@pytest.fixture(scope="module")
+def idp():
+    return Idp()
+
+
+@pytest.fixture
+def drafted(service):
+    service.import_people(agent("gia"), PEOPLE, "Sync", "people")
+    p = start(service)
+    service.decide_proposal(agent("gia"), p["proposal_id"], "accept", "Yes", "create")
+    return service
+
+
+@pytest.fixture
+def browser(drafted, idp):
+    return Browser(drafted, idp)
+
+
+def approval(service, key="a"):
+    return service.draft_document_approval(
+        agent("anton"), DOC, rationale="Ready", idempotency_key=key
+    )["approval_id"]
+
+
+OMAR = "omar@example.com"
+
+# --- sign-in ---------------------------------------------------------------------------
+
+
+def test_nothing_is_shown_until_you_sign_in(browser):
+    for path in ("/", "/approvals", "/documents", f"/documents/{DOC}"):
+        r = browser.client.get(path)
+        assert r.status_code == 303 and r.headers["location"].startswith("/login?next=")
+    assert browser.client.post("/approvals/apr_x", data={}).status_code == 303
+    assert browser.client.get("/static/app.css").status_code == 200
+
+
+def test_signing_in_goes_through_the_provider_and_proves_the_request(browser):
+    to_provider, asked, back = browser.sign_in("anton", "/login?next=/approvals")
+    assert to_provider.headers["location"].startswith(f"{ISSUER}/authorize?")
+    assert asked["client_id"] == ["web"] and asked["response_type"] == ["code"]
+    assert asked["redirect_uri"] == ["http://testserver/callback"]
+    assert asked["code_challenge_method"] == ["S256"] and "prompt" not in asked
+    assert back.status_code == 303 and back.headers["location"] == "/approvals"
+    (sent,) = browser.exchanged
+    assert sent["endpoint"] == f"{ISSUER}/token" and sent["code"] == "abc" and sent["code_verifier"]
+    page = browser.client.get("/")
+    assert page.status_code == 200 and "anton" in page.text
+    assert "default-src 'none'" in page.headers["content-security-policy"]
+
+
+def test_a_sign_in_that_does_not_match_is_refused(browser, idp):
+    browser.client.get("/login")
+    assert browser.client.get("/callback?code=abc&state=forged").status_code == 400
+    # The provider answers with a token that was not made for this sign-in.
+    to_provider = browser.client.get("/login")
+    asked = parse_qs(urlparse(to_provider.headers["location"]).query)
+    browser.id_token_claims = {"email": "anton", "nonce": "from-some-other-sign-in"}
+    wrong = browser.client.get(f"/callback?code=abc&state={asked['state'][0]}")
+    assert wrong.status_code == 400 and "does not match the request" in wrong.text
+    assert browser.client.get("/").status_code == 303  # still not signed in
+
+
+def test_being_sent_back_only_ever_goes_to_a_page_of_ours(browser):
+    _, _, back = browser.sign_in("anton", "/login?next=//evil.example/steal")
+    assert back.headers["location"] == "/"
+
+
+# --- approving in person ---------------------------------------------------------------
+
+
+def test_the_approver_sees_exactly_what_will_be_published_and_approves_it(browser, drafted):
+    aid = approval(drafted)
+    browser.sign_in("anton")
+    page = browser.client.get("/approvals")
+    assert "publishes version 1" in page.text and "Access is reviewed every quarter." in page.text
+    assert "4 people will be asked to accept it" in page.text
+    done = browser.post(f"/approvals/{aid}", decision="approve")
+    assert done.status_code == 303 and "published" in done.headers["location"]
+    assert drafted.get_document(DOC)["state"] == "published"
+    assert "Nothing is waiting for you" in browser.client.get("/approvals").text
+    # The entry is a person's: the same call with an agent's token would have been refused.
+    [entry] = [e for e in drafted.store.entries() if e.type == "document_approved"]
+    assert entry.principal == "anton"
+
+
+def test_approving_needs_a_form_of_ours_and_a_sign_in_made_just_now(browser, drafted):
+    aid = approval(drafted)
+    browser.sign_in("anton")
+    forged = browser.client.post(f"/approvals/{aid}", data={"csrf": "guess", "decision": "approve"})
+    assert forged.status_code == 403 and drafted.get_document(DOC)["state"] == "draft"
+
+    browser.now += web.FRESH_SECONDS + 1
+    stale = browser.post(f"/approvals/{aid}", decision="approve")
+    assert stale.headers["location"] == "/login?fresh=1&next=/approvals"
+    assert drafted.get_document(DOC)["state"] == "draft"
+    to_provider, asked, _ = browser.sign_in("anton", "/login?fresh=1&next=/approvals")
+    assert asked["prompt"] == ["login"] and asked["max_age"] == ["0"]
+    assert browser.post(f"/approvals/{aid}", decision="approve").status_code == 303
+    assert drafted.get_document(DOC)["state"] == "published"
+
+
+def test_a_provider_that_says_the_sign_in_is_old_does_not_count_as_fresh(browser, drafted):
+    aid = approval(drafted)
+    browser.sign_in("anton", auth_time=int(browser.now - 3600))
+    assert (
+        browser.post(f"/approvals/{aid}", decision="approve")
+        .headers["location"]
+        .startswith("/login?fresh=1")
+    )
+
+
+def test_only_the_approver_sees_and_decides_an_approval(browser, drafted):
+    aid = approval(drafted)
+    browser.sign_in("olga")
+    assert "Nothing is waiting for you" in browser.client.get("/approvals").text
+    refused = browser.client.post(
+        f"/approvals/{aid}",
+        data={"csrf": browser.csrf(), "decision": "approve"},
+        follow_redirects=True,
+    )
+    assert refused.status_code == 400 and "for anton" in refused.text
+    assert drafted.get_document(DOC)["state"] == "draft"
+
+
+def test_an_approval_can_be_declined_and_one_overtaken_by_a_new_draft_cannot_be_approved(
+    browser, drafted
+):
+    first = approval(drafted)
+    browser.sign_in("anton")
+    assert "Declined" in browser.post(f"/approvals/{first}", decision="decline").headers["location"]
+    assert drafted.get_document(DOC)["state"] == "draft"
+
+    second = approval(drafted, "b")
+    redraft(drafted, V1 + "\n[S] Slipped in afterwards.\n")
+    page = browser.client.get("/approvals")
+    assert "can no longer be approved" in page.text
+    assert f'action="/approvals/{second}"' in page.text and page.text.count("Approve</button>") == 0
+
+
+# --- reading and accepting -------------------------------------------------------------
+
+
+@pytest.fixture
+def published(drafted):
+    drafted.commit_approval(person("anton"), approval(drafted))
+    return drafted
+
+
+def test_a_document_is_read_as_published_with_its_statements(browser, published):
+    browser.sign_in(OMAR)
+    listing = browser.client.get("/documents")
+    assert "Access Policy" in listing.text and f"/documents/{DOC}" in listing.text
+    page = browser.client.get(f"/documents/{DOC}")
+    assert "[S-ACC-001] Access to production requires multi-factor authentication." in page.text
+    assert "<h1>Access Policy</h1>" in page.text and "approved by anton" in page.text
+    assert browser.client.get("/documents/doc_missing").status_code == 404
+
+
+def test_what_others_wrote_is_shown_as_text_never_as_markup(browser, published):
+    redraft(
+        published,
+        V1 + "\n<script>alert(1)</script>\n\n[S] Use <img src=x onerror=alert(2)> wisely.\n",
+    )
+    published.commit_approval(person("anton"), approval(published, "v2"))
+    browser.sign_in(OMAR)
+    page = browser.client.get(f"/documents/{DOC}").text
+    assert "<script>" not in page and "<img" not in page
+    assert "&lt;script&gt;" in page and "&lt;img" in page
+
+
+def test_a_person_accepts_the_version_they_were_shown(browser, published):
+    browser.sign_in(OMAR)
+    assert "To read and accept" in browser.client.get("/").text
+    page = browser.client.get(f"/documents/{DOC}")
+    assert "You are asked to accept version 1" in page.text
+    done = browser.post(f"/documents/{DOC}/accept", version="1")
+    assert "You%20accepted%20version%201" in done.headers["location"]
+    assert published.list_my_acknowledgements(agent(OMAR))["count"] == 0
+    assert "You are asked to accept" not in browser.client.get(f"/documents/{DOC}").text
+    assert "Nothing is waiting on you" in browser.client.get("/").text
+
+
+def test_accepting_a_version_that_was_overtaken_asks_them_to_read_again(browser, published):
+    browser.sign_in(OMAR)
+    browser.client.get(f"/documents/{DOC}")
+    v1 = published.get_document(DOC)["text"]["markdown"]
+    redraft(published, v1.replace("every quarter", "every month"))
+    published.commit_approval(person("anton"), approval(published, "v2"))
+    late = browser.post(f"/documents/{DOC}/accept", version="1")
+    assert "newer%20version" in late.headers["location"]
+    assert published.list_my_acknowledgements(agent(OMAR))["count"] == 1
+    forged = browser.client.post(f"/documents/{DOC}/accept", data={"csrf": "x", "version": "2"})
+    assert forged.status_code == 403
+
+
+# --- the feed --------------------------------------------------------------------------
+
+
+def test_the_feed_is_served_to_a_service_granted_it_and_to_nobody_else(browser, published, idp):
+    url = "/feeds/acknowledgements/snapshot"
+    assert browser.client.get(url).status_code == 401
+    assert browser.client.get(url, headers={"Authorization": "Bearer nonsense"}).status_code == 401
+    nomos = {"Authorization": f"Bearer {idp.token(email='svc-nomos')}"}
+    assert browser.client.get(url, headers=nomos).status_code == 403
+    # A person's browser session is not a grant to read a feed.
+    browser.sign_in("gia")
+    assert browser.client.get(url).status_code == 401
+
+    published.grant_role(
+        person("gia"), "svc-nomos", "reader:acknowledgements", "Nomos reads it", "g"
+    )
+    got = browser.client.get(url, headers=nomos)
+    assert got.status_code == 200 and got.headers["content-type"].startswith("application/x-ndjson")
+    lines = [json.loads(line) for line in got.text.splitlines()]
+    assert lines[0]["type"] == "header" and lines[0]["feed"] == "acknowledgements"
+    assert lines[-1] == {"type": "end", "cursor": lines[0]["cursor"], "count": 4, "more": False}
+    assert {x["person"]["email"] for x in lines[1:-1]} == {p["email"] for p in PEOPLE}
+    assert browser.client.get("/feeds/expected-controls/snapshot", headers=nomos).status_code == 404
+
+
+def test_the_web_view_will_not_start_without_its_secrets(drafted, idp):
+    with pytest.raises(SystemExit, match="SESSION_SECRET"):
+        create_app(drafted, settings(session_secret="short"), verifier(idp))
+    with pytest.raises(SystemExit, match="CLIENT_ID"):
+        create_app(drafted, settings(client_id=""), verifier(idp))

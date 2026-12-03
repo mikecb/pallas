@@ -223,7 +223,17 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--sample", type=int, default=8, help="crosswalk: requirements to hold back")
 
     command("index", "bring the search index up to date")
-    command("serve", "run the tool interface on stdio, acting for PALLAS_PRINCIPAL")
+    p = command(
+        "serve",
+        "run the tool interface: on stdio for PALLAS_PRINCIPAL, or with --http for anyone "
+        "signed in through the company identity provider",
+    )
+    p.add_argument("--http", action="store_true")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8000)
+    p = command("web", "run the web view and the feeds")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8080)
     p = command("search", "find requirements and controls by words or meaning")
     p.add_argument("query")
     p.add_argument("--limit", type=int, default=10)
@@ -525,7 +535,39 @@ def _run(args) -> None:
         case "serve":
             from .tools import build_server, principal_from_env
 
-            build_server(service, principal_from_env(service)).run("stdio")
+            if not args.http:
+                build_server(service, principal_from_env(service)).run("stdio")
+                return
+            import uvicorn
+            from mcp.server.auth.settings import AuthSettings
+
+            from .auth import McpTokenVerifier, OidcSettings, OidcVerifier, transport_security
+
+            settings = OidcSettings.from_env()
+            server = build_server(
+                service,
+                token_verifier=McpTokenVerifier(OidcVerifier(settings)),
+                auth=AuthSettings(
+                    issuer_url=settings.issuer,
+                    resource_server_url=settings.mcp_url,
+                    # The verifier checks the audience and names this server as
+                    # the token's resource; a token for anything else is refused.
+                    validate_token_resource=True,
+                ),
+            )
+            app = server.streamable_http_app(
+                host=args.host, transport_security=transport_security(settings)
+            )
+            uvicorn.run(app, host=args.host, port=args.port)
+        case "web":
+            import uvicorn
+
+            from .auth import OidcSettings
+            from .web import create_app
+
+            uvicorn.run(
+                create_app(service, OidcSettings.from_env()), host=args.host, port=args.port
+            )
         case "search":
             for hit in service.search(args.query, limit=args.limit)["items"]:
                 label = hit.get("name") or hit.get("statement") or f"{hit['ref']}  {hit['title']}"
