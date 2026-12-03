@@ -14,6 +14,7 @@ from .controls import ControlsMixin
 from .docsvc import DocumentsMixin
 from .embedding import Embedder, default_embedder
 from .entitysvc import EntitiesMixin
+from .expectedsvc import ExpectedMixin, select
 from .impactsvc import ImpactMixin
 from .ingestsvc import IngestMixin
 from .jobs import JobsMixin
@@ -33,6 +34,7 @@ class Service(
     BriefingMixin,
     EntitiesMixin,
     ScopingMixin,
+    ExpectedMixin,
 ):
     def __init__(self, store: Store, embedder: Embedder | None = None):
         self.store = store
@@ -168,6 +170,15 @@ class Service(
             }
             for c in self.list_entity_changes(principal)
         ]
+        adoptions = [
+            {
+                "adoption_id": a["id"],
+                "source": a["shows"]["source"],
+                "drafted_by": a["drafted_by"],
+                "stale": a["stale"],
+            }
+            for a in self.list_source_adoptions(principal)
+        ]
         return {
             "proposals_to_decide": proposals,
             "approvals_to_commit": approvals,
@@ -177,7 +188,13 @@ class Service(
                 for a in accept
             ],
             "entity_changes_to_commit": entities,
-            "count": len(proposals) + len(approvals) + len(reviews) + len(accept) + len(entities),
+            "adoptions_to_commit": adoptions,
+            "count": len(proposals)
+            + len(approvals)
+            + len(reviews)
+            + len(accept)
+            + len(entities)
+            + len(adoptions),
         }
 
     # --- sources and requirements ---------------------------------------------
@@ -265,6 +282,9 @@ class Service(
                 ops=ops,
                 idempotency_key=idempotency_key,
             )
+            if source["state"] == "adopted":
+                detail = f"{source['name']} {version}, as adopted, was imported again"
+                self._rederive(tx, {"kind": "adoption", "detail": detail})
         return result | {"ledger_ref": [entry.id]}
 
     def list_sources(
@@ -284,6 +304,8 @@ class Service(
                         "version": s["version"],
                         "publisher": s["publisher"],
                         "state": s["state"],
+                        "adopted_from": s.get("adopted_from"),
+                        "profile": "all" if s.get("profile") is None else "narrowed",
                         "licence": s["licence"]["name"],
                         "text_stored": s["licence"]["store_text"],
                         "requirements": sum(1 for _, q in reqs if q["level"] == "control"),
@@ -313,6 +335,8 @@ class Service(
             # Where it applies today, across the systems in the catalog.
             systems = self._scope_counts(r, {"source_key": source["key"]})
         by_id = dict(rows)
+        # What the adopted profile selects; an outline item outside it is not expected of anything.
+        chosen = set(select(by_id, source.get("profile"))) if source["state"] == "adopted" else None
         outline: list[dict[str, Any]] = []
 
         def walk(ids: list[str], level: int = 1) -> None:
@@ -327,6 +351,7 @@ class Service(
                         "parent_id": q["parent_id"],
                         "withdrawn": q["withdrawn"],
                         "children": len(q["children"]),
+                        "selected": None if chosen is None else rid in chosen,
                     }
                 )
                 if depth is None or level < depth:

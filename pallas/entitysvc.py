@@ -303,6 +303,7 @@ class EntitiesMixin:
                     Op(op="put", kind="entity_change", id=change_id, data=c | result),
                 ],
             )
+            self._rederive(tx, {"kind": "entity", "detail": f"Facts of {eid} changed"})
         return result | {"ledger_ref": [entry.id]}
 
     def decline_entity_change(self, principal: Principal, change_id: str) -> dict[str, Any]:

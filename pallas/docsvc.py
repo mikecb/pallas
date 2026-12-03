@@ -742,6 +742,9 @@ class DocumentsMixin:
                 payload={"result": result},
                 ops=[*ops, done],
             )
+            self._rederive(
+                tx, {"kind": "document", "detail": f"{doc['title']} is {result['state']}"}
+            )
         return result | {"ledger_ref": [entry.id]}
 
     # --- acknowledgement ------------------------------------------------------------

@@ -261,7 +261,7 @@ Entities and their links are built ahead of the rules that will read them
 
 A draft change shows the scoping rules that read the facts it changes and
 what each would then decide for the systems the entity operates (5.2b). A
-commit does not yet re-derive anything: derivation is not built.
+commit re-derives every system's expected controls (5.3a).
 
 ### 5.2b Catalog and scoping, as built
 
@@ -271,9 +271,9 @@ commit does not yet re-derive anything: derivation is not built.
   record `sys_…` holding Nomos's record as read, never edited here; a
   retired system stays, marked retired. A line of a feed version Pallas does
   not know, or a snapshot whose trailer does not match, is refused whole.
-  The adapter does not yet raise change events: nothing downstream reacts
-  to a catalog change yet except scoping, which is worked out on read. It
-  has been run against Nomos's own feed server.
+  The adapter does not yet raise change events. A read that adds, changes
+  or retires systems re-derives their expected controls in the same
+  transaction (5.3a). It has been run against Nomos's own feed server.
 - **Conditions** are `pallas/scoping.py`: validation on write (an attribute
   of `system` from the catalog's table, or any `entity.<fact>`; the
   comparison must suit the attribute's type) and Kleene evaluation. A
@@ -287,9 +287,7 @@ commit does not yet re-derive anything: derivation is not built.
   asked about. Rules and decisions are records that keep who decided them
   and on which proposal.
 - **What is scoped:** every adopted source and every source or document a
-  rule or decision names. Adoption itself is not built yet (an imported
-  source is never adopted), so in practice a source is scoped once a rule
-  names it.
+  rule or decision names.
 
 ### 5.3 Derivation
 
@@ -317,6 +315,67 @@ DESIGN 5.2, and returns a set of rows.
 
 Control results from Nomos are not an input. The function cannot read them:
 they live in a module derivation does not import, and a test asserts it (11).
+
+### 5.3a Adoption and derivation, as built
+
+- **Adoption** is a draft and a commit, like a change to a legal entity.
+  An agent of the governance function drafts it (`draft_source_adoption`)
+  with an optional profile and the date it applies from; a person in the
+  governance function commits or declines it, at the command line or under
+  Approvals in the web view. The draft shows how many requirements the
+  profile selects, how many systems the source applies to, and the what-if
+  over every system. It goes stale if any version of the source is adopted,
+  superseded or re-profiled after it was drafted. Committing marks the
+  version `adopted`, with `profile`, `adopted_from` and who adopted it, and
+  marks the version it replaces `superseded`.
+- **Profiles** are `{"include": [...], "exclude": [...]}`, given as the
+  source's own references and held as requirement identifiers. Each entry
+  takes everything beneath it; no `include` means all. Only controls are
+  selected, never a group heading or a withdrawn requirement. `get_source`
+  marks each outline entry selected or not.
+- **The function** is `pallas/derivation.py`, over a `World` read once for
+  all systems: the scoping scene (5.2b), the systems, the adopted versions
+  and what their profiles select, the published policies and standards,
+  the mappings, and the common controls with their sub-controls. It imports
+  nothing but scoping, and a test holds it to that. A mapping whose
+  relationship is `no_relationship` is not followed. A sub-control is
+  relevant where its `relevant_kinds` is empty, or shares a class with the
+  system's `composition`; a system whose composition the catalog does not
+  give is taken to have every class. A narrowed mapping reaches the
+  sub-controls it names, whatever their kinds. A path to an inactive common
+  control, or to one with no relevant sub-control, stops, and is kept so
+  `explain_expected_control` can say why nothing is expected.
+- **A row** is a record `expected_control` keyed `system|sub_control`, with
+  `basis` (`obligation`, `policy`, `both`), `effective_from` (the earliest
+  of its paths: the adoption's date, or the date the document's version
+  takes effect), `provisional` (every path rests on an inferred
+  attribute), `exception` (always null: exceptions are not built), and
+  every path.
+- **Triggers.** Re-derivation runs inside the transaction of the change
+  that causes it: accepting or applying any proposal except a document
+  draft, committing an adoption, a change to an entity or a document's
+  approval, importing a crosswalk that adds mappings, re-importing an
+  adopted version, and reading the catalog (only the systems it touched).
+  `pallas derive` runs it over everything, as a correction.
+- **Skipping** by input hash is not built. Every affected system is
+  derived again and compared with what is held; only the difference is
+  written, as one `expected_controls_derived` ledger entry naming its
+  cause (FEEDS 2.3's kinds). At 2,000 systems a full pass with nothing to
+  write takes about 0.15 s, and an adoption that opens 3,000 rows about
+  1.3 s.
+- **As of a date.** The rows are read as of any date. A test derives from
+  the inputs as of two moments and finds the stored rows agree.
+- **What-if** lays changes over a copy of the world and compares, for each
+  system, the rows and the scoping before and after. It takes
+  `adopt_source`, `change_profile`, `set_attribute`, `add_mapping`,
+  `remove_mapping`, `add_rule`, `change_rule`, `add_decision`,
+  `link_entity`, `set_entity_fact`, `add_sub_control` and
+  `retire_sub_control`; `publish_document`, `retire_document` and
+  `grant_exception` are refused for now. Proposals do not yet show it.
+- **Not yet:** the feed endpoint (the rows and ledger entries it will
+  serve exist), exceptions, the effect on expected controls in a proposal,
+  and a retired document whose retirement takes effect later: its
+  statements stop counting as soon as the retirement is approved.
 
 ### 5.4 Roll-up
 

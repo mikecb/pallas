@@ -90,6 +90,8 @@ TEMPLATES = {
 <p><a href="/approvals">{{ w.approvals_to_commit|length }} waiting</a>.</p>{% endif %}
 {% if w.entity_changes_to_commit %}<h2>Legal entities: to commit in person</h2>
 <p><a href="/approvals">{{ w.entity_changes_to_commit|length }} waiting</a>.</p>{% endif %}
+{% if w.adoptions_to_commit %}<h2>Sources to adopt: to commit in person</h2>
+<p><a href="/approvals">{{ w.adoptions_to_commit|length }} waiting</a>.</p>{% endif %}
 {% if w.reviews_due %}<h2>Reviews due</h2><ul class="plain">
 {% for d in w.reviews_due %}<li><a href="/documents/{{ d.document_id }}">{{ d.title }}</a>
  <span class="muted">due {{ d.due }}</span></li>{% endfor %}</ul>
@@ -125,7 +127,24 @@ TEMPLATES = {
     "approvals.html": """{% extends "base.html" %}{% block main %}<h1>Approvals</h1>
 <p class="muted">These take effect only when you approve them here, yourself. Approving needs a
 sign-in from the last {{ fresh_minutes }} minutes; you will be asked to sign in again if yours is older.</p>
-{% if not approvals and not entity_changes %}<p>Nothing is waiting for you.</p>{% endif %}
+{% if not approvals and not entity_changes and not adoptions %}<p>Nothing is waiting for you.</p>{% endif %}
+{% for a in adoptions %}<div class="card">
+<h2>{% if a.change.type == "adopt_source" %}Adopt {{ a.shows.source }}{% else %}New profile for {{ a.shows.source }}{% endif %}</h2>
+<p class="muted">Prepared by {{ a.drafted_by }}. {{ a.rationale }}</p>
+{% if a.stale %}<p class="note">This can no longer be committed: the source's adoption changed after it was prepared.</p>
+{% else %}<p><strong>Committing this makes {{ a.shows.source }} binding from {{ a.shows.effective_from }}{% if a.shows.replaces %}, in place of {{ a.shows.replaces }}{% endif %}.</strong></p>
+<p>{{ a.shows.requirements_selected }} of its {{ a.shows.requirements_in_source }} requirements are selected{% if a.shows.profile %}
+ (selecting {{ a.shows.profile.include|join(", ") or "all" }}{% if a.shows.profile.exclude %}, leaving out {{ a.shows.profile.exclude|join(", ") }}{% endif %}){% endif %}.
+ It applies to {{ a.shows.systems_in_scope }} systems.</p>
+{% if a.shows.systems %}<p>Expected controls: {{ a.shows.effect.gained }} gained, {{ a.shows.effect.lost }} lost, across {{ a.shows.effect.systems_affected }} systems.</p>
+<ul>{% for s in a.shows.systems[:20] %}<li>{{ s.name or s.system_id }}: {% if s.gained %}<span class="added">{{ s.gained }} gained</span>{% endif %} {% if s.lost %}<span class="removed">{{ s.lost }} lost</span>{% endif %}</li>{% endfor %}</ul>
+{% else %}<p>No system's expected controls change.</p>{% endif %}{% endif %}
+<p>{% if not a.stale %}<form class="inline" method="post" action="/adoptions/{{ a.id }}">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="approve">
+<button class="primary">Commit</button></form> {% endif %}
+<form class="inline" method="post" action="/adoptions/{{ a.id }}">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="decline">
+<button>Decline</button></form></p></div>{% endfor %}
 {% for c in entity_changes %}<div class="card">
 <h2>{% if c.shows.new %}New legal entity: {{ c.shows.name.after }}{% else %}Legal entity: {{ c.shows.name.before }}{% endif %}</h2>
 <p class="muted">Prepared by {{ c.drafted_by }}. {{ c.rationale }}</p>
@@ -431,6 +450,7 @@ def create_app(
             title="Approvals",
             approvals=waiting(request.state.who),
             entity_changes=service.list_entity_changes(request.state.who),
+            adoptions=service.list_source_adoptions(request.state.who),
         )
 
     async def decide(request: Request, form):
@@ -448,6 +468,14 @@ def create_app(
             return "/approvals", f"Done: {out['entity_id']} is changed."
         service.decline_entity_change(request.state.who, cid)
         return "/approvals", "Declined. The entity is as it was."
+
+    async def decide_adoption(request: Request, form):
+        aid = request.path_params["adoption_id"]
+        if form.get("decision") == "approve":
+            out = service.commit_source_adoption(request.state.who, aid)
+            return "/approvals", f"Done: {out['source_id']} is adopted."
+        service.decline_source_adoption(request.state.who, aid)
+        return "/approvals", "Declined. The source is as it was."
 
     async def stylesheet(request: Request):
         return Response(CSS, media_type="text/css", headers={"Cache-Control": "max-age=3600"})
@@ -491,6 +519,11 @@ def create_app(
             Route(
                 "/entity-changes/{change_id}",
                 form_of_ours(decide_entity, fresh=True),
+                methods=["POST"],
+            ),
+            Route(
+                "/adoptions/{adoption_id}",
+                form_of_ours(decide_adoption, fresh=True),
                 methods=["POST"],
             ),
             Route("/feeds/{feed}/snapshot", feed_snapshot),

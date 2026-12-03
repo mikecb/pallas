@@ -70,6 +70,10 @@ TIERS = {
     "list_scoping_rules": "read",
     "propose_scoping_rule": "write",
     "propose_scoping_decision": "write",
+    "draft_source_adoption": "draft",
+    "list_expected_controls": "read",
+    "explain_expected_control": "read",
+    "what_if": "read",
 }
 
 AGENT_INSTRUCTIONS = """\
@@ -195,7 +199,8 @@ def build_server(
     def list_sources(as_of: str | None = None, known_at: str | None = None) -> dict:
         """The sources held and their versions: publisher, licence, whether the
         text is stored, how many requirements, and whether a version is
-        adopted or only ingested."""
+        adopted (from when, and whether its profile selects all of it or is
+        narrowed), only ingested, or superseded by a later adoption."""
 
         def run() -> dict:
             return {
@@ -653,6 +658,82 @@ def build_server(
             rationale=rationale,
             idempotency_key=idempotency_key,
         )
+
+    @server.tool()
+    def draft_source_adoption(
+        source_id: str,
+        rationale: str,
+        idempotency_key: str,
+        profile: dict[str, list[str]] | Literal["all"] | None = None,
+        effective_from: str | None = None,
+    ) -> dict:
+        """As the governance function, prepare the adoption of a source
+        version, or a change to the profile selected from the version
+        adopted, for a person to commit. `profile` is "all" (the default) or
+        `{"include": [...], "exclude": [...]}` with references as the source
+        writes them; each takes everything beneath it. Adopting a new version
+        supersedes the old one. Returns how many requirements are selected,
+        how many systems it applies to, and the what-if: which systems gain
+        and lose expected controls. Nothing changes until a person commits."""
+        return call(
+            service.draft_source_adoption,
+            ME,
+            source_id,
+            profile=profile,
+            effective_from=effective_from,
+            rationale=rationale,
+            idempotency_key=idempotency_key,
+        )
+
+    @server.tool()
+    def list_expected_controls(
+        system_id: str,
+        common_control_id: str | None = None,
+        basis: Literal["obligation", "policy", "both"] | None = None,
+        as_of: str | None = None,
+    ) -> dict:
+        """The sub-controls one system is expected to meet: each with its
+        common control and owner, whether an outside source requires it
+        (`obligation`), only the company's own documents (`policy`), or
+        both, the date it applies from, and whether it is provisional
+        because the scoping rests on an attribute the catalog only inferred.
+        Read as of a past date with `as_of`."""
+        return call(
+            lambda: service.list_expected_controls(
+                system_id,
+                common_control_id=common_control_id,
+                basis=basis,
+                as_of=_when(as_of, "as_of"),
+            )
+        )
+
+    @server.tool()
+    def explain_expected_control(
+        system_id: str, sub_control_id: str, as_of: str | None = None
+    ) -> dict:
+        """Why one sub-control is expected of one system: every path that
+        reaches it, each from the scoping (the rule in words, or the
+        decision) through the requirement or statement and the mapping. If
+        it is not expected, why not."""
+        return call(
+            service.explain_expected_control, system_id, sub_control_id, _when(as_of, "as_of")
+        )
+
+    @server.tool()
+    def what_if(changes: list[dict], systems: list[str] | None = None) -> dict:
+        """What would change in each system's expected controls and scoping
+        if the changes were made. Nothing is written. Change types:
+        `adopt_source` and `change_profile` (source_id, profile),
+        `set_attribute` (system_id, attr, and value, add or remove),
+        `add_mapping` (requirement_id or statement_id, common_control_id,
+        relationship, sub_control_ids), `remove_mapping` (mapping_id),
+        `add_rule` (source_id or document_id, condition), `change_rule`
+        (rule_id, condition), `add_decision` (system_id, source_id or
+        document_id, in_scope), `link_entity` (system_id, entity_id),
+        `set_entity_fact` (entity_id, fact, value), `add_sub_control`
+        (common_control_id, relevant_kinds) and `retire_sub_control`
+        (sub_control_id). `systems` limits the answer."""
+        return call(service.what_if, changes, systems)
 
     @server.tool()
     def list_gaps(source_id: str | None = None, document_id: str | None = None) -> dict:

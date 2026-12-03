@@ -301,3 +301,30 @@ def test_a_change_to_a_legal_entity_is_committed_in_person_by_governance(browser
     [entity] = drafted.list_entities(agent("gia"))
     assert entity["facts"]["listed"]["set_by"] == "gia"
     assert "Nothing is waiting for you" in browser.client.get("/approvals").text
+
+
+def test_a_source_is_adopted_in_person_by_governance_seeing_what_it_would_do(browser, drafted):
+    from tests.oscal_fixture import catalog as fixture
+    from tests.test_controls import A, ingest
+
+    ingest(drafted, fixture(), "a")
+    d = drafted.draft_source_adoption(
+        agent("gia"),
+        A,
+        profile={"exclude": ["AC-2"]},
+        rationale="Our auditors assess against it.",
+        idempotency_key="adopt",
+    )
+    browser.sign_in("anton")  # not in the governance function
+    assert "Example Catalog" not in browser.client.get("/approvals").text
+
+    browser.sign_in("gia")
+    assert "sources to adopt" in browser.client.get("/").text.lower()
+    page = browser.client.get("/approvals").text
+    assert "Adopt Example Catalog 1.0" in page and "Our auditors assess against it." in page
+    assert "2 of its 4 requirements are selected" in page and "leaving out AC-2" in page
+    assert "No system's expected controls change." in page
+    done = browser.post(f"/adoptions/{d['adoption_id']}", decision="approve")
+    assert done.status_code == 303 and A in done.headers["location"]
+    assert next(s for s in drafted.list_sources() if s["id"] == A)["state"] == "adopted"
+    assert "Nothing is waiting for you" in browser.client.get("/approvals").text
