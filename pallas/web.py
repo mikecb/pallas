@@ -320,6 +320,14 @@ def create_app(
             request.state.session = session
             # Signed in themselves, in this browser: a person, not an agent.
             request.state.who = Principal(id=session["sub"], human=True)
+            if service.is_guest(request.state.who):
+                # An auditor from outside reads their audit through its tools.
+                return message(
+                    request,
+                    "Nothing here for an auditor",
+                    "Your audit is read through Pallas's tools, not these pages.",
+                    403,
+                )
             try:
                 return await handler(request)
             except PallasError as e:

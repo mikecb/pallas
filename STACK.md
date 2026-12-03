@@ -508,10 +508,16 @@ unknown, partial, conforms (DESIGN 8.3).
   a reference to where the evidence is held and a note; Pallas keeps the
   reference, never the evidence. A request is answered once; nothing is
   raised or answered in an audit that is not open.
-- **Not yet:** the Audit agent; the web view's pages for audits; keeping
-  an auditor's token to the audit's tools alone (today an auditor is
-  refused what is restricted, but could read what any employee can); and
-  the package as a downloadable bundle.
+- **Guests.** An auditor from outside is a principal named as an auditor
+  of some audit who holds no role in Pallas and is not in the company's
+  directory. A guest may call `whoami`, `list_audits`,
+  `get_audit_package`, `list_evidence_requests` and
+  `raise_evidence_request`, and every other tool refuses them; the web view
+  shows them no page. Once their audits close they read nothing. Someone
+  in the directory, or with a role, who is named as an auditor stays
+  staff, and reads what staff read.
+- **Not yet:** the Audit agent; the web view's pages for audits; and the
+  package as a downloadable bundle.
 
 ## 6. Reading the outside world
 
@@ -826,7 +832,9 @@ What is specific to Pallas:
   anything that moves expected controls, the what-if.
 - **Auditors** are guests in the identity provider with a role tied to one
   audit. Their reads are limited by the audit's period, sources and systems,
-  enforced where every other read is.
+  enforced where every other read is. As built (5.4b), a guest is told
+  apart by being named on an audit while outside the directory and holding
+  no role, and is held to the audit's tools.
 - **Reading is broad.** Unlike a risk register, policies and standards are
   meant to be read by everyone, and most of the record is visible to all
   staff. What is restricted is exceptions, audit material, and the facts

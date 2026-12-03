@@ -172,3 +172,48 @@ def test_an_evidence_request_goes_to_the_controls_owner(audit):
     with refused("not_found"):
         audit.get_audit_package(agent(ANN), aid)
     assert audit.get_audit_package(person("gia"), aid)["audit"]["state"] == "closed"
+
+
+# --- an auditor from outside is held to their audit (STACK 10) --------------------------
+
+
+def test_an_auditor_from_outside_reads_their_audit_and_nothing_else(audit):
+    from pallas.model import Principal
+    from pallas.tools import build_server
+    from tests.test_tools import refused as tool_refused
+    from tests.test_tools import tool
+
+    aid = audit.audit_id
+    assert audit.is_guest(agent(ANN))
+    # Staff named as auditors stay staff: a role, or a place in the directory.
+    assert not audit.is_guest(agent("gia"))
+    assert not audit.is_guest(agent("sam"))  # named on no audit
+
+    ann = build_server(audit, Principal(id=ANN))
+    assert [a["audit_id"] for a in tool(ann, "list_audits")["items"]] == [aid]
+    assert tool(ann, "get_audit_package", audit_id=aid)["counts"]["systems"] == 1
+    for name, args in (
+        ("list_documents", {}),
+        ("get_control", {"control_id": "cc_ac-1"}),
+        ("list_my_actions", {}),
+        ("list_expected_controls", {"system_id": "sys_pay"}),
+    ):
+        tool_refused(ann, name, "not_permitted_for_tier", **args)
+
+    # Once the audit closes they are still a guest, and read nothing at all.
+    audit.close_audit(person("gia"), aid)
+    assert tool(ann, "list_audits")["items"] == []
+    tool_refused(ann, "list_documents", "not_permitted_for_tier")
+
+
+def test_an_auditor_from_outside_is_shown_no_pages(audit):
+    from tests.idp import Idp
+    from tests.test_web import Browser
+
+    browser = Browser(audit, Idp())
+    browser.sign_in(ANN)
+    page = browser.client.get("/documents")
+    assert page.status_code == 403 and "Nothing here for an auditor" in page.text
+    browser = Browser(audit, Idp())
+    browser.sign_in("gia")
+    assert browser.client.get("/documents").status_code == 200

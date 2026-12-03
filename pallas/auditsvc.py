@@ -170,6 +170,18 @@ class AuditsMixin:
                 return audit
         raise PallasError("not_found", f"no audit {audit_id}")
 
+    def is_guest(self, principal: Principal) -> bool:
+        """An auditor from outside the company: named as an auditor of some
+        audit, with no role in Pallas and not in the company's directory.
+        A guest reads their audits and nothing else (STACK 10)."""
+        if principal.job_id is not None:
+            return False
+        who = principal.id.lower()
+        with self.store.reader() as r:
+            if not any(who in a["auditors"] for _, a in r.list(KIND)):
+                return False
+            return not roles(r, principal.id) and r.get("person", who) is None
+
     def list_audits(self, principal: Principal) -> list[dict[str, Any]]:
         with self.store.reader() as r:
             staff = self._audit_staff(r, principal)

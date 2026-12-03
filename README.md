@@ -149,7 +149,8 @@ feed and its OSCAL export, and the feed of criticality tiers are built.
   cited across the period, exceptions, acknowledgements and what changed,
   and lists what the results cannot answer for. An auditor's evidence
   requests go to the control's owner, who answers with where the evidence
-  is held.
+  is held. An auditor from outside the company reads their audit and
+  nothing else.
 - **The worker.** What Pallas does on a clock: reading Nomos's catalog,
   lapsing exceptions, reading the watch list, queueing reviews and
   briefings, running agents' jobs, publishing to Git, refreshing the
