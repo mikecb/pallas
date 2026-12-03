@@ -80,6 +80,12 @@ TIERS = {
     "request_exception": "write",
     "withdraw_exception": "write",
     "draft_exception_decision": "draft",
+    "list_audits": "read",
+    "draft_audit": "draft",
+    "get_audit_package": "read",
+    "list_evidence_requests": "read",
+    "raise_evidence_request": "write",
+    "answer_evidence_request": "write",
 }
 
 AGENT_INSTRUCTIONS = """\
@@ -750,6 +756,111 @@ def build_server(
         )
 
     # --- results ---
+
+    @server.tool()
+    def list_audits() -> dict:
+        """The audits you can read: every audit, for the governance function
+        and audit; for an auditor, the open audits that name them. Each with
+        its period, sources, systems, auditors and state."""
+        return call(lambda me: {"items": service.list_audits(me)}, ME)
+
+    @server.tool()
+    def draft_audit(
+        name: str,
+        period_from: str,
+        period_to: str,
+        source_ids: list[str],
+        system_ids: list[str],
+        auditors: list[str],
+        rationale: str,
+        idempotency_key: str,
+    ) -> dict:
+        """As the governance function, prepare an audit for a person to
+        open: its period (dates, inclusive), the sources it is against, the
+        systems in it, and the auditors (by email) given read access to it
+        while it is open. Nothing is visible to the auditors until a person
+        in the governance function opens it."""
+        return call(
+            service.draft_audit,
+            ME,
+            name=name,
+            period_from=period_from,
+            period_to=period_to,
+            source_ids=source_ids,
+            system_ids=system_ids,
+            auditors=auditors,
+            rationale=rationale,
+            idempotency_key=idempotency_key,
+        )
+
+    @server.tool()
+    def get_audit_package(audit_id: str, as_of: str | None = None) -> dict:
+        """Everything Pallas holds for an audit: documents in force in the
+        period with their approvals; scoping rules and decisions with their
+        reasoning; each system's expected controls under the audit's
+        sources as of a date in the period (`as_of`, its last day by
+        default), each citing the results read from Nomos across the period;
+        exceptions granted; acknowledgements; and what changed in the
+        period. `to_answer_by_hand` lists the controls the results cannot
+        answer for: unbound or partial, unknown for part of the period, or
+        never read. Pallas holds no evidence itself."""
+        return call(service.get_audit_package, ME, audit_id, as_of)
+
+    @server.tool()
+    def list_evidence_requests(
+        audit_id: str | None = None,
+        state: Literal["open", "answered"] | None = None,
+        assigned_to: str | None = None,
+    ) -> dict:
+        """Evidence requests you can see: those of an audit you can read, and
+        those routed to you to answer. Filter by audit, state, or who must
+        answer."""
+        return call(
+            lambda me: {"items": service.list_evidence_requests(me, audit_id, state, assigned_to)},
+            ME,
+        )
+
+    @server.tool()
+    def raise_evidence_request(
+        audit_id: str,
+        system_id: str,
+        request: str,
+        rationale: str,
+        idempotency_key: str,
+        sub_control_id: str | None = None,
+        common_control_id: str | None = None,
+    ) -> dict:
+        """As an auditor of an open audit, ask for evidence that a control
+        operated on one of its systems: name a sub-control or a common
+        control. It is routed to that control's owner, or to the governance
+        function if it has none."""
+        return call(
+            service.raise_evidence_request,
+            ME,
+            audit_id,
+            system_id=system_id,
+            sub_control_id=sub_control_id,
+            common_control_id=common_control_id,
+            request=request,
+            rationale=rationale,
+            idempotency_key=idempotency_key,
+        )
+
+    @server.tool()
+    def answer_evidence_request(
+        request_id: str, reference: str, rationale: str, idempotency_key: str
+    ) -> dict:
+        """Answer an evidence request routed to you: `reference` says where
+        the evidence is held (a link or a location), and `rationale` is your
+        note to the auditor. Pallas stores the reference, never the evidence."""
+        return call(
+            service.answer_evidence_request,
+            ME,
+            request_id,
+            reference=reference,
+            rationale=rationale,
+            idempotency_key=idempotency_key,
+        )
 
     @server.tool()
     def get_control_results(

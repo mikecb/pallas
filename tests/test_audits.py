@@ -1,0 +1,174 @@
+"""Audit support: opening an audit, its package, and evidence requests
+(DESIGN 6.2; TOOLS 2.9)."""
+
+import pytest
+
+from pallas.jobs import PLATFORM
+from tests.conftest import agent, person
+from tests.test_controls import A
+from tests.test_exceptions import ask, decide, held  # noqa: F401  (a fixture)
+from tests.test_expected import add_sub, estate, refused  # noqa: F401  (a fixture)
+from tests.test_results import line, trailer
+from tests.test_scoping import catalog  # noqa: F401  (a fixture)
+
+ANN = "ann@audit.example"
+
+
+def draft(service, **kw):
+    args = {
+        "name": "PCI DSS assessment 2026",
+        "period_from": "2026-11-01",
+        "period_to": "2026-12-31",
+        "source_ids": [A],
+        "system_ids": ["sys_pay"],
+        "auditors": [ANN],
+        "rationale": "The annual assessment.",
+        "idempotency_key": "aud",
+    }
+    return service.draft_audit(agent("gia"), **(args | kw))
+
+
+@pytest.fixture
+def audit(held):  # noqa: F811
+    aid = draft(held)["audit_id"]
+    held.commit_audit(person("gia"), aid)
+    held.audit_id = aid
+    return held
+
+
+def test_an_audit_is_drafted_then_opened_by_a_person(held):  # noqa: F811
+    with refused("not_permitted_for_tier"):
+        held.draft_audit(
+            agent("sam"),
+            name="n",
+            period_from="2026-11-01",
+            period_to="2026-11-30",
+            source_ids=[A],
+            system_ids=["sys_pay"],
+            auditors=[ANN],
+            rationale="r",
+            idempotency_key="s",
+        )
+    with refused("invalid_input"):
+        draft(held, period_to="2026-10-01", idempotency_key="b")
+    with refused("invalid_input"):
+        draft(held, period_from="2027-02-01", period_to="2027-03-01", idempotency_key="f")
+    with refused("not_found"):
+        draft(held, system_ids=["sys_nope"], idempotency_key="n")
+
+    aid = draft(held)["audit_id"]
+    # A draft is the governance function's alone: the auditor sees nothing yet.
+    assert held.list_audits(agent(ANN)) == []
+    with refused("not_found"):
+        held.get_audit_package(agent(ANN), aid)
+    waiting = held.list_my_actions(person("gia"))["audits_to_open"]
+    assert [w["audit_id"] for w in waiting] == [aid]
+
+    with refused("not_permitted_for_tier"):  # an agent drafts; a person opens
+        held.commit_audit(agent("gia"), aid)
+    with refused("not_permitted_for_tier"):
+        held.commit_audit(person("dana"), aid)
+    assert held.commit_audit(person("gia"), aid)["state"] == "open"
+    [seen] = held.list_audits(agent(ANN.upper()))
+    assert seen["audit_id"] == aid and seen["opened_by"] == "gia"
+    assert held.list_audits(agent("sam")) == []
+
+
+def test_the_package_cites_results_and_says_what_they_cannot_answer(audit):
+    aid = audit.audit_id
+    package = audit.get_audit_package(agent(ANN), aid)
+    assert package["as_of"] == "2026-12-01"
+    [system] = package["systems"]
+    [control] = system["expected_controls"]
+    assert control["sub_control_id"] == audit.any_sub and control["owner"] == "dana"
+    assert control["requirements"][0]["source_id"] == A
+    assert control["result"] == "absent" and control["cited"] is None
+    assert control["answer_by_hand"] == ["no result has been read"]
+    assert package["counts"]["to_answer_by_hand"] == 1
+    assert {c["kind"] for c in package["changes"]} == {"expected_control"}
+
+    # A result read: cited, with the part of the period it was not there for.
+    audit.sync_control_results(
+        PLATFORM, [line(60, audit.any_sub, "conforms"), trailer(60, 1)], snapshot=True
+    )
+    [control] = audit.get_audit_package(agent(ANN), aid)["systems"][0]["expected_controls"]
+    assert control["result"] == "conforms"
+    assert control["cited"]["evidence"][0]["sources"] == ["aws"]
+    assert [r["result"] for r in control["results_in_period"]] == ["conforms"]
+    assert control["answer_by_hand"] == ["no result was read for the start of the period"]
+
+    # Unbound later: said so, and the earlier conforms is still cited.
+    audit.sync_control_results(PLATFORM, [line(61, audit.any_sub, "unbound")], snapshot=False)
+    [control] = audit.get_audit_package(agent(ANN), aid)["systems"][0]["expected_controls"]
+    assert [r["result"] for r in control["results_in_period"]] == ["conforms", "unbound"]
+    assert "unbound now" in control["answer_by_hand"]
+
+    # A granted exception is in the package, and in what changed.
+    decide(audit, ask(audit, audit.any_sub)["exception_id"])
+    package = audit.get_audit_package(agent(ANN), aid)
+    [exc] = package["exceptions"]
+    assert exc["granted_by"] == "dana" and exc["until"] == "2027-03-31"
+    assert "exception" in {c["kind"] for c in package["changes"]}
+
+    with refused("invalid_input"):
+        audit.get_audit_package(agent(ANN), aid, as_of="2026-10-31")
+    with refused("invalid_input"):
+        audit.get_audit_package(agent(ANN), aid, as_of="2026-12-20")  # not yet
+    with refused("not_found"):  # nobody else reads it
+        audit.get_audit_package(agent("sam"), aid)
+
+
+def test_an_evidence_request_goes_to_the_controls_owner(audit):
+    aid = audit.audit_id
+
+    def raise_(who, **kw):
+        args = {
+            "system_id": "sys_pay",
+            "sub_control_id": audit.any_sub,
+            "request": "Show the last quarterly review of accounts.",
+            "rationale": "Sampled for testing.",
+            "idempotency_key": "r1",
+        }
+        return audit.raise_evidence_request(who, aid, **(args | kw))
+
+    with refused("not_found"):
+        raise_(agent("sam"))
+    with refused("invalid_input"):
+        raise_(agent(ANN), system_id="sys_wiki", idempotency_key="r2")
+    with refused("invalid_input"):
+        raise_(agent(ANN), common_control_id="cc_ac-1", idempotency_key="r3")
+    asked = raise_(agent(ANN))
+    assert asked["assigned_to"] == "dana"
+    rid = asked["request_id"]
+
+    [todo] = audit.list_my_actions(person("dana"))["evidence_requests_to_answer"]
+    assert todo["request_id"] == rid
+    assert [x["request_id"] for x in audit.list_evidence_requests(agent("dana"))] == [rid]
+    assert audit.list_evidence_requests(agent("sam")) == []
+
+    def answer(who, key="a1"):
+        return audit.answer_evidence_request(
+            who,
+            rid,
+            reference="https://evidence.example/reviews/2026-q4",
+            rationale="The Q4 review, signed off.",
+            idempotency_key=key,
+        )
+
+    with refused("not_found"):
+        answer(agent("sam"))
+    assert answer(agent("dana"))["state"] == "answered"
+    with refused("conflict"):
+        answer(agent("dana"), "a2")
+    [seen] = audit.list_evidence_requests(agent(ANN), aid, state="answered")
+    assert seen["answer"]["reference"].startswith("https://evidence.example")
+    assert audit.list_my_actions(person("dana"))["evidence_requests_to_answer"] == []
+
+    # Closed, the auditor reads nothing more of it.
+    with refused("not_permitted_for_tier"):
+        audit.close_audit(agent("gia"), aid)
+    audit.close_audit(person("gia"), aid)
+    assert audit.list_audits(agent(ANN)) == []
+    with refused("not_found"):
+        audit.get_audit_package(agent(ANN), aid)
+    assert audit.get_audit_package(person("gia"), aid)["audit"]["state"] == "closed"

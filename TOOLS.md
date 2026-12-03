@@ -123,6 +123,12 @@ Differences from the catalogue below, as built:
 - A Review job queued by results (STACK 5.4a) has `get_job` return
   `results`: `statements_widely_deviated_from` and
   `controls_long_unchecked`, the reasons it was asked for.
+- `draft_audit`, `get_audit_package`, `list_evidence_requests`,
+  `raise_evidence_request` and `answer_evidence_request` are built as STACK
+  5.4b, with `list_audits`. A person opens, declines or closes an audit with
+  `pallas commit-audit`, `decline-audit` and `close-audit`. A request is
+  routed to the common control's owner. `answer_evidence_request` takes the
+  note to the auditor as its `rationale`. The Audit agent is not built.
 - `find_mapping_candidates` and `propose_mapping` take a `statement_id` in
   place of a `requirement_id`. A mapping from a statement is always
   proposed, and records the version of the wording it was judged against.
