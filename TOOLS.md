@@ -171,7 +171,9 @@ A control result is `conforms`, `partial`, `unknown`, `unbound`, `deviates`
 or `excepted`, or `absent` when no result has been read. Only `conforms` is
 a pass: `partial`, `unknown`, `unbound` and `absent` are never to be
 reported to a person as one. Results rolled up to a common control take the
-worst, in the order `deviates`, `unbound`, `unknown`, `partial`, `conforms`. A scoping result may also
+worst, in the order `deviates`, `unbound`, `unknown`, `partial`, `conforms`;
+as built, `absent` ranks beside `unbound`, just above it, and an excepted
+sub-control counts as the deviation it is. A scoping result may also
 carry `provisional: true`: it rests on an attribute the catalog only
 inferred.
 

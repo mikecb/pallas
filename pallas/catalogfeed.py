@@ -1,4 +1,5 @@
-"""The adapter that reads Nomos's `catalog` feed (Nomos FEEDS 2, 3).
+"""The adapters that read Nomos's feeds: `catalog` and `control-results`
+(Nomos FEEDS 2 to 4).
 
 It is the only code that knows how the feed is carried: two endpoints that
 return JSON Lines, a bearer token, a cursor. What the lines mean is the
@@ -31,15 +32,18 @@ def parse_lines(text: str, where: str = "feed") -> list[dict[str, Any]]:
     return out
 
 
-class HttpCatalog:
-    """Nomos's catalog feed over HTTPS."""
+class HttpFeed:
+    """One of Nomos's feeds over HTTPS."""
 
-    def __init__(self, base_url: str, token: str | None = None):
+    feed = "catalog"
+
+    def __init__(self, base_url: str, token: str | None = None, feed: str | None = None):
         self.base = base_url.rstrip("/")
         self.token = token
+        self.feed = feed or self.feed
 
     def _get(self, path: str, **query: str) -> list[dict[str, Any]]:
-        url = f"{self.base}/feeds/v1/catalog/{path}"
+        url = f"{self.base}/feeds/v1/{self.feed}/{path}"
         if query:
             url += "?" + urllib.parse.urlencode(query)
         request = urllib.request.Request(url, headers={"Accept": "application/jsonl"})
@@ -58,7 +62,7 @@ class HttpCatalog:
         return self._get("changes", after=after)
 
 
-class FileCatalog:
+class FileFeed:
     """The feed as files, for development and tests: a snapshot file, and
     optionally a file of the changes after it."""
 
@@ -86,4 +90,15 @@ def pull(service: Any, principal: Principal, feed: Any) -> dict[str, Any]:
         out["snapshot"] = service.sync_catalog(principal, feed.snapshot(), snapshot=True)
         cursor = service.catalog_cursor()
     out["changes"] = service.sync_catalog(principal, feed.changes(cursor), snapshot=False)
+    return out
+
+
+def pull_results(service: Any, principal: Principal, feed: Any) -> dict[str, Any]:
+    """Bring the control results up to date, as `pull` does the catalog."""
+    out: dict[str, Any] = {}
+    cursor = service.results_cursor()
+    if cursor is None:
+        out["snapshot"] = service.sync_control_results(principal, feed.snapshot(), snapshot=True)
+        cursor = service.results_cursor()
+    out["changes"] = service.sync_control_results(principal, feed.changes(cursor), snapshot=False)
     return out

@@ -35,10 +35,17 @@ class Task:
 
 
 def _sync_catalog(service: Service, env: Env) -> Any:
-    from .catalogfeed import HttpCatalog, pull
+    from .catalogfeed import HttpFeed, pull
 
-    feed = HttpCatalog(env["PALLAS_NOMOS_URL"], env.get("PALLAS_NOMOS_TOKEN"))
+    feed = HttpFeed(env["PALLAS_NOMOS_URL"], env.get("PALLAS_NOMOS_TOKEN"))
     return pull(service, PLATFORM, feed)
+
+
+def _sync_results(service: Service, env: Env) -> Any:
+    from .catalogfeed import HttpFeed, pull_results
+
+    feed = HttpFeed(env["PALLAS_NOMOS_URL"], env.get("PALLAS_NOMOS_TOKEN"), "control-results")
+    return pull_results(service, PLATFORM, feed)
 
 
 def _run_jobs(service: Service, env: Env) -> Any:
@@ -57,6 +64,13 @@ TASKS = [
         timedelta(minutes=15),
         _sync_catalog,
         "read Nomos's catalog feed",
+        needs="PALLAS_NOMOS_URL",
+    ),
+    Task(
+        "sync-results",
+        timedelta(minutes=15),
+        _sync_results,
+        "read Nomos's control results",
         needs="PALLAS_NOMOS_URL",
     ),
     Task(

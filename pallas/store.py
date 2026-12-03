@@ -454,6 +454,21 @@ class Store:
                 (at, ok, Jsonb(result), name),
             )
 
+    def feed_was_read(self, name: str, at: datetime, cursor: str | None) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO feed_read (name, read_at, cursor) VALUES (%s, %s, %s)"
+                " ON CONFLICT (name) DO UPDATE SET read_at = excluded.read_at,"
+                " cursor = excluded.cursor",
+                (name, at, cursor),
+            )
+
+    def feed_read_at(self, name: str) -> datetime | None:
+        """When a sibling feed was last read, or None if never."""
+        with self._connect() as conn:
+            row = conn.execute("SELECT read_at FROM feed_read WHERE name = %s", (name,)).fetchone()
+        return row and row[0]
+
     def entries(self, after: int = 0) -> list[Entry]:
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute(f"SELECT {_ENTRY_COLS} FROM ledger WHERE seq > %s ORDER BY seq", (after,))

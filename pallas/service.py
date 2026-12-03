@@ -21,6 +21,7 @@ from .ingestsvc import IngestMixin
 from .jobs import PLATFORM, JobsMixin
 from .model import Op, PallasError, Principal
 from .notify import NotifyMixin
+from .resultsvc import ResultsMixin
 from .scopingsvc import ScopingMixin
 from .store import Reader, Store
 from .tiersvc import TiersMixin
@@ -42,6 +43,7 @@ class Service(
     ExceptionsMixin,
     TiersMixin,
     NotifyMixin,
+    ResultsMixin,
 ):
     def __init__(self, store: Store, embedder: Embedder | None = None):
         self.store = store

@@ -425,6 +425,38 @@ control is a query over the expected-control rows and the cached results,
 computed on read. It takes the worst result, in the order deviates, unbound,
 unknown, partial, conforms (DESIGN 8.3).
 
+### 5.4a Control results, as built
+
+- **Reading.** `sync-results` reads Nomos's `control-results` feed as
+  `sync-catalog` reads its catalog: a snapshot the first time, ending with
+  its trailer, then the changes after the cursor held. The worker does it
+  every 15 minutes. A line of any other feed or version is refused whole,
+  as is an incomplete snapshot or a result Pallas does not know.
+- **Keeping.** Each result is a versioned record, `control_result`, keyed
+  by system and sub-control, holding Nomos's record as read with the cursor
+  it came from; one `control_results_read` ledger entry for each read that
+  changed something. A result can therefore be cited as of any date. A
+  retirement ends the record, and so does a key a snapshot leaves out.
+  A change only to `evaluated_at` is not written. When the feed was last
+  read, changed or not, is kept outside the ledger in `feed_read`.
+- **Showing.** Beside each expected control, `list_expected_controls` gives
+  the result (`value`, `since`, `evaluated_at`), counts by result, when the
+  feed was last read, and `stale` if not in the last two hours; it filters
+  by `result`. `get_system` counts by result. A deviation under an
+  exception Pallas granted is `excepted`; with no result read it is
+  `absent`. `get_control_results` gives the whole of each result
+  (bindings, coverage, evidence, why unbound), for a system, a sub-control
+  or a common control, the last rolled up per system.
+- **Rolling up.** The worst of a common control's expected sub-controls,
+  an excepted one counting as the deviation it is, with how many are
+  excepted. `absent` ranks beside `unbound`, below `unknown`: nothing is
+  known to be checked. The order is deviates, unbound, absent, unknown,
+  partial, conforms.
+- Results are not an input to derivation (a test holds it), and only
+  results for what is expected now are shown; Nomos ends the rest.
+- **Not yet:** the governance gaps that read results (controls long
+  unbound, statements widely deviated from), and audit packages.
+
 ## 6. Reading the outside world
 
 ### 6.1 Fetching
@@ -789,6 +821,7 @@ unexpired; one claim, the verified email by default, names the person.
   | Task | Every | Needs |
   |---|---|---|
   | `sync-catalog`: Nomos's catalog feed | 15 minutes | `PALLAS_NOMOS_URL` (and `PALLAS_NOMOS_TOKEN`) |
+  | `sync-results`: Nomos's control-results feed | 15 minutes | the same |
   | `lapse-exceptions` | hour | |
   | `fetch`: the watch list, queueing Watch jobs | day | |
   | `queue-reviews`: Review jobs for documents due within 30 days | day | |

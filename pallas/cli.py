@@ -214,6 +214,16 @@ def main(argv: list[str] | None = None) -> None:
     p = command("expected", "the sub-controls a system is expected to meet")
     p.add_argument("system_id")
     p.add_argument("--as-of", dest="as_of")
+    p.add_argument("--result", action="append", help="only those with this result")
+    p = command("sync-results", "read Nomos's control-results feed: a snapshot, then the changes")
+    p.add_argument("--url", help="Nomos's address; default PALLAS_NOMOS_URL")
+    p.add_argument("--snapshot", help="read a snapshot from this file instead")
+    p.add_argument("--changes", help="with --snapshot: the changes after it, from this file")
+    p = command("results", "results read from Nomos, for a system, sub-control or control")
+    p.add_argument("--system")
+    p.add_argument("--sub-control", dest="sub_control")
+    p.add_argument("--control", help="a common control, rolled up per system")
+    p.add_argument("--as-of", dest="as_of")
     p = command("explain-expected", "why a sub-control is, or is not, expected of a system")
     p.add_argument("system_id")
     p.add_argument("sub_control_id")
@@ -672,15 +682,15 @@ def _run(args) -> None:
                 )
             )
         case "sync-catalog":
-            from .catalogfeed import FileCatalog, HttpCatalog, pull
+            from .catalogfeed import FileFeed, HttpFeed, pull
 
             if args.snapshot:
-                feed = FileCatalog(args.snapshot, args.changes)
+                feed = FileFeed(args.snapshot, args.changes)
             else:
                 url = args.url or os.environ.get("PALLAS_NOMOS_URL")
                 if not url:
                     sys.exit("Give --url or set PALLAS_NOMOS_URL, or read files with --snapshot.")
-                feed = HttpCatalog(url, os.environ.get("PALLAS_NOMOS_TOKEN"))
+                feed = HttpFeed(url, os.environ.get("PALLAS_NOMOS_TOKEN"))
             _show(pull(service, Principal(id=args.as_, human=True), feed))
         case "systems":
             for s in service.list_systems(
@@ -722,7 +732,30 @@ def _run(args) -> None:
             _show(service.decline_source_adoption(_person(args), args.adoption_id))
         case "expected":
             as_of = datetime.fromisoformat(args.as_of).replace(tzinfo=UTC) if args.as_of else None
-            _show(service.list_expected_controls(args.system_id, as_of=as_of))
+            _show(service.list_expected_controls(args.system_id, result=args.result, as_of=as_of))
+        case "sync-results":
+            from .catalogfeed import FileFeed, HttpFeed, pull_results
+            from .jobs import PLATFORM
+
+            if args.snapshot:
+                feed = FileFeed(args.snapshot, args.changes)
+            else:
+                url = args.url or os.environ.get("PALLAS_NOMOS_URL")
+                if not url:
+                    sys.exit("Give --url or set PALLAS_NOMOS_URL, or read files with --snapshot.")
+                feed = HttpFeed(url, os.environ.get("PALLAS_NOMOS_TOKEN"), "control-results")
+            # What is read is Nomos's record, applied as the platform reads it.
+            _show(pull_results(service, PLATFORM, feed))
+        case "results":
+            as_of = datetime.fromisoformat(args.as_of).replace(tzinfo=UTC) if args.as_of else None
+            _show(
+                service.get_control_results(
+                    system_id=args.system,
+                    sub_control_id=args.sub_control,
+                    common_control_id=args.control,
+                    as_of=as_of,
+                )
+            )
         case "explain-expected":
             _show(service.explain_expected_control(args.system_id, args.sub_control_id))
         case "what-if":
