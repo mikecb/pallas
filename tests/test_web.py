@@ -14,6 +14,7 @@ from pallas.web import create_app
 from tests.conftest import agent, person
 from tests.idp import ISSUER, Idp, settings, verifier
 from tests.test_docsvc import DOC, PEOPLE, V1, redraft, start
+from tests.test_scoping import catalog  # noqa: F401  (a fixture)
 
 
 class Browser:
@@ -365,3 +366,36 @@ def test_the_expected_controls_feed_is_served_by_snapshot_and_by_cursor(browser,
     assert browser.client.get("/feeds/acknowledgements/snapshot", headers=nomos).status_code == 403
     zipped = browser.client.get(snap, headers=nomos | {"Accept-Encoding": "gzip"})
     assert zipped.status_code == 200
+
+
+def test_an_exception_is_granted_in_person_by_the_controls_owner(catalog, idp):  # noqa: F811
+    from tests.oscal_fixture import catalog as fixture
+    from tests.test_controls import A, activate, adopt, ingest
+    from tests.test_exceptions import OLU, ask
+    from tests.test_expected import add_sub, rule
+    from tests.test_scoping import PCI
+
+    service = catalog
+    ingest(service, fixture(), "a")
+    service.seed_controls(agent("gia"), A, "seed", "seed")
+    activate(service, "cc_ac-1", "dana")
+    sub = add_sub(service, "cc_ac-1", "Accounts are reviewed every quarter.")
+    rule(service, PCI, "r:pci", source_id=A)
+    adopt(service, A)
+    eid = ask(service, sub)["exception_id"]
+    d = service.draft_exception_decision(
+        agent("dana"),
+        eid,
+        decision="grant",
+        rationale="With the operators named.",
+        idempotency_key="g",
+    )
+    b = Browser(service, idp)
+    b.sign_in(OLU)  # the requester sees nothing to commit
+    assert "Grant an exception" not in b.client.get("/approvals").text
+    b.sign_in("dana")
+    page = b.client.get("/approvals").text
+    assert "Grant an exception for sys_pay" in page and "two named operators" in page
+    done = b.post(f"/exception-decisions/{d['decision_id']}", decision="approve")
+    assert done.status_code == 303 and "granted" in done.headers["location"]
+    assert service.list_exceptions(person("dana"))[0]["state"] == "granted"

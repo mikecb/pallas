@@ -55,7 +55,7 @@ Differences from the catalogue below, as built:
   catalog today; it does not yet show the effect on expected controls.
   Scoping results are worked out when asked for, from the inputs as of the
   date asked about; they are not stored. `get_system` counts the system's
-  expected controls by basis; exceptions are not built. No platform role
+  expected controls by basis, and how many are excepted. No platform role
   is offered the two proposing tools yet.
 - `draft_source_adoption` takes a profile as the source's own references
   and a date it applies from. It shows the selected count, the systems in
@@ -70,8 +70,14 @@ Differences from the catalogue below, as built:
   requirement's title or the statement's words and the rule in words, the
   ledger position the row last changed at, and for a sub-control not
   expected, why not.
-- `what_if` takes the change types listed in STACK 5.3a; the document and
-  exception types are refused for now.
+- `what_if` takes the change types listed in STACK 5.3a; the document
+  types are refused for now.
+- `list_exceptions`, `request_exception` and `draft_exception_decision`
+  are built as STACK 5.3b, and `withdraw_exception`, for the system's
+  owner. The decider commits with `pallas commit-exception-decision` or
+  under Approvals in the web view. `list_expected_controls` and
+  `explain_expected_control` show an exception's reasons only to those
+  with a part in it. No platform role is offered these tools.
 - `list_gaps` reports `systems_unscoped`: each active system and each
   adopted source, or source or document a rule names, that no rule or
   decision settles.

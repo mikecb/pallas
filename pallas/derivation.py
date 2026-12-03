@@ -56,6 +56,8 @@ class World:
     subs: dict[str, list[tuple[str, dict[str, Any]]]]
     # email -> Nomos's identifier for the person, where the catalog has given it
     people: dict[str, str]
+    # (system id, sub-control id) -> the exception in force, as the feed gives it
+    exceptions: dict[tuple[str, str], dict[str, Any]]
 
     def copy(self) -> World:
         return copy.deepcopy(self)
@@ -223,7 +225,9 @@ def derive(world: World, system_id: str) -> Derived:
             if row["provisional"]
             else None
         )
-        row["exception"] = None  # exceptions are not built yet (DESIGN 5.4)
+        # An exception marks the control; it never removes it (DESIGN 5.4).
+        exc = world.exceptions.get((system_id, row["sub_control"]["id"]))
+        row["exception"] = exc and exc | {"granted_by": person(world, exc["granted_by"])}
         row["system_owner"] = person(world, (system.get("owner") or {}).get("email"))
     return Derived(dict(sorted(rows.items())), sorted(stopped, key=_path_key), scopes)
 

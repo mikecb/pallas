@@ -14,6 +14,7 @@ from .controls import ControlsMixin
 from .docsvc import DocumentsMixin
 from .embedding import Embedder, default_embedder
 from .entitysvc import EntitiesMixin
+from .exceptionsvc import ExceptionsMixin
 from .expectedsvc import ExpectedFeedMixin, ExpectedMixin, select
 from .impactsvc import ImpactMixin
 from .ingestsvc import IngestMixin
@@ -36,6 +37,7 @@ class Service(
     ScopingMixin,
     ExpectedMixin,
     ExpectedFeedMixin,
+    ExceptionsMixin,
 ):
     def __init__(self, store: Store, embedder: Embedder | None = None):
         self.store = store
@@ -171,6 +173,7 @@ class Service(
             }
             for c in self.list_entity_changes(principal)
         ]
+        exceptions = self._exception_actions(principal)
         adoptions = [
             {
                 "adoption_id": a["id"],
@@ -190,12 +193,14 @@ class Service(
             ],
             "entity_changes_to_commit": entities,
             "adoptions_to_commit": adoptions,
+            **exceptions,
             "count": len(proposals)
             + len(approvals)
             + len(reviews)
             + len(accept)
             + len(entities)
-            + len(adoptions),
+            + len(adoptions)
+            + sum(len(v) for v in exceptions.values()),
         }
 
     # --- sources and requirements ---------------------------------------------

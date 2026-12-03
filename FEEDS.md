@@ -260,9 +260,13 @@ and no cursor. The siblings read the JSON Lines feed, not this.
   for every system the sub-control is expected of, since the record
   carries them.
 - `cause.kind` is one of `adoption`, `catalog`, `control`, `correction`,
-  `document`, `entity`, `mapping` and `scoping`; `cause.detail` is a line
-  for a person. `exception` is not yet a cause: exceptions are not built,
-  and `exception` is always `null`.
+  `document`, `entity`, `exception`, `mapping` and `scoping`;
+  `cause.detail` is a line for a person.
+- `exception` is as in 2.2. `granted_by.person` is Nomos's identifier
+  where the catalog has given it for that email. An exception is granted,
+  shortened, withdrawn or lapses as a `changed` line; a lapse is written
+  before any snapshot or change log is served, so no response carries an
+  exception past its `until`.
 - `effective_to` on a closed line is the day the row was closed.
 - The OSCAL export (2.5) is not built.
 
