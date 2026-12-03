@@ -136,7 +136,10 @@ sign-in from the last {{ fresh_minutes }} minutes; you will be asked to sign in 
 {% for f in c.shows.facts %}<li>{{ f.fact|replace("_", " ") }}:
  {% if f.before is not none %}<span class="removed">{{ f.before|fact }}</span>{% endif %}
  {% if f.after is not none %}<span class="added">{{ f.after|fact }}</span>{% else %}no longer held{% endif %}</li>{% endfor %}</ul>
-<p>It operates {{ c.shows.systems_operated|length }} systems. What applies to them is not yet worked out from these facts.</p>{% endif %}
+<p>It operates {{ c.shows.systems_operated|length }} systems.
+{% if c.shows.rules_reading_these_facts %}{{ c.shows.rules_reading_these_facts|length }} scoping rules read these facts.{% endif %}</p>
+{% if c.shows.scoping_that_would_change %}<ul>{% for e in c.shows.scoping_that_would_change %}<li>Rule {{ e.rule_id }} for {{ e.system_id }}: <span class="removed">{{ e.before|replace("_", " ") }}</span> <span class="added">{{ e.after|replace("_", " ") }}</span></li>{% endfor %}</ul>
+{% elif c.shows.rules_reading_these_facts %}<p>No system's scoping changes.</p>{% endif %}{% endif %}
 <p>{% if not c.stale %}<form class="inline" method="post" action="/entity-changes/{{ c.id }}">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="approve">
 <button class="primary">Commit</button></form> {% endif %}

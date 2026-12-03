@@ -553,7 +553,7 @@ def test_gaps_in_what_the_company_says_about_itself(mapped):
     gaps = mapped.list_gaps()
     assert [g["statement_id"] for g in gaps["statements_unmapped"]] == [S1, S2, S3]
     assert gaps["counts"]["requirements_unmapped"] == 0  # no source is adopted
-    assert gaps["reviews_overdue"] == [] and "unscoped systems" in gaps["not_yet_reported"]
+    assert gaps["reviews_overdue"] == [] and gaps["systems_unscoped"] == []
 
     map_statement(mapped, S1)
     assert [g["statement_id"] for g in mapped.list_gaps()["statements_unmapped"]] == [S2, S3]

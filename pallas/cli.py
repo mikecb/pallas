@@ -168,6 +168,42 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--evidence", required=True)
     p.add_argument("--rationale", required=True)
 
+    p = command("sync-catalog", "read Nomos's catalog feed: a snapshot, then the changes", who=True)
+    p.add_argument("--url", help="Nomos's address; default PALLAS_NOMOS_URL")
+    p.add_argument("--snapshot", help="read a snapshot from this file instead")
+    p.add_argument("--changes", help="with --snapshot: the changes after it, from this file")
+
+    p = command("systems", "systems from the catalog, with what applies to each")
+    p.add_argument("--owner")
+    p.add_argument("--entity")
+    p.add_argument("--source", help="only systems this source applies to")
+    p.add_argument("--retired", action="store_true", help="include retired systems")
+    p = command("system", "one system: attributes, entity, and what applies and why")
+    p.add_argument("id")
+    p = command("scoping", "why a source or document does or does not apply to a system")
+    p.add_argument("system_id")
+    p.add_argument("--source")
+    p.add_argument("--document")
+    p = command("scoping-rules", "the scoping rules in force")
+    p.add_argument("--source")
+    p.add_argument("--document")
+
+    p = command("propose-scoping-rule", "propose when a source or document applies", who=True)
+    p.add_argument("--source")
+    p.add_argument("--document")
+    p.add_argument("--condition", help="the condition as JSON (STACK 5.1)")
+    p.add_argument("--rule", help="the rule to change or retire")
+    p.add_argument("--retire", action="store_true")
+    p.add_argument("--rationale", required=True)
+    p = command(
+        "propose-scoping-decision", "propose whether a source applies to one system", who=True
+    )
+    p.add_argument("system_id")
+    p.add_argument("decision", choices=["in", "out", "withdraw"])
+    p.add_argument("--source")
+    p.add_argument("--document")
+    p.add_argument("--rationale", required=True)
+
     p = command("review", "record the outcome of a document's review", who=True)
     p.add_argument("id")
     p.add_argument("outcome", choices=["no_change", "revision"])
@@ -542,6 +578,71 @@ def _run(args) -> None:
                     args.system_id,
                     args.entity_id,
                     evidence=args.evidence,
+                    rationale=args.rationale,
+                    idempotency_key=key,
+                )
+            )
+        case "sync-catalog":
+            from .catalogfeed import FileCatalog, HttpCatalog, pull
+
+            if args.snapshot:
+                feed = FileCatalog(args.snapshot, args.changes)
+            else:
+                url = args.url or os.environ.get("PALLAS_NOMOS_URL")
+                if not url:
+                    sys.exit("Give --url or set PALLAS_NOMOS_URL, or read files with --snapshot.")
+                feed = HttpCatalog(url, os.environ.get("PALLAS_NOMOS_TOKEN"))
+            _show(pull(service, Principal(id=args.as_, human=True), feed))
+        case "systems":
+            for s in service.list_systems(
+                owner=args.owner,
+                entity_id=args.entity,
+                source_id=args.source,
+                include_retired=args.retired,
+            ):
+                gone = "  (retired)" if s["status"] == "retired" else ""
+                print(f"{s['id']:<24} {s['name']}{gone}")
+                if s["in_scope"]:
+                    print(f"{'':<24}   applies: {', '.join(s['in_scope'])}")
+                if s["unscoped"]:
+                    print(f"{'':<24}   unscoped: {', '.join(s['unscoped'])}")
+        case "system":
+            _show(service.get_system(args.id))
+        case "scoping":
+            _show(
+                service.get_scoping(
+                    args.system_id, source_id=args.source, document_id=args.document
+                )
+            )
+        case "scoping-rules":
+            _show(service.list_scoping_rules(args.source, args.document))
+        case "propose-scoping-rule":
+            condition = json.loads(args.condition) if args.condition else None
+            key = (
+                f"cli:rule:{args.source}:{args.document}:{args.rule}:{args.condition}:{args.retire}"
+            )
+            _show(
+                service.propose_scoping_rule(
+                    Principal(id=args.as_, human=False),
+                    source_id=args.source,
+                    document_id=args.document,
+                    condition=condition,
+                    rule_id=args.rule,
+                    retire=args.retire,
+                    rationale=args.rationale,
+                    idempotency_key=key,
+                )
+            )
+        case "propose-scoping-decision":
+            in_scope = {"in": True, "out": False, "withdraw": None}[args.decision]
+            key = f"cli:decision:{args.system_id}:{args.source}:{args.document}:{args.decision}"
+            _show(
+                service.propose_scoping_decision(
+                    Principal(id=args.as_, human=False),
+                    args.system_id,
+                    source_id=args.source,
+                    document_id=args.document,
+                    in_scope=in_scope,
                     rationale=args.rationale,
                     idempotency_key=key,
                 )

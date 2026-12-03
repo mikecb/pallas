@@ -18,6 +18,7 @@ from .impactsvc import ImpactMixin
 from .ingestsvc import IngestMixin
 from .jobs import JobsMixin
 from .model import Op, PallasError, Principal
+from .scopingsvc import ScopingMixin
 from .store import Reader, Store
 from .watchsvc import WatchMixin
 
@@ -31,6 +32,7 @@ class Service(
     ImpactMixin,
     BriefingMixin,
     EntitiesMixin,
+    ScopingMixin,
 ):
     def __init__(self, store: Store, embedder: Embedder | None = None):
         self.store = store
@@ -308,6 +310,8 @@ class Service(
                 as_of=as_of,
                 known_at=known_at,
             )
+            # Where it applies today, across the systems in the catalog.
+            systems = self._scope_counts(r, {"source_key": source["key"]})
         by_id = dict(rows)
         outline: list[dict[str, Any]] = []
 
@@ -350,6 +354,7 @@ class Service(
             },
             "outline": outline,
             "waiting_for_parent": waiting,
+            "systems": systems,
         }
 
     def get_requirement(

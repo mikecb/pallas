@@ -7,6 +7,7 @@ import pytest
 from pallas.model import PallasError
 from pallas.tools import build_server, tools_for_role
 from tests.conftest import agent, person
+from tests.test_scoping import line, trailer
 from tests.test_tools import refused as tool_refused
 from tests.test_tools import tool
 
@@ -38,6 +39,8 @@ def group(service):
         set_facts={"financial_entity": True, "jurisdictions": ["FR", "DE", "FR"]},
     )
     service.grant_role(person("gia"), "ana", "audit", "Internal audit", "g-ana")
+    held = [line(1, "sys_payments"), line(2, "sys_ledger", "Ledger"), trailer(2, 2)]
+    service.sync_catalog(person("gia"), held, snapshot=True)
     return service
 
 
@@ -105,7 +108,7 @@ def test_a_change_shows_before_and_after_and_keeps_the_rest(group):
         {"fact": "financial_entity", "before": True, "after": None},
         {"fact": "jurisdictions", "before": ["DE", "FR"], "after": ["FR"]},
     ]
-    assert d["shows"]["rules_reading_these_facts"] is None  # scoping is not built
+    assert d["shows"]["rules_reading_these_facts"] == []  # no rule reads these facts
     [waiting] = group.list_my_actions(person("gia"))["entity_changes_to_commit"]
     assert waiting["entity_change_id"] == d["entity_change_id"] and not waiting["stale"]
     group.commit_entity_change(person("gia"), d["entity_change_id"])
@@ -224,6 +227,10 @@ def test_a_link_needs_an_entity_evidence_and_is_not_a_platform_agents_to_make(gr
     with refused("invalid_input"):
         group.propose_entity_link(
             agent("sam"), "sys_payments", BANK, evidence=" ", rationale="r", idempotency_key="e"
+        )
+    with refused("not_found"):  # not a system in the catalog
+        group.propose_entity_link(
+            agent("sam"), "sys_nope", BANK, evidence="x", rationale="r", idempotency_key="n"
         )
     jid = group.create_job(agent("gia"), "mapping", "Map.", {"item_ids": ["sys_payments"]}, "j")[
         "job_id"

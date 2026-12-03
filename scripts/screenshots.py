@@ -118,6 +118,20 @@ def example(s: Service) -> str:
         rationale="Licensed as a credit institution by the ACPR.",
         idempotency_key="e2",
     )
+    held = [
+        {
+            "feed": "catalog",
+            "v": 1,
+            "cursor": "1",
+            "op": "upsert",
+            "recorded_at": "2026-12-01T09:00:00Z",
+            "effective_at": "2026-12-01T09:00:00Z",
+            "key": {"system": "sys_payments"},
+            "record": {"name": "Payments platform", "status": "active", "attributes": {}},
+        },
+        {"feed": "catalog", "v": 1, "trailer": True, "cursor": "1", "count": 1},
+    ]
+    s.sync_catalog(person(ANTON), held, snapshot=True)
     s.propose_entity_link(
         agent(OMAR),
         "sys_payments",

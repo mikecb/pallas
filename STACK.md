@@ -259,9 +259,37 @@ Entities and their links are built ahead of the rules that will read them
   as it is until it is accepted. `entity_of(system)` returns the decided
   entity or nothing, and is what derivation will call.
 
-Two things wait for the rest of this section: the draft of a change cannot
-yet show which rules read a fact or what they would then decide, and a
-commit does not yet re-derive anything.
+A draft change shows the scoping rules that read the facts it changes and
+what each would then decide for the systems the entity operates (5.2b). A
+commit does not yet re-derive anything: derivation is not built.
+
+### 5.2b Catalog and scoping, as built
+
+- **The catalog** is read by `pallas/catalogfeed.py`, the only code that
+  knows how Nomos's feed is carried: a snapshot the first time, then the
+  changes after the cursor held, with a bearer token. Each system is a
+  record `sys_…` holding Nomos's record as read, never edited here; a
+  retired system stays, marked retired. A line of a feed version Pallas does
+  not know, or a snapshot whose trailer does not match, is refused whole.
+  The adapter does not yet raise change events: nothing downstream reacts
+  to a catalog change yet except scoping, which is worked out on read. It
+  has been run against Nomos's own feed server.
+- **Conditions** are `pallas/scoping.py`: validation on write (an attribute
+  of `system` from the catalog's table, or any `entity.<fact>`; the
+  comparison must suit the attribute's type) and Kleene evaluation. A
+  result keeps the attribute values it rested on: for `all`, the parts that
+  were out, or else the unknown ones; `any` the other way about.
+- **Several rules** for one source and one system: in if any is in, out if
+  all are out, otherwise unknown. A decision for the system settles it
+  whatever the rules say.
+- **Not stored.** Results are worked out when asked for, from the system,
+  the decided entity, the rules and the decisions, each read as of the date
+  asked about. Rules and decisions are records that keep who decided them
+  and on which proposal.
+- **What is scoped:** every adopted source and every source or document a
+  rule or decision names. Adoption itself is not built yet (an imported
+  source is never adopted), so in practice a source is scoped once a rule
+  names it.
 
 ### 5.3 Derivation
 

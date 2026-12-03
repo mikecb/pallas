@@ -18,8 +18,8 @@ and [Aletheia](https://github.com/mikecb/aletheia) (risk).
 ## Status
 
 Phase 1 is built, most of phase 3 (documents), and six of the eight
-platform agents of phase 4. Phase 2, scoping and
-derivation, waits for Nomos's catalog.
+platform agents of phase 4. Of phase 2, the catalog is read from Nomos and
+scoping is built; derivation of expected controls is not.
 
 - **The ledger and versioned records.** An append-only ledger, and every
   record kept as versions with two time ranges: when it applies, and when
@@ -100,10 +100,19 @@ derivation, waits for Nomos's catalog.
   only a person in it commits. Which entity operates a system is proposed
   by whoever has the evidence and decided by the governance function, and
   a proposed link counts for nothing until then.
+- **Systems and scoping.** Systems are read from Nomos's catalog feed, by
+  snapshot and then by cursor, and kept as a copy that is never edited
+  here. A source or document applies to a system by a rule (a condition
+  over the system's attributes and its legal entity's facts, held as data)
+  or by a decision for one system. Both are proposed by anyone and decided
+  by the governance function. The answer is in scope, out of scope, or
+  unknown where the catalog or the entity does not say; never "no" for want
+  of a fact. Each answer says which values it read, and an answer that rests
+  on an attribute the catalog only inferred is marked provisional.
 - **Roles.** A governance function, set up once by a person.
 
-Not built yet: scoping
-and derivation, the connectors that read indexed documents and the directory,
+Not built yet: derivation of expected controls and the feed of them,
+adopting a source and choosing a profile, what-if, the connectors that read indexed documents and the directory,
 the Catalog and Audit agents (which need Nomos's catalog and audits),
 delivery of the outbox, and a worker to run jobs on a schedule.
 
@@ -242,9 +251,44 @@ The usual names are `listed`, `covered_entity`, `business_associate`,
 are shown only to the governance function and audit. With the web view
 running, a change waiting to be committed is under Approvals.
 
-Nothing reads these facts yet: scoping is not built. System identifiers will
-be Nomos's; until its catalog is read, a link names a system without Pallas
-being able to check that it exists.
+A system is linked only once it has been read from the catalog. Scoping
+rules read the facts of the entity decided to operate a system; a draft
+change to an entity shows the rules that read the facts it changes and
+what they would then decide for the systems it operates.
+
+## Systems and scoping
+
+Read the catalog from Nomos (`NOMOS_FEED_TOKENS` there grants the token):
+
+```sh
+export PALLAS_NOMOS_URL=https://nomos.example.com PALLAS_NOMOS_TOKEN=...
+uv run pallas sync-catalog --as alice      # a snapshot the first time, then the changes
+uv run pallas systems
+```
+
+`--snapshot FILE [--changes FILE]` reads the same lines from files instead.
+Then say where a source applies:
+
+```sh
+uv run pallas propose-scoping-rule --as sam --source src_pci-dss_4.0.1 \
+    --condition '{"all": [{"attr": "system.data_kinds", "contains": "cardholder"},
+                          {"not": {"attr": "system.retired", "is": true}}]}' \
+    --rationale "It applies where cardholder data is stored, processed or transmitted."
+uv run pallas decide prop_... accept --as alice --rationale "Agreed."
+uv run pallas scoping sys_... --source src_pci-dss_4.0.1    # why, with the values read
+uv run pallas propose-scoping-decision sys_... out --as sam --source src_pci-dss_4.0.1 \
+    --rationale "A lab system holding synthetic data only."
+uv run pallas gaps                                          # includes unscoped systems
+```
+
+A condition is a tree of `all`, `any` and `not` over comparisons of one
+attribute with a constant: `contains` for the sets `data_kinds`,
+`hosted_in` and `serves`; `is` for `customer_facing`, `contains_ai` and
+`retired`; `is` or `in` for `criticality`; and any of them for
+`entity.<fact>`. A rule names a source, not a version: it holds for
+whichever version is adopted. A system is unscoped for every adopted source
+and every source or document a rule names, until a rule or a decision says
+in or out.
 
 ## Platform agents
 

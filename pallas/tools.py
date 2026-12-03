@@ -64,6 +64,12 @@ TIERS = {
     "list_entities": "read",
     "propose_entity_link": "write",
     "draft_entity_change": "draft",
+    "list_systems": "read",
+    "get_system": "read",
+    "get_scoping": "read",
+    "list_scoping_rules": "read",
+    "propose_scoping_rule": "write",
+    "propose_scoping_decision": "write",
 }
 
 AGENT_INSTRUCTIONS = """\
@@ -473,6 +479,123 @@ def build_server(
         entity), the systems each is decided to operate, and the links still
         proposed. Only for the governance function and audit."""
         return call(lambda: {"items": service.list_entities(who())})
+
+    # --- systems and scoping ---
+
+    @server.tool()
+    def list_systems(
+        owner: str | None = None,
+        entity_id: str | None = None,
+        source_id: str | None = None,
+        include_retired: bool = False,
+        as_of: str | None = None,
+    ) -> dict:
+        """Systems from the catalog: each with its owner, the legal entity
+        decided to operate it, what applies to it, and what it is unscoped
+        for. Filter by owner's email, by entity, or to the systems a source
+        applies to."""
+        return call(
+            lambda: {
+                "items": service.list_systems(
+                    owner=owner,
+                    entity_id=entity_id,
+                    source_id=source_id,
+                    include_retired=include_retired,
+                    as_of=_when(as_of, "as_of"),
+                )
+            }
+        )
+
+    @server.tool()
+    def get_system(system_id: str, as_of: str | None = None) -> dict:
+        """One system: each attribute with its basis (asserted, observed,
+        inferred, or absent, which is not "no"), the legal entity that
+        operates it and whether that is decided or only proposed, and for
+        every source and document whether it applies, by what, and what it
+        is unscoped for and why."""
+        return call(service.get_system, system_id, _when(as_of, "as_of"))
+
+    @server.tool()
+    def get_scoping(
+        system_id: str,
+        source_id: str | None = None,
+        document_id: str | None = None,
+        as_of: str | None = None,
+    ) -> dict:
+        """Why a source or document does or does not apply to one system: the
+        decision, or each rule with the values it read. `unknown` means the
+        catalog or the entity does not say what a rule needs; `provisional`
+        that the answer rests on something the catalog only inferred."""
+        return call(
+            lambda: service.get_scoping(
+                system_id, source_id=source_id, document_id=document_id, as_of=_when(as_of, "as_of")
+            )
+        )
+
+    @server.tool()
+    def list_scoping_rules(source_id: str | None = None, document_id: str | None = None) -> dict:
+        """The scoping rules in force, each as data and in words, with how it
+        evaluates over the catalog today."""
+        return call(lambda: {"items": service.list_scoping_rules(source_id, document_id)})
+
+    @server.tool()
+    def propose_scoping_rule(
+        rationale: str,
+        idempotency_key: str,
+        source_id: str | None = None,
+        document_id: str | None = None,
+        condition: dict[str, Any] | None = None,
+        rule_id: str | None = None,
+        retire: bool = False,
+        confidence: float | None = None,
+    ) -> dict:
+        """Propose a rule saying when a source (whichever version is adopted)
+        or a document applies, a change to one (`rule_id`), or its retirement.
+        `condition` is a tree: `all`, `any` or `not` over comparisons such as
+        {"attr": "system.data_kinds", "contains": "cardholder"}. A system has
+        data_kinds, hosted_in and serves (sets: `contains`), customer_facing,
+        contains_ai and retired (`is` true or false), and criticality (`is` or
+        `in` tier_1, tier_2, tier_3); `entity.<fact>` reads a fact of the legal
+        entity that operates it. Goes to the governance function, with how
+        the rule would evaluate today."""
+        return call(
+            service.propose_scoping_rule,
+            ME,
+            source_id=source_id,
+            document_id=document_id,
+            condition=condition,
+            rule_id=rule_id,
+            retire=retire,
+            rationale=rationale,
+            idempotency_key=idempotency_key,
+            confidence=confidence,
+        )
+
+    @server.tool()
+    def propose_scoping_decision(
+        system_id: str,
+        in_scope: bool | None,
+        rationale: str,
+        idempotency_key: str,
+        source_id: str | None = None,
+        document_id: str | None = None,
+        confidence: float | None = None,
+    ) -> dict:
+        """Propose that a source or document applies (`in_scope` true) or does
+        not (false) to one system where no rule fits, or withdraw a standing
+        decision (null). `rationale` is the reasoning a reader will see. Goes
+        to the governance function."""
+        return call(
+            service.propose_scoping_decision,
+            ME,
+            system_id,
+            source_id=source_id,
+            document_id=document_id,
+            in_scope=in_scope,
+            rationale=rationale,
+            idempotency_key=idempotency_key,
+            confidence=confidence,
+        )
 
     @server.tool()
     def propose_entity_link(
