@@ -98,9 +98,8 @@ derivation, waits for Nomos's catalog.
 
 Not built yet: scoping
 and derivation, the connectors that read indexed documents and the directory,
-the Catalog and Audit agents (which need Nomos's catalog and audits), the
-production agent runners, delivery of the outbox, and a worker to run jobs
-on a schedule.
+the Catalog and Audit agents (which need Nomos's catalog and audits),
+delivery of the outbox, and a worker to run jobs on a schedule.
 
 ## Run it
 
