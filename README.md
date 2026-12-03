@@ -138,7 +138,9 @@ feed and its OSCAL export, and the feed of criticality tiers are built.
   expected control shows its latest result: conforms, partial, unknown,
   unbound, deviates, excepted (a deviation under an exception Pallas
   granted) or absent; only conforms is a pass. A common control takes the
-  worst of its sub-controls. Results never change what is expected.
+  worst of its sub-controls. Results never change what is expected. Two
+  are governance gaps: a control no machine checks, or checks only in
+  part, and a statement most of its systems deviate from.
 - **The worker.** What Pallas does on a clock: reading Nomos's catalog,
   lapsing exceptions, reading the watch list, queueing reviews and
   briefings, running agents' jobs, publishing to Git, refreshing the
@@ -146,8 +148,7 @@ feed and its OSCAL export, and the feed of criticality tiers are built.
   when due, one worker at a time, and a failed task stops no other.
 
 Not built yet: the connectors that read indexed documents and the directory,
-the Catalog and Audit agents, audit packages, and the gaps that read
-results.
+the Catalog and Audit agents, and audit packages.
 
 ## Run it
 

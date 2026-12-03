@@ -454,8 +454,12 @@ unknown, partial, conforms (DESIGN 8.3).
   partial, conforms.
 - Results are not an input to derivation (a test holds it), and only
   results for what is expected now are shown; Nomos ends the rest.
-- **Not yet:** the governance gaps that read results (controls long
-  unbound, statements widely deviated from), and audit packages.
+- **Gaps.** `list_gaps` reports the two results DESIGN 5.3 counts as
+  governance gaps: expected controls unbound or partial, longest first,
+  and statements that apply to at least three systems and that more than
+  half of them deviate from (an excepted deviation counts).
+- **Not yet:** audit packages, and the Review agent's jobs for controls
+  long unbound and statements widely deviated from (DESIGN 7.1).
 
 ## 6. Reading the outside world
 

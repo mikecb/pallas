@@ -9,9 +9,11 @@ from pallas.catalogfeed import FileFeed, pull_results
 from pallas.jobs import PLATFORM
 from pallas.model import PallasError, Principal
 from pallas.resultsvc import worst
-from tests.conftest import person
+from tests.conftest import agent, person
+from tests.test_controls import A, adopt
+from tests.test_docsvc import DOC, start
 from tests.test_exceptions import ask, decide, held  # noqa: F401  (a fixture)
-from tests.test_expected import add_sub, estate  # noqa: F401  (a fixture)
+from tests.test_expected import add_sub, estate, expected, rule  # noqa: F401  (a fixture)
 from tests.test_scoping import catalog  # noqa: F401  (a fixture)
 
 
@@ -172,3 +174,104 @@ def test_results_go_stale_when_the_feed_is_not_read(held):  # noqa: F811
     assert held.get_control_results(system_id="sys_pay")["stale"] is False
     held.store.clock.now += timedelta(hours=3)
     assert held.get_control_results(system_id="sys_pay")["stale"] is True
+
+
+# --- the governance gaps that read results (DESIGN 5.3) ---------------------------------
+
+
+def unbound(cursor, sub, system="sys_pay", result="unbound", since="2026-10-01T00:00:00Z"):
+    out = line(cursor, sub, result, system=system)
+    out["record"] |= {
+        "since": since,
+        "bindings": [],
+        "unbound_reason": "no binding reaches this class",
+        "unbound_classes": ["Workload"],
+    }
+    return out
+
+
+def test_an_expected_control_no_machine_checks_is_a_governance_gap(held):  # noqa: F811
+    gaps = held.list_gaps()
+    assert gaps["controls_unbound_or_partial"] == []  # absent is not unbound
+    assert gaps["results"]["feed_read_at"] is None
+    assert "controls unbound or partial" not in gaps["not_yet_reported"]
+
+    held.sync_control_results(PLATFORM, [unbound(30, held.any_sub), trailer(30, 1)], snapshot=True)
+    gaps = held.list_gaps()
+    [gap] = gaps["controls_unbound_or_partial"]
+    assert gap["system_id"] == "sys_pay" and gap["sub_control_id"] == held.any_sub
+    assert gap["result"] == "unbound" and gap["since"] == "2026-10-01T00:00:00Z"
+    assert gap["days"] >= 60 and gap["unbound_classes"] == ["Workload"]
+    assert gaps["counts"]["controls_unbound_or_partial"] == 1
+
+    # Narrowed: to the source that brings it in, to a system, to a document.
+    assert len(held.list_gaps(source_id=A)["controls_unbound_or_partial"]) == 1
+    mine = held.list_gaps(system_id="sys_pay")
+    assert len(mine["controls_unbound_or_partial"]) == 1
+    assert mine["requirements_unmapped"] == [] and mine["reviews_overdue"] == []
+    assert held.list_gaps(system_id="sys_wiki")["controls_unbound_or_partial"] == []
+    with pytest.raises(PallasError):
+        held.list_gaps(system_id="sys_nope")
+    with pytest.raises(PallasError):
+        held.list_gaps(source_id=A, system_id="sys_pay")
+
+    # Partial is a gap too; once checked in full it is not.
+    held.sync_control_results(
+        PLATFORM, [unbound(31, held.any_sub, result="partial")], snapshot=False
+    )
+    assert held.list_gaps()["controls_unbound_or_partial"][0]["result"] == "partial"
+    held.sync_control_results(PLATFORM, [line(32, held.any_sub, "conforms")], snapshot=False)
+    assert held.list_gaps()["controls_unbound_or_partial"] == []
+
+
+@pytest.fixture
+def stated(estate):  # noqa: F811
+    """A policy statement mapped to cc_ac-1, applying to all three systems."""
+    adopt(estate, A)
+    p = start(estate)
+    estate.decide_proposal(agent("gia"), p["proposal_id"], "accept", "ok", "acc:doc")
+    a = estate.draft_document_approval(
+        agent("anton"), DOC, effective_from="2027-01-01", rationale="r", idempotency_key="ap"
+    )
+    estate.commit_approval(person("anton"), a["approval_id"])
+    p = estate.propose_mapping(
+        agent("gia"),
+        statement_id=STM,
+        common_control_id="cc_ac-1",
+        relationship="equal_to",
+        rationale="r",
+        idempotency_key="ms",
+    )
+    if p["outcome"] == "proposed":
+        estate.decide_proposal(person("dana"), p["proposal_id"], "accept", "ok", "acc:ms")
+    rule(estate, {"not": {"attr": "system.retired", "is": True}}, "r:all", document_id=DOC)
+    return estate
+
+
+STM = "stm_ACC_002"
+
+
+def test_a_statement_most_systems_deviate_from_is_a_question_for_its_owner(stated):
+    sub = stated.any_sub
+    systems = ("sys_pay", "sys_wiki", "sys_lab")
+    for s in systems:
+        assert sub in {x["sub_control"]["id"] for x in expected(stated, s).values()}
+
+    def read(cursor, *values):
+        lines = [line(cursor, sub, v, system=s) for s, v in zip(systems, values, strict=True)]
+        stated.sync_control_results(PLATFORM, [*lines, trailer(cursor, 3)], snapshot=True)
+        return stated.list_gaps()["statements_widely_deviated_from"]
+
+    # One of three is a finding about that system, not about the statement.
+    assert read(40, "deviates", "conforms", "conforms") == []
+    [gap] = read(41, "deviates", "deviates", "conforms")
+    assert gap["statement_id"] == STM and gap["document_id"] == DOC
+    assert gap["systems"] == 3 and gap["deviating"] == 2
+    assert gap["systems_deviating"] == ["sys_pay", "sys_wiki"] and gap["excepted"] == 0
+
+    # Narrowed to the document it is in, or to a system that deviates; not
+    # to a source, nor to a system that meets it.
+    assert len(stated.list_gaps(document_id=DOC)["statements_widely_deviated_from"]) == 1
+    assert len(stated.list_gaps(system_id="sys_wiki")["statements_widely_deviated_from"]) == 1
+    assert stated.list_gaps(system_id="sys_lab")["statements_widely_deviated_from"] == []
+    assert stated.list_gaps(source_id=A)["statements_widely_deviated_from"] == []

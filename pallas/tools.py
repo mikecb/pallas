@@ -878,16 +878,24 @@ def build_server(
         return call(service.what_if, changes, systems)
 
     @server.tool()
-    def list_gaps(source_id: str | None = None, document_id: str | None = None) -> dict:
+    def list_gaps(
+        source_id: str | None = None,
+        document_id: str | None = None,
+        system_id: str | None = None,
+    ) -> dict:
         """Where the governance record does not hold together: requirements
         of a source with no mapping or only a partial one; controls a source
         requires that no statement of the company's answers; statements that
         map to nothing; mappings made before a statement was reworded;
         standards with no policy above or no procedure beneath; procedures
         with no standard; active controls with no sub-controls; overdue
-        reviews. Sources are checked when adopted, or when named in
-        `source_id`. Narrow to one document with `document_id`."""
-        return call(service.list_gaps, source_id, document_id)
+        reviews; unscoped systems; and, from Nomos's results, expected
+        controls no machine check covers (unbound) or covers only in part,
+        longest first, and statements most of their systems deviate from.
+        Sources are checked when adopted, or when named in `source_id`.
+        Narrow to one document with `document_id`, or to the gaps about one
+        system with `system_id`. `results` says how fresh the results are."""
+        return call(service.list_gaps, source_id, document_id, system_id)
 
     @server.tool()
     def list_my_acknowledgements() -> dict:
