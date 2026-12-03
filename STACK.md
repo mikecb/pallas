@@ -424,10 +424,33 @@ Mapping read a great deal of text for each decision, so they are the first
 candidates for a cheaper model, to be decided with evaluation results and
 not before.
 
-As built so far: jobs, the runner interface, the Claude Code backend, and
-six roles: Mapping, Review, Ingest, Watch, Impact and Briefing. Catalog and
-Audit wait for Nomos's catalog and for audits. The two production backends
-are not written. A job's agent acts as `agent:<role>:<job>`, an identity of
+As built: jobs, the runner interface, all three backends, and six roles:
+Mapping, Review, Ingest, Watch, Impact and Briefing. Catalog and Audit wait
+for Nomos's catalog and for audits.
+
+The two production backends are in `pallas/agents/runners.py`, chosen with
+`pallas run-jobs --backend claude-api` or `--backend managed-agents` (and
+the same option on `pallas eval`). Neither has been run against the live
+API: they are written from the SDK's documentation and tested against
+stand-ins, and the first live run is the test that counts.
+
+- **Claude API.** The worker asks the model, runs the tool calls it makes
+  in this process under the job's identity, and returns the results, until
+  the model stops. Replies are streamed. Each tool call's arguments are
+  checked against the tool's schema before it runs, and a reply cut off at
+  the output limit or declined by the model runs no tool at all. Where the
+  model declines on policy grounds the API retries on its default fallback
+  model within the same call.
+- **Claude Managed Agents.** `pallas agents sync` creates one agent for
+  each role and one environment, and updates an agent when its instructions
+  or tools change; their ids and versions are kept in
+  `.pallas/managed-agents.json`. A job is a session pinned to that version,
+  with a spending cap (five US dollars unless set otherwise). The agent's
+  tools are Pallas's own, declared as custom tools and answered by the
+  worker. The session is given none of the platform's tools, and its
+  environment has no network.
+
+A job's agent acts as `agent:<role>:<job>`, an identity of
 its own, and two limits are enforced in the service whatever tool it
 reaches: a role writes only what its role may write, and only about the
 things its job names.

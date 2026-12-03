@@ -17,6 +17,7 @@ dependencies = [
     "jinja2>=3.1",
     "python-multipart>=0.0.9",
     "markdown-it-py>=3",
+    "anthropic>=2.16.0",
 ]
 
 [project.scripts]
@@ -50,6 +51,10 @@ target-version = "py312"
 # Errors, pyflakes, import order, likely bugs, and modernisations.
 select = ["E", "F", "I", "B", "UP"]
 ignore = ["E501"]  # line length is the formatter's job
+
+[tool.ruff.lint.per-file-ignores]
+# A fixture borrowed from another test file is named again as an argument.
+"tests/test_runners.py" = ["F811"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["pallas"]

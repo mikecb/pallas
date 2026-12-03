@@ -115,6 +115,7 @@ def build_server(
     principal: Principal | None = None,
     token_verifier=None,
     auth=None,
+    role: str | None = None,
 ) -> MCPServer:
     """The tool interface. With a `principal`, every call is made as that
     principal: a local connection, or one platform agent's job. Without one,
@@ -616,8 +617,9 @@ def build_server(
         return call(lambda: {"items": service.list_jobs(who(), role, status)})
 
     if is_job:
-        with service.store.reader() as r:
-            role = (r.get("job", fixed.job_id) or {}).get("role")
+        if role is None:  # given only to describe a role's tools, with no job to look up
+            with service.store.reader() as r:
+                role = (r.get("job", fixed.job_id) or {}).get("role")
         offered = tools_for_role(role) if role else set()
         for name in set(TIERS) - offered:
             server.remove_tool(name)

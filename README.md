@@ -68,7 +68,8 @@ derivation, waits for Nomos's catalog.
   and a bounded context, cut by code. An agent acts under an identity tied
   to its job. It is offered only its role's tools, and the service refuses
   any write its role does not have or that reaches outside what its job
-  names. Agents are run by Claude Code for now.
+  names. Agents are run by Claude Code, the Claude API, or Claude
+  Managed Agents.
 - **Six agents.** *Mapping* maps a source's requirements to the common
   controls. *Review* reads a policy or standard that is due and proposes a
   revision or none. *Ingest* splits the text of a standard into
@@ -97,9 +98,8 @@ derivation, waits for Nomos's catalog.
 
 Not built yet: scoping
 and derivation, the connectors that read indexed documents and the directory,
-the Catalog and Audit agents (which need Nomos's catalog and audits), the
-production agent runners, delivery of the outbox, and a worker to run jobs
-on a schedule.
+the Catalog and Audit agents (which need Nomos's catalog and audits),
+delivery of the outbox, and a worker to run jobs on a schedule.
 
 ## Run it
 
@@ -227,6 +227,21 @@ uv run pallas queue-mapping src_nist_csf_2.0 --as alice --limit 2
 uv run pallas run-jobs
 uv run pallas jobs --as alice
 ```
+
+For production there are two more backends. Both run Pallas's tools in the
+worker, under the job's identity; neither has yet been run against the live
+API.
+
+```sh
+uv run pallas run-jobs --backend claude-api          # the worker drives the model
+uv run pallas agents sync                            # once, and after a change to a role
+uv run pallas run-jobs --backend managed-agents      # Anthropic hosts the session
+```
+
+Both need credentials for the Claude API: `ant auth login`, or
+`ANTHROPIC_API_KEY`. With Managed Agents, everything an agent reads passes
+through a session Anthropic keeps until it is deleted, so the governance
+function decides whether it may be used before it is.
 
 The other roles are queued the same way:
 

@@ -209,13 +209,24 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--within-days", type=int, default=30)
     p = command("jobs", "platform agents' jobs and what each wrote", who=True)
     p.add_argument("--status")
-    p = command("run-jobs", "run queued jobs with Claude Code, under this machine's login")
+    p = command(
+        "run-jobs",
+        "run queued jobs: with Claude Code under this machine's login (the default, for "
+        "development), the Claude API, or Claude Managed Agents",
+    )
     p.add_argument("--limit", type=int)
+    p.add_argument("--backend", default="claude-code", choices=BACKENDS)
+    p.add_argument("--model", help="not for managed-agents, whose model is set by `agents sync`")
+    p.add_argument("--effort", default="high", help="claude-api: low, medium, high, xhigh or max")
+    p.add_argument("--max-cost", type=float, default=5.0, help="managed-agents: US dollars a job")
+    p = command("agents", "create or update the agents on Claude Managed Agents")
+    p.add_argument("action", choices=["sync"])
     p.add_argument("--model")
     p = command("eval", "evaluate an agent; empties PALLAS_EVAL_DATABASE_URL")
     p.add_argument("what", help="a role (mapping, review, ...) or 'crosswalk'")
     p.add_argument("--scenario", help="only scenarios whose file name contains this")
     p.add_argument("--repeat", type=int, default=1)
+    p.add_argument("--backend", default="claude-code", choices=BACKENDS)
     p.add_argument("--model")
     p.add_argument("--instructions", type=Path, help="try these instructions instead")
     p.add_argument("--oscal-dir", type=Path, help="crosswalk: folder with NIST's two catalogs")
@@ -249,9 +260,28 @@ def main(argv: list[str] | None = None) -> None:
         sys.exit(f"{e.code}: {e.message}")
 
 
+BACKENDS = ["claude-code", "claude-api", "managed-agents"]
+
+
+def _runner(args, service):
+    """The runner a command asked for."""
+    if args.backend == "claude-api":
+        from .agents.runners import DEFAULT_MODEL, ClaudeApiRunner
+
+        return ClaudeApiRunner(
+            service, model=args.model or DEFAULT_MODEL, effort=getattr(args, "effort", "high")
+        )
+    if args.backend == "managed-agents":
+        from .agents.runners import ManagedAgentsRunner
+
+        return ManagedAgentsRunner(service, max_cost_usd=getattr(args, "max_cost", 5.0))
+    from .agents import ClaudeCodeRunner
+
+    return ClaudeCodeRunner(model=args.model)
+
+
 def _eval(args) -> None:
     from . import evals
-    from .agents import ClaudeCodeRunner
 
     dsn = os.environ.get("PALLAS_EVAL_DATABASE_URL")
     if not dsn:
@@ -260,8 +290,8 @@ def _eval(args) -> None:
     os.environ["PALLAS_DATABASE_URL"] = dsn
     instructions = args.instructions.read_text() if args.instructions else None
 
-    def runner(_service):
-        return ClaudeCodeRunner(model=args.model)
+    def runner(service):
+        return _runner(args, service)
 
     def say(line: str) -> None:
         print(line, file=sys.stderr, flush=True)
@@ -529,9 +559,19 @@ def _run(args) -> None:
         case "jobs":
             _show(service.list_jobs(_person(args), status=args.status))
         case "run-jobs":
-            from .agents import ClaudeCodeRunner, run_queued
+            from .agents import run_queued
 
-            _show(run_queued(service, ClaudeCodeRunner(model=args.model), args.limit))
+            _show(run_queued(service, _runner(args, service), args.limit))
+        case "agents":
+            import anthropic
+
+            from .agents.runners import DEFAULT_MODEL, sync_managed_agents
+
+            _show(
+                sync_managed_agents(
+                    service, anthropic.Anthropic(), model=args.model or DEFAULT_MODEL
+                )
+            )
         case "serve":
             from .tools import build_server, principal_from_env
 
