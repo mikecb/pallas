@@ -94,11 +94,18 @@ class IngestMixin:
 
     def _view_ingest(self, r: Reader, job: dict[str, Any]) -> dict[str, Any]:
         """One section of the source as extracted, page by page, and the
-        references already taken from the sections before it."""
+        references already taken from other sections: those a person has
+        accepted and those still waiting for one."""
         record, section, text = self._section(r, job)
-        earlier = [
+        iid = job["context"]["ingest_id"]
+        earlier = {
             q["ref"] for _, q in r.list("requirement", where={"source_id": record["source_id"]})
-        ]
+        }
+        for _, p in r.list("proposal", where={"state": "open"}):
+            change = p["change"]
+            if change["type"] == "add_requirements" and change["ingest_id"] == iid:
+                if change["section"] != job["context"]["section"]:
+                    earlier |= {q["ref"] for q in change["requirements"]}
         return {
             "source": {k: record["source"][k] for k in ("name", "version", "publisher")},
             "section": {
@@ -148,7 +155,16 @@ class IngestMixin:
                         f"to {section['last_page']}",
                         f"{where}.page",
                     )
-                for part, field in ((body, "text"), (title, "title"), (ref, "ref")):
+                notes = str(q.get("notes") or "").strip() or None
+                parent = str(q.get("parent_ref") or "").strip() or None
+                if parent == ref:
+                    raise PallasError(
+                        "invalid_input", f"{ref} cannot sit under itself", f"{where}.parent_ref"
+                    )
+                parts = [(body, "text"), (title, "title"), (ref, "ref")]
+                if notes:
+                    parts.append((notes, "notes"))
+                for part, field in parts:
                     share = ingest.containment(text, part)
                     if share < VERBATIM:
                         raise PallasError(
@@ -162,7 +178,8 @@ class IngestMixin:
                         "ref": ref,
                         "title": title,
                         "text": body,
-                        "parent_ref": q.get("parent_ref") or None,
+                        "notes": notes,
+                        "parent_ref": parent,
                         "page": page,
                     }
                 )
@@ -207,11 +224,25 @@ class IngestMixin:
         by_ref = {q["ref"]: rid for rid, q in have.items()}
         touched: dict[str, dict[str, Any]] = {}
         roots = list(source["roots"])
+
+        def held(rid: str) -> dict[str, Any]:
+            if rid not in touched:
+                touched[rid] = dict(have[rid])
+            return touched[rid]
+
+        def loops(child: str, parent: str) -> bool:
+            up: str | None = parent
+            while up is not None:
+                if up == child:
+                    return True
+                up = (touched.get(up) or have[up])["parent_id"]
+            return False
+
+        added = []
         for q in change["requirements"]:
             rid = catalog.requirement_id(src, q["ref"])
             if rid in have or rid in touched:
                 continue  # the first accepted wins; a section may overlap the last
-            parent = by_ref.get(q["parent_ref"]) if q["parent_ref"] else None
             touched[rid] = {
                 "source_id": src,
                 "ref": q["ref"],
@@ -220,9 +251,13 @@ class IngestMixin:
                 "title": q["title"],
                 "level": "control",
                 "class": None,
-                "parent_id": parent,
+                "parent_id": None,
+                # Kept until the parent is held: it may be in a section that
+                # is accepted later.
+                "parent_ref": q["parent_ref"],
                 "children": [],
                 "text": q["text"] if keep else None,
+                "notes": q.get("notes") if keep else None,
                 "guidance": None,
                 "text_withheld": not keep,
                 "withdrawn": False,
@@ -231,12 +266,30 @@ class IngestMixin:
                 "page": q["page"],
             }
             by_ref[q["ref"]] = rid
-            if parent is None:
-                roots.append(rid)
-            else:
-                above = touched.get(parent) or dict(have[parent])
-                above["children"] = [*above["children"], rid]
-                touched[parent] = above
+            roots.append(rid)
+            added.append(rid)
+        # Put each requirement under its parent: the new ones under parents
+        # already held, and ones held without a parent under a parent that
+        # has just arrived.
+        new_refs = {touched[rid]["ref"] for rid in added}
+        waiting = [
+            rid for rid, q in have.items() if rid in roots and q.get("parent_ref") in new_refs
+        ]
+        for rid in [*added, *waiting]:
+            parent = by_ref.get(held(rid)["parent_ref"] or "")
+            if parent is None or loops(rid, parent):
+                continue
+            held(rid)["parent_id"] = parent
+            held(parent)["children"] = [*held(parent)["children"], rid]
+            roots.remove(rid)
+
+        def order(rid: str) -> tuple[int, list[tuple[int, int | str]]]:
+            q = touched.get(rid) or have[rid]
+            return q.get("page") or 0, ingest.ref_order(q["ref"])
+
+        for q in touched.values():
+            q["children"] = sorted(q["children"], key=order)
         ops = [Op(op="put", kind="requirement", id=i, data=d) for i, d in touched.items()]
+        roots = sorted(roots, key=order)
         ops.append(Op(op="put", kind="source", id=src, data=source | {"roots": roots}))
         return ops

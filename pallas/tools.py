@@ -594,10 +594,12 @@ def build_server(
     ) -> dict:
         """Hand in your split of the section into requirements. Each has
         `ref` (the publisher's reference, as printed), `text` (its words,
-        copied as written), `page`, and optionally `title` and `parent_ref`.
-        Every one is checked against the section and the call is refused,
-        naming the requirement, if its wording is not the publisher's or its
-        page is outside the section. What passes becomes a proposal for a
+        copied as written), `page`, and optionally `title`, `notes` (the
+        publisher's notes on it, copied as written) and `parent_ref` (the
+        reference it sits under, whichever section that one is in). Every
+        one is checked against the section and the call is refused, naming
+        the requirement, if its wording is not the publisher's or its page
+        is outside the section. What passes becomes a proposal for a
         person."""
         return call(service.submit_requirements, ME, requirements, rationale, idempotency_key)
 

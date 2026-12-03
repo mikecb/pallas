@@ -80,6 +80,7 @@ def requirements(
             "parent_id": parent,
             "children": [],
             "text": oscal.statement_text(item.parts, params) if keep else None,
+            "notes": None,
             "guidance": oscal.guidance_text(item.parts, params) if keep else None,
             "text_withheld": not keep,
             "withdrawn": oscal.prop(item.props, "status") == "withdrawn",

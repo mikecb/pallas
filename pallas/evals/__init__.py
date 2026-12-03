@@ -285,6 +285,12 @@ def _score_ingest(service: Service, scenario: dict[str, Any], job_id: str) -> li
     for ref, phrase in want.get("excludes", {}).items():
         text = taken.get(ref, {}).get("text", "")
         checks.append((f"{ref} leaves out '{phrase}'", ref in taken and phrase not in text))
+    for ref, parent in want.get("parents", {}).items():
+        got = taken.get(ref, {}).get("parent_ref")
+        checks.append((f"{ref} sits under {parent}", got == parent))
+    for ref, phrase in want.get("notes", {}).items():
+        notes = taken.get(ref, {}).get("notes") or ""
+        checks.append((f"{ref} carries the note '{phrase}'", phrase in notes))
     return checks
 
 
