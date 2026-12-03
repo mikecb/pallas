@@ -14,7 +14,7 @@ from .store import Reader
 GOVERNANCE = "governance"
 AUDIT = "audit"
 # A service that may read one feed. Granted to the identity its token names.
-FEED_READERS = {"reader:acknowledgements"}
+FEED_READERS = {"reader:acknowledgements", "reader:expected-controls"}
 ROLES = {GOVERNANCE, AUDIT} | FEED_READERS
 
 # The decider of anything no person owns yet.

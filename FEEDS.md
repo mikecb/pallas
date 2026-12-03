@@ -1,13 +1,14 @@
 # Pallas — Feeds
 
-Status: draft v0.2 · 2026-12-02 · companion to [DESIGN.md](DESIGN.md),
+Status: draft v0.3 · 2026-12-03 · companion to [DESIGN.md](DESIGN.md),
 [STACK.md](STACK.md) and [FEED-CONVENTION.md](FEED-CONVENTION.md)
 
 Pallas publishes three feeds. This document is what a reader is written
 against. Schema version 1 below is a draft until the first reader exists. Built so
-far: the snapshot of the acknowledgements feed, printed by `pallas feed
-acknowledgements`. The HTTP endpoints, the change logs and the other two
-feeds are not built.
+far: the expected-controls feed, snapshot and change log, over HTTP and by
+`pallas feed expected-controls`, without its OSCAL export (2.6); and the
+snapshot of the acknowledgements feed. The acknowledgements' change log and
+the criticality-tiers feed are not built.
 
 | Feed | Says | Readers |
 |---|---|---|
@@ -234,6 +235,36 @@ active common controls and sub-controls, and one profile per system
 selecting the sub-controls expected of it, with provenance, basis and
 exception carried as properties in Pallas's namespace. It has no change log
 and no cursor. The siblings read the JSON Lines feed, not this.
+
+### 2.6 As built
+
+- Both endpoints are served by `pallas web`, to a service granted the role
+  `reader:expected-controls`. `as_of` and `known_at` are taken on the
+  snapshot; `limit` and `after` on the changes. `schema` other than 1 is
+  refused with 400. Responses are gzipped when the reader accepts it.
+- The header of a change log carries `kind: "changes"` and the `after` it
+  was asked for, in place of `cursor`; a snapshot's header also carries
+  `known_at`, or `null`.
+- A record is the row Pallas stores for the key, as derived (STACK 5.3a),
+  with `since_cursor` added. Each provenance path also carries the date it
+  applies from and whether it is provisional on its own, and a path by
+  rule carries `scoping.ids`: every rule that put the source in scope, of
+  which `scoping.id` is the first. `provisional_because` is a list of
+  attributes, or `null`.
+- Each change in the log is one row opened, changed or closed by one
+  ledger entry, and its `cursor` is that entry's position. One entry can
+  write many rows, so several lines can share a cursor; a response never
+  ends inside an entry, and may run past `limit` to finish one. Ask again
+  from the end line's cursor while `more` is true.
+- A change of wording, owner or common-control name is a `changed` line
+  for every system the sub-control is expected of, since the record
+  carries them.
+- `cause.kind` is one of `adoption`, `catalog`, `control`, `correction`,
+  `document`, `entity`, `mapping` and `scoping`; `cause.detail` is a line
+  for a person. `exception` is not yet a cause: exceptions are not built,
+  and `exception` is always `null`.
+- `effective_to` on a closed line is the day the row was closed.
+- The OSCAL export (2.5) is not built.
 
 ## 3. Acknowledgements
 

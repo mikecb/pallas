@@ -88,7 +88,8 @@ scoping is built; derivation of expected controls is not.
   The tool interface over HTTP takes a bearer token and makes each call as
   whoever it names. A web view lets a person read a document, accept it,
   and approve a version in person, which needs a sign-in from the last 15
-  minutes. The acknowledgements feed is served to a service granted it.
+  minutes. The feeds of expected controls (snapshot and changes) and of
+  acknowledgements (snapshot) are served to a service granted each.
 - **The tool interface.** Over the Model Context Protocol, on stdio or
   HTTP, each call made as the person the agent acts for. An agent can
   read and search the record, map requirements, propose changes to controls
@@ -120,7 +121,7 @@ scoping is built; derivation of expected controls is not.
   shows what a hypothetical change would do, writing nothing.
 - **Roles.** A governance function, set up once by a person.
 
-Not built yet: the feed of expected controls, exceptions, the connectors that read indexed documents and the directory,
+Not built yet: exceptions, the feed of criticality tiers, the OSCAL export of expected controls, the connectors that read indexed documents and the directory,
 the Catalog and Audit agents (which need Nomos's catalog and audits),
 delivery of the outbox, and a worker to run jobs on a schedule.
 
@@ -407,6 +408,15 @@ governance function has granted it:
 uv run pallas grant-role --as alice --to svc-nomos --role reader:acknowledgements \
     --rationale "Nomos checks acceptance"
 curl -H "Authorization: Bearer $TOKEN" https://governance.example.com/feeds/acknowledgements/snapshot
+```
+
+The expected controls are read the same way, with `reader:expected-controls`:
+a snapshot first, then the changes after the cursor it gave.
+
+```sh
+curl -H "Authorization: Bearer $TOKEN" https://governance.example.com/feeds/expected-controls/snapshot
+curl -H "Authorization: Bearer $TOKEN" "https://governance.example.com/feeds/expected-controls/changes?after=184223"
+uv run pallas feed expected-controls --after 184223      # the same, at the command line
 ```
 
 What it looks like, with a small made-up example (`scripts/screenshots.py`

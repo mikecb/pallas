@@ -372,8 +372,12 @@ they live in a module derivation does not import, and a test asserts it (11).
   `link_entity`, `set_entity_fact`, `add_sub_control` and
   `retire_sub_control`; `publish_document`, `retire_document` and
   `grant_exception` are refused for now. Proposals do not yet show it.
-- **Not yet:** the feed endpoint (the rows and ledger entries it will
-  serve exist), exceptions, the effect on expected controls in a proposal,
+- **The feed** (FEEDS 2, 2.6) serves the rows as they are, with the
+  position of the entry that last wrote each; the change log is the
+  `expected_controls_derived` entries after a cursor. A snapshot is read
+  in one repeatable-read transaction, so its rows and its cursor agree.
+  At 2,000 systems a snapshot of 3,000 records takes about 0.13 s.
+- **Not yet:** exceptions, the effect on expected controls in a proposal,
   and a retired document whose retirement takes effect later: its
   statements stop counting as soon as the retirement is approved.
 
