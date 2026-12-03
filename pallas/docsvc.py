@@ -1019,6 +1019,7 @@ class DocumentsMixin:
                     for i, d in live.items()
                     if d["kind"] == "standard" and i not in implemented
                 ],
+                "systems_unscoped": self._unscoped(r, source_id, document_id),
                 "reviews_overdue": [
                     brief(i) | {"due": d["next_review"]}
                     for i, d in live.items()
@@ -1030,7 +1031,6 @@ class DocumentsMixin:
             **gaps,
             # Gaps that need what is not built yet.
             "not_yet_reported": [
-                "unscoped systems",
                 "statements that conflict",
                 "controls unbound or partial",
                 "statements widely deviated from",

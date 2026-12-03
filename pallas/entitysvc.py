@@ -16,9 +16,10 @@ import json
 import re
 from typing import Any
 
-from . import authority
+from . import authority, scoping
 from .authority import AUDIT, DECIDED_BY_GOVERNANCE, GOVERNANCE
 from .model import Op, PallasError, Principal
+from .scoping import RESULT
 from .store import Reader, new_id
 
 FACT_NAME = re.compile(r"[a-z][a-z0-9_]{0,62}")
@@ -183,10 +184,7 @@ class EntitiesMixin:
                     },
                     "facts": facts,
                     "systems_operated": systems,
-                    # Scoping rules are not built yet. When they are, every
-                    # rule that reads a changed fact is listed here with what
-                    # it would then decide for each of these systems.
-                    "rules_reading_these_facts": None,
+                    **self._entity_effect(tx, entity_id, before, facts),
                 },
             }
             result = {
@@ -203,6 +201,50 @@ class EntitiesMixin:
                 idempotency_key=idempotency_key,
             )
         return result | {"ledger_ref": [entry.id]}
+
+    def _entity_effect(
+        self, r: Reader, entity_id: str, before: dict[str, Any], facts: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        """Every scoping rule that reads a changed fact, and what it would then
+        decide for each system the entity operates (DESIGN 4.5)."""
+        changed = {f"entity.{f['fact']}" for f in facts}
+        reading = [
+            (rid, rule)
+            for rid, rule in r.list("scoping_rule")
+            if changed & set(scoping.validate(rule["condition"]))
+        ]
+        after_facts = {k: v for k, v in before["facts"].items()}
+        for f in facts:
+            if f["after"] is None:
+                after_facts.pop(f["fact"], None)
+            else:
+                after_facts[f["fact"]] = {"value": f["after"]}
+        now = {"id": entity_id, **before}
+        then = {"id": entity_id, **before, "facts": after_facts}
+        effect = []
+        for sid, link in r.list("entity_link"):
+            system = r.get("system", sid)
+            if link["entity_id"] != entity_id or system is None:
+                continue
+            for rid, rule in reading:
+                was = scoping.evaluate(rule["condition"], system, now).value
+                will = scoping.evaluate(rule["condition"], system, then).value
+                if was != will:
+                    effect.append(
+                        {
+                            "system_id": sid,
+                            "rule_id": rid,
+                            "before": RESULT[was],
+                            "after": RESULT[will],
+                        }
+                    )
+        return {
+            "rules_reading_these_facts": [
+                {"rule_id": rid, "applies": x["applies"], "in_words": scoping.words(x["condition"])}
+                for rid, x in reading
+            ],
+            "scoping_that_would_change": effect,
+        }
 
     def list_entity_changes(self, principal: Principal) -> list[dict[str, Any]]:
         """Drafted changes waiting for a person in the governance function."""
@@ -302,6 +344,7 @@ class EntitiesMixin:
             if done := tx.entry_for_key(principal.id, idempotency_key):
                 return done.payload["result"]
             self._within_job(tx, principal, "propose_entity_link", system_id)
+            self._system(tx, system_id)  # a system Pallas has read from the catalog
             standing = tx.get("entity_link", system_id)
             if standing and standing["entity_id"] == entity_id:
                 raise PallasError("conflict", f"{system_id} is already linked to {entity_id}")

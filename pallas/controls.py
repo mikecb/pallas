@@ -11,10 +11,13 @@ from .authority import DECIDED_BY_GOVERNANCE, GOVERNANCE
 from .catalog import slug
 from .crosswalks import Crosswalk, Relationship, norm_ref
 from .model import Op, PallasError, Principal
+from .scoping import words
 from .store import Reader, Transaction, new_id
 
 RELATIONSHIPS = set(get_args(Relationship))
 TYPES = {"preventive", "detective", "responsive"}
+# Records of a norm that keep who decided them, and on which proposal.
+DECIDED_NORMS = {"scoping_rule", "scoping_decision"}
 
 
 def _hash(*parts: str) -> str:
@@ -41,6 +44,10 @@ def requirement_body(q: dict[str, Any]) -> str:
     return " ".join(x for x in (q["ref"], q["title"], q["text"]) if x)
 
 
+def _target(applies: dict[str, str]) -> str:
+    return applies.get("source_key") or applies["document_id"]
+
+
 def describe_change(change: dict[str, Any]) -> str:
     """One line saying what a proposed change would do."""
     kind = change["type"]
@@ -54,6 +61,18 @@ def describe_change(change: dict[str, Any]) -> str:
     if kind == "link_entity":
         was = f", in place of {change['replaces']}" if change["replaces"] else ""
         return f"Record that {change['entity_id']} operates {change['system_id']}{was}"
+    if kind == "scoping_rule":
+        target = _target(change["applies"])
+        if change["retire"]:
+            return f"Retire scoping rule {change['rule_id']} for {target}"
+        verb = "Change" if change["before"] else "Add"
+        return f"{verb} scoping rule {change['rule_id']}: {target} applies where {words(change['condition'])}"
+    if kind == "scoping_decision":
+        target = _target(change["applies"])
+        if change["in_scope"] is None:
+            return f"Withdraw the decision on {target} for {change['system_id']}"
+        does = "applies" if change["in_scope"] else "does not apply"
+        return f"Decide that {target} {does} to {change['system_id']}"
     if kind == "create_document":
         d = change["data"]
         return f"Start the {d['kind']} '{d['title']}' ({d['key']}), owner {d['owner']}"
@@ -258,6 +277,7 @@ class ControlsMixin:
             self._document_change_ops,
             self._ingest_change_ops,
             self._entity_change_ops,
+            self._scoping_change_ops,
         ):
             if (ops := special(tx, change)) is not None:
                 return ops
@@ -650,6 +670,17 @@ class ControlsMixin:
             authority.require_decider(tx, principal, p["decides"])
             state = "accepted" if decision == "accept" else "rejected"
             ops = self._change_ops(tx, p["change"]) if decision == "accept" else []
+            # A norm records who decided it and on what proposal.
+            ops = [
+                op.model_copy(
+                    update={
+                        "data": op.data | {"decided_by": principal.id, "proposal_id": proposal_id}
+                    }
+                )
+                if op.op == "put" and op.kind in DECIDED_NORMS
+                else op
+                for op in ops
+            ]
             ops.append(
                 Op(
                     op="put",

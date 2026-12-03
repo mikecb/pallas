@@ -33,14 +33,30 @@ Differences from the catalogue below, as built:
 - `draft_document_approval` returns the command a person types to commit,
   `pallas approve`. With the web view running, the approver finds it under
   Approvals; the tool does not yet return that link.
-- `draft_entity_change` shows each fact before and after and the systems
-  the entity operates. It cannot yet show the rules that read a fact or the
-  what-if, because scoping rules are not built. It returns the command a
+- `draft_entity_change` shows each fact before and after, the systems the
+  entity operates, every scoping rule that reads a changed fact, and each
+  rule's answer for each of those systems that would change. The what-if
+  on expected controls waits for derivation. It returns the command a
   person in the governance function types to commit, `pallas
   commit-entity-change`; in the web view the change is under Approvals.
-- `propose_entity_link` takes the evidence as words. It cannot check that
-  the system exists until the catalog is read. No platform role is offered
-  it yet: the Catalog agent, which will be, waits for Nomos's catalog.
+- `propose_entity_link` takes the evidence as words, and refuses a system
+  not read from the catalog. No platform role is offered it yet: the
+  Catalog agent is not built.
+- `list_systems`, `get_system`, `get_scoping`, `propose_scoping_rule` and
+  `propose_scoping_decision` are built, and `list_scoping_rules`, which
+  lists the rules in force with how each evaluates today. A rule's
+  `applies` is a source (by any version's identifier; it holds for
+  whichever version is adopted) or a document. A decision's reasoning is
+  the proposal's `rationale`, and `in_scope` null withdraws one.
+  `propose_scoping_rule` returns how the rule would evaluate over the
+  catalog today; the effect on expected controls waits for derivation, as
+  do `get_system`'s counts of expected controls and exceptions. Results are
+  worked out when asked for, from the inputs as of the date asked about;
+  they are not stored. No platform role is offered the two proposing tools
+  yet.
+- `list_gaps` reports `systems_unscoped`: each active system and each
+  adopted source, or source or document a rule names, that no rule or
+  decision settles.
 - `list_entities` is for the governance function and audit; to anyone else
   it answers not found.
 - Six platform roles exist: Mapping, Review, Ingest, Watch, Impact and
