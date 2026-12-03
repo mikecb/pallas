@@ -55,6 +55,13 @@ def _words(text: str) -> list[str]:
     return re.findall(r"[^\W_]+", _MARK.sub(" ", text).lower())
 
 
+def ref_order(ref: str) -> list[tuple[int, int | str]]:
+    """A key that puts references in the publisher's order: 9.2 before 9.10."""
+    return [
+        (0, int(p)) if p.isdigit() else (1, p) for p in re.findall(r"\d+|[^\W\d_]+", ref.lower())
+    ]
+
+
 GAP = 60  # words a page break may put in the middle of a clause: a footer and a header
 RUN = 3  # the shortest run of words that counts as copied
 PIECES = 4  # a clause may be interrupted this many times less one

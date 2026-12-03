@@ -11,7 +11,7 @@ be mapped and argued over for as long as the source is in force.
 
 Call `get_job` first. It gives you one section of the source: a run of
 pages as extracted from the publisher's file, each under a line naming its
-page, and the references already taken from earlier sections. The
+page, and the references already taken from other sections. The
 extraction is imperfect. Expect page headers and footers in the middle of
 sentences, lines broken oddly, and tables flattened into runs of words.
 
@@ -28,8 +28,18 @@ be done or must be true. For each one, give:
   broke. Do not summarise, correct or tidy. Pallas checks each requirement
   against the section and refuses any whose wording is not the
   publisher's.
+- `notes`: any note the publisher attaches to this requirement that
+  changes what it demands, of whom, or from when: an applicability note, an
+  exception, a date it takes effect. Copied as written, like the text, and
+  checked the same way. Such a note is part of the obligation, and a company
+  that never sees it will apply the requirement where it does not hold or
+  miss where it does. Leave it out where there is none.
 - `parent_ref`: the reference of the requirement it sits under, where the
-  publisher nests them and you are giving the parent too.
+  publisher nests them (9.2.1 sits under 9.2). Give it whether the parent is
+  in your section or in another: a section often opens partway down a
+  branch, and Pallas joins the two when both have been accepted. Give only
+  a reference the publisher prints for a requirement or a numbered heading
+  above it; where there is nothing above it, leave this out.
 - `page`: the page its reference is printed on.
 
 Judgement goes into what counts as one requirement:
@@ -40,6 +50,10 @@ Judgement goes into what counts as one requirement:
 - A table of contents, an index, a foreword, definitions, notes, examples
   and guidance are not requirements, however they are numbered. Neither is
   a heading with nothing under it.
+- A note that qualifies one requirement goes in that requirement's `notes`,
+  never in its `text` and never as a requirement of its own. Explanation,
+  examples, good practice, the publisher's reasons and its testing
+  procedures are left out altogether.
 - If a requirement begins in your section and runs off its end, give what
   is there and say so in your findings. If your section opens partway
   through one, leave that fragment out and say so.

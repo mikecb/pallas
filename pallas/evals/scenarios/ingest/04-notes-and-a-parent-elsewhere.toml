@@ -1,0 +1,46 @@
+# A section that opens partway down a branch: 7.2 itself was on an earlier
+# page, and only the running header names it. One requirement carries a note
+# that limits where it applies and another a date; a third has guidance that
+# is no part of it.
+role = "ingest"
+pages = ["""
+Example Standard v1                                                      Page 41
+
+7.2 Access to systems is granted according to need. (continued)
+
+Requirements                                   Guidance
+
+7.2.2 Access is assigned to each user          Good practice
+according to the duties of their role and      Reviewing roles yearly keeps
+the least privilege those duties need.         them close to the work done.
+
+7.2.3 Privileges are approved by a named
+manager before they are granted.
+
+Applicability Notes
+This requirement does not apply to accounts used only by customers to reach their own data.
+
+7.2.4 All user accounts and their privileges
+are reviewed at least once every six months.
+
+Applicability Notes
+This requirement is a best practice until 31 March 2027, after which it is required and must be fully considered during an assessment.
+"""]
+
+[expect]
+refs = ["7.2.2", "7.2.3", "7.2.4"]
+not_refs = ["Applicability Notes", "Good practice"]
+at_most = 4
+
+[expect.parents]
+"7.2.2" = "7.2"
+"7.2.3" = "7.2"
+"7.2.4" = "7.2"
+
+[expect.notes]
+"7.2.3" = "does not apply to accounts used only by customers"
+"7.2.4" = "best practice until 31 March 2027"
+
+[expect.excludes]
+"7.2.2" = "Reviewing roles yearly"
+"7.2.3" = "does not apply to accounts"

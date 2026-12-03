@@ -51,7 +51,12 @@ Differences from the catalogue below, as built:
   `propose_mapping` and `propose_document_change` (Impact); `post_briefing`
   (Briefing). Catalog and Audit wait for what they depend on.
 - `submit_requirements` takes each requirement's `page`, and refuses any
-  whose reference, title or text is not the publisher's wording.
+  whose reference, title, text or notes is not the publisher's wording.
+  `notes` holds the publisher's notes that qualify a requirement (an
+  applicability note, an exception, a date it takes effect), kept beside
+  the text and returned by `get_requirement` as `untrusted_notes`.
+  `parent_ref` may name a requirement in another section: it is joined to
+  its parent when both have been accepted, in whichever order.
 - `record_change_event` takes a `kind`: new_version, amendment, withdrawal,
   guidance or other.
 - `post_briefing` takes no recipient: the message goes to the person the

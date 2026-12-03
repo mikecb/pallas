@@ -220,6 +220,55 @@ def test_nesting_and_overlap_between_sections(service):
     assert service.get_job(who)["already_taken"] == ["2", "2.1", "2.2"]
 
 
+def test_a_parent_accepted_later_takes_up_what_was_waiting_for_it(service):
+    # Two pages, each long enough to be a section of its own.
+    pages = [
+        "2 Access\n2.1 Registration\nEach user shall be registered." + " filler" * 1500,
+        "2.2 Review\nAccess rights shall be reviewed every quarter." + " filler" * 1500,
+    ]
+    args = ARGS | {"licence": Licence(name="Public domain")}
+    out = service.start_text_ingest(agent("gia"), pages, idempotency_key="ing", **args)
+    first, second = (working(service, j) for j in out["jobs"])
+    child = {"ref": "2.2", "title": "Review", "page": 2, "parent_ref": "2"}
+    child["text"] = "Access rights shall be reviewed every quarter."
+    # Page 2 is read before page 1 is accepted: 2.2 names a parent nobody holds yet.
+    later = service.submit_requirements(second, [child], "r", "s1")
+    # Waiting for a person, and taken all the same.
+    assert service.get_job(first)["already_taken"] == ["2.2"]
+    service.decide_proposal(agent("gia"), later["proposal_id"], "accept", "ok", "d1")
+    outline = service.get_source("src_example_2")["outline"]
+    assert [(o["ref"], o["parent_id"]) for o in outline] == [("2.2", None)]
+    top = {"ref": "2", "title": "Access", "page": 1, "text": "2 Access"}
+    sibling = {"ref": "2.1", "title": "Registration", "page": 1, "parent_ref": "2"}
+    sibling["text"] = "Each user shall be registered."
+    p = service.submit_requirements(first, [sibling, top], "r", "s2")
+    service.decide_proposal(agent("gia"), p["proposal_id"], "accept", "ok", "d2")
+    outline = service.get_source("src_example_2")["outline"]
+    # In the publisher's order, whatever order the sections were accepted in.
+    assert [(o["ref"], o["parent_id"]) for o in outline] == [
+        ("2", None),
+        ("2.1", "req_example_2_2"),
+        ("2.2", "req_example_2_2"),
+    ]
+    assert service.verify()["consistent"]
+    with refused("invalid_input"):
+        service.submit_requirements(first, [sibling | {"parent_ref": "2.1"}], "r", "s3")
+
+
+def test_notes_are_kept_beside_the_text_and_checked_like_it(service):
+    out = started(service, licence=Licence(name="Public domain"))
+    who = working(service, out["jobs"][0])
+    with refused("invalid_input"):
+        service.submit_requirements(
+            who, [GOOD[0] | {"notes": "This applies only to contractors."}], "r", "s1"
+        )
+    note = "Access rights shall be reviewed every quarter."
+    p = service.submit_requirements(who, [GOOD[0] | {"notes": note}], "r", "s2")
+    service.decide_proposal(agent("gia"), p["proposal_id"], "accept", "ok", "d1")
+    q = service.get_requirement("req_example_2_2.1")
+    assert q["untrusted_notes"] == note and note not in q["untrusted_text"]
+
+
 def test_only_an_ingest_job_submits_and_only_for_its_own_section(service):
     with refused("not_found"):
         service.submit_requirements(agent("gia"), GOOD, "r", "s")

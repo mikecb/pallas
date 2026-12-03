@@ -334,8 +334,13 @@ In order of preference:
    ISO standard. If tables and numbering come out wrong it is replaced by a
    layout-aware extractor that runs locally (Docling and pdfplumber are the
    candidates), so that licensed text stays inside the company. As built,
-   pypdf is in use and no real standard has yet been put through it. Pages are
-   not sent to a model to be read.
+   pypdf is in use, and a dozen pages of PCI DSS 4.0.1 have been put through
+   it and no more. Pages are not sent to a model to be read. A requirement
+   carries the publisher's notes that qualify it (PCI DSS's applicability
+   notes) apart from its text. Sections are read independently, so a
+   requirement names its parent by reference and is joined to it when both
+   have been accepted, in either order; until then it stands at the top of
+   the outline.
 
 The third is where errors will come from: tables, footnotes and numbering
 do not survive extraction reliably. Ingestion from PDF is therefore never

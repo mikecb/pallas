@@ -372,6 +372,7 @@ class Service(
             "incorporated_into": q["incorporated_into"],
             "related": q["related"],
             "untrusted_text": q["text"],
+            "untrusted_notes": q.get("notes"),
             "untrusted_guidance": q["guidance"],
             "text_withheld": q["text_withheld"],
             "children": [{"id": cid, "ref": c["ref"], "title": c["title"]} for cid, c in children],
