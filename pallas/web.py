@@ -134,8 +134,8 @@ sign-in from the last {{ fresh_minutes }} minutes; you will be asked to sign in 
 <ul>{% if not c.shows.new and c.shows.name.after != c.shows.name.before %}<li>Renamed to {{ c.shows.name.after }}</li>{% endif %}
 {% if c.shows.parent_id.after != c.shows.parent_id.before %}<li>Its parent becomes {{ c.shows.parent_id.after }}</li>{% endif %}
 {% for f in c.shows.facts %}<li>{{ f.fact|replace("_", " ") }}:
- {% if f.before is not none %}<span class="removed">{{ f.before }}</span>{% endif %}
- {% if f.after is not none %}<span class="added">{{ f.after }}</span>{% else %}no longer held{% endif %}</li>{% endfor %}</ul>
+ {% if f.before is not none %}<span class="removed">{{ f.before|fact }}</span>{% endif %}
+ {% if f.after is not none %}<span class="added">{{ f.after|fact }}</span>{% else %}no longer held{% endif %}</li>{% endfor %}</ul>
 <p>It operates {{ c.shows.systems_operated|length }} systems. What applies to them is not yet worked out from these facts.</p>{% endif %}
 <p>{% if not c.stale %}<form class="inline" method="post" action="/entity-changes/{{ c.id }}">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="approve">
@@ -191,6 +191,13 @@ def create_app(
     verifier = verifier or OidcVerifier(settings)
     secure = settings.public_url.startswith("https://")
     env = Environment(loader=DictLoader(TEMPLATES), autoescape=select_autoescape(default=True))
+    env.filters["fact"] = lambda v: (
+        ("yes" if v else "no")
+        if isinstance(v, bool)
+        else ", ".join(v)
+        if isinstance(v, list)
+        else v
+    )
     # Raw HTML in a document is shown as text, never as markup (STACK 10).
     markdown = MarkdownIt("commonmark", {"html": False})
 

@@ -335,6 +335,22 @@ uv run pallas grant-role --as alice --to svc-nomos --role reader:acknowledgement
 curl -H "Authorization: Bearer $TOKEN" https://governance.example.com/feeds/acknowledgements/snapshot
 ```
 
+What it looks like, with a small made-up example (`scripts/screenshots.py`
+makes these):
+
+**What is waiting on you**
+
+![What is waiting on the person signed in](docs/screenshots/home.png)
+
+**Approving in person**: a change to a legal entity, and a new version of a
+policy shown exactly as it will be published.
+
+![A change to a legal entity and a new version of a policy, each to be approved in person](docs/screenshots/approvals.png)
+
+**Reading and accepting a policy**
+
+![A published policy, with the button to accept it](docs/screenshots/document.png)
+
 ## Connect an agent
 
 The repository's `.mcp.json` lets Claude Code start the server. Say who the

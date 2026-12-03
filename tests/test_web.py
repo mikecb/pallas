@@ -295,6 +295,7 @@ def test_a_change_to_a_legal_entity_is_committed_in_person_by_governance(browser
     assert "legal entities" in browser.client.get("/").text.lower()
     page = browser.client.get("/approvals").text
     assert "New legal entity: Example Holdings plc" in page and "Listed in London." in page
+    assert "listed:" in page and ">yes<" in page and "True" not in page
     done = browser.post(f"/entity-changes/{d['entity_change_id']}", decision="approve")
     assert done.status_code == 303 and "ent_holdco" in done.headers["location"]
     [entity] = drafted.list_entities(agent("gia"))
