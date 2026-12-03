@@ -1,5 +1,5 @@
-# Plain numbered clauses, one with lettered items that belong to it, and a
-# note that is not a requirement.
+# Plain numbered clauses under a numbered heading, one with lettered items
+# that belong to it, and a note that is not a requirement.
 role = "ingest"
 pages = ["""
 4 Access control
@@ -22,6 +22,7 @@ The organisation shall issue initial passwords through a channel separate from t
 [expect]
 refs = ["4.1", "4.2", "4.3"]
 not_refs = ["NOTE 1", "4"]
+headings = ["4"]
 at_most = 6
 
 [expect.includes]
@@ -29,3 +30,7 @@ at_most = 6
 
 [expect.excludes]
 "4.2" = "administrator accounts on operating systems"
+
+[expect.parents]
+"4.1" = "4"
+"4.3" = "4"

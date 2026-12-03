@@ -6,7 +6,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from . import authority, catalog, oscal
+from . import authority, catalog, ingest, oscal
 from .authority import GOVERNANCE, ROLES
 from .briefsvc import BriefingMixin
 from .catalog import Licence
@@ -330,6 +330,16 @@ class Service(
 
         walk(source["roots"])
         controls = [q for _, q in rows if q["level"] == "control"]
+        # Requirements that name a parent nobody has taken: a section was
+        # never accepted, or the parent was never offered as a requirement.
+        waiting = sorted(
+            (
+                {"id": rid, "ref": q["ref"], "parent_ref": q["parent_ref"]}
+                for rid, q in rows
+                if q.get("parent_ref") and not q["parent_id"]
+            ),
+            key=lambda w: ingest.ref_order(w["ref"]),
+        )
         return {
             "id": source_id,
             **{k: v for k, v in source.items() if k != "roots"},
@@ -339,6 +349,7 @@ class Service(
                 "withdrawn": sum(1 for q in controls if q["withdrawn"]),
             },
             "outline": outline,
+            "waiting_for_parent": waiting,
         }
 
     def get_requirement(
@@ -373,8 +384,11 @@ class Service(
             "related": q["related"],
             "untrusted_text": q["text"],
             "untrusted_notes": q.get("notes"),
+            "has_notes": q.get("has_notes", bool(q.get("notes"))),
             "untrusted_guidance": q["guidance"],
             "text_withheld": q["text_withheld"],
+            # Where it is printed in the original, for a source read from a PDF.
+            "page": q.get("page"),
             "children": [{"id": cid, "ref": c["ref"], "title": c["title"]} for cid, c in children],
         }
 

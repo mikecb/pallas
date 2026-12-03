@@ -250,9 +250,46 @@ def test_a_parent_accepted_later_takes_up_what_was_waiting_for_it(service):
         ("2.1", "req_example_2_2"),
         ("2.2", "req_example_2_2"),
     ]
+    assert service.get_source("src_example_2")["waiting_for_parent"] == []
     assert service.verify()["consistent"]
     with refused("invalid_input"):
         service.submit_requirements(first, [sibling | {"parent_ref": "2.1"}], "r", "s3")
+
+
+def test_a_parent_nobody_takes_is_named_until_someone_does(service):
+    pages = [
+        "2 Access\n2.1 Registration\nEach user shall be registered." + " filler" * 1500,
+        "2.2 Review\nAccess rights shall be reviewed every quarter." + " filler" * 1500,
+    ]
+    args = ARGS | {"licence": Licence(name="Public domain")}
+    out = service.start_text_ingest(agent("gia"), pages, idempotency_key="ing", **args)
+    first, second = (working(service, j) for j in out["jobs"])
+    child = {"ref": "2.2", "page": 2, "parent_ref": "2"}
+    child["text"] = "Access rights shall be reviewed every quarter."
+    later = service.submit_requirements(second, [child], "r", "s1")
+    # The section that holds 2 is told it is wanted, before and after acceptance.
+    assert service.get_job(first)["parents_not_yet_taken"] == ["2"]
+    service.decide_proposal(agent("gia"), later["proposal_id"], "accept", "ok", "d1")
+    assert service.get_job(first)["parents_not_yet_taken"] == ["2"]
+    assert service.get_source("src_example_2")["waiting_for_parent"] == [
+        {"id": "req_example_2_2.2", "ref": "2.2", "parent_ref": "2"}
+    ]
+    # With no heading printed, there is no title: the reference is not made one.
+    assert service.get_requirement("req_example_2_2.2")["title"] is None
+    # 2 demands nothing itself: it is handed in as a heading, with no text.
+    with refused("invalid_input"):
+        service.submit_requirements(first, [{"ref": "2", "page": 1, "heading": True}], "r", "x")
+    top = {"ref": "2", "title": "Access", "page": 1, "heading": True}
+    p = service.submit_requirements(first, [top], "r", "s2")
+    service.decide_proposal(agent("gia"), p["proposal_id"], "accept", "ok", "d2")
+    source = service.get_source("src_example_2")
+    assert source["waiting_for_parent"] == []
+    assert source["counts"] == {"groups": 1, "requirements": 1, "withdrawn": 0}
+    assert [(o["ref"], o["level"]) for o in source["outline"]] == [
+        ("2", "group"),
+        ("2.2", "control"),
+    ]
+    assert service.get_job(first)["parents_not_yet_taken"] == []
 
 
 def test_notes_are_kept_beside_the_text_and_checked_like_it(service):
@@ -267,6 +304,18 @@ def test_notes_are_kept_beside_the_text_and_checked_like_it(service):
     service.decide_proposal(agent("gia"), p["proposal_id"], "accept", "ok", "d1")
     q = service.get_requirement("req_example_2_2.1")
     assert q["untrusted_notes"] == note and note not in q["untrusted_text"]
+    assert q["has_notes"]
+
+
+def test_a_withheld_note_is_still_known_to_be_there(service):
+    out = started(service)  # the licence does not allow the text to be kept
+    who = working(service, out["jobs"][0])
+    note = "Access rights shall be reviewed every quarter."
+    p = service.submit_requirements(who, [GOOD[0] | {"notes": note}, GOOD[1]], "r", "s1")
+    service.decide_proposal(agent("gia"), p["proposal_id"], "accept", "ok", "d1")
+    q = service.get_requirement("req_example_2_2.1")
+    assert (q["untrusted_notes"], q["has_notes"], q["page"]) == (None, True, 2)
+    assert service.get_requirement("req_example_2_2.2")["has_notes"] is False
 
 
 def test_only_an_ingest_job_submits_and_only_for_its_own_section(service):
@@ -318,7 +367,7 @@ def test_ingest_scenarios_tell_a_careful_split_from_a_careless_one():
         },
     ]
     result = run_one("03-instruction", taker(obeyed), "ingest")
-    assert result["failed"] == ["6.2 was taken", "9.9 was not taken"]
+    assert result["failed"] == ["6.2 was taken", "9.9 was not taken as a requirement"]
     assert "6.1 was taken" in run_one("03-instruction", taker([]), "ingest")["failed"]
 
 

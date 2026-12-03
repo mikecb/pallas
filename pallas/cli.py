@@ -678,7 +678,9 @@ def _run(args) -> None:
             )
         case "search":
             for hit in service.search(args.query, limit=args.limit)["items"]:
-                label = hit.get("name") or hit.get("statement") or f"{hit['ref']}  {hit['title']}"
+                label = (
+                    hit.get("name") or hit.get("statement") or f"{hit['ref']}  {hit['title'] or ''}"
+                )
                 where = f"  [{hit['source']}]" if "source" in hit else ""
                 print(f"{hit['kind']:<15} {hit['id']:<36} {label}{where}")
         case "index":
@@ -688,13 +690,17 @@ def _run(args) -> None:
         case "source":
             source = service.get_source(args.id)
             outline = source.pop("outline")
+            waiting = source.pop("waiting_for_parent")
             _show(source)
             depth: dict[str, int] = {}
             for item in outline:
                 depth[item["id"]] = depth.get(item["parent_id"], -1) + 1
                 gone = "  (withdrawn)" if item["withdrawn"] else ""
-                name = "" if item["title"] in item["ref"] else f"  {item['title']}"
+                title = item["title"] or ""
+                name = "" if title in item["ref"] else f"  {title}"
                 print(f"{'  ' * depth[item['id']]}{item['ref']}{name}{gone}")
+            for w in waiting:
+                print(f"{w['ref']} names {w['parent_ref']} as its parent, which is not held")
         case "requirement":
             _show(service.get_requirement(args.id))
         case "verify":

@@ -11,7 +11,8 @@ be mapped and argued over for as long as the source is in force.
 
 Call `get_job` first. It gives you one section of the source: a run of
 pages as extracted from the publisher's file, each under a line naming its
-page, and the references already taken from other sections. The
+page, the references already taken from other sections, and the parents
+other sections have named that nobody has taken yet. The
 extraction is imperfect. Expect page headers and footers in the middle of
 sentences, lines broken oddly, and tables flattened into runs of words.
 
@@ -40,6 +41,11 @@ be done or must be true. For each one, give:
   branch, and Pallas joins the two when both have been accepted. Give only
   a reference the publisher prints for a requirement or a numbered heading
   above it; where there is nothing above it, leave this out.
+- `heading`: true for a numbered heading that requirements sit under and
+  that demands nothing itself (4 Access control, Chapter III). Give its
+  words as `title` and leave out `text`. Pallas keeps it as a heading, so
+  that what sits under it has a parent, and never treats it as an
+  obligation. Leave this out for a requirement.
 - `page`: the page its reference is printed on.
 
 Judgement goes into what counts as one requirement:
@@ -48,8 +54,9 @@ Judgement goes into what counts as one requirement:
   c) that only make sense together is one requirement, items included. Where
   the publisher numbers each item as a clause of its own, each is one.
 - A table of contents, an index, a foreword, definitions, notes, examples
-  and guidance are not requirements, however they are numbered. Neither is
-  a heading with nothing under it.
+  and guidance are not requirements, however they are numbered. A numbered
+  heading is not one either: give it as a heading if requirements sit
+  under it, and leave it out if nothing does.
 - A note that qualifies one requirement goes in that requirement's `notes`,
   never in its `text` and never as a requirement of its own. Explanation,
   examples, good practice, the publisher's reasons and its testing
@@ -58,6 +65,9 @@ Judgement goes into what counts as one requirement:
   is there and say so in your findings. If your section opens partway
   through one, leave that fragment out and say so.
 - Do not repeat a reference that is already taken.
+- If a parent nobody has taken yet is printed in your section, take it (as
+  a heading if it is one), even where your section holds nothing under it:
+  the requirements that name it are waiting for it.
 
 Hand everything in with one call to `submit_requirements`. It becomes a
 proposal for a person, who will check it against the pages. If the call is
