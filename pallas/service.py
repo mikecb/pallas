@@ -22,6 +22,7 @@ from .jobs import JobsMixin
 from .model import Op, PallasError, Principal
 from .scopingsvc import ScopingMixin
 from .store import Reader, Store
+from .tiersvc import TiersMixin
 from .watchsvc import WatchMixin
 
 
@@ -38,6 +39,7 @@ class Service(
     ExpectedMixin,
     ExpectedFeedMixin,
     ExceptionsMixin,
+    TiersMixin,
 ):
     def __init__(self, store: Store, embedder: Embedder | None = None):
         self.store = store

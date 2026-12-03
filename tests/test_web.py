@@ -2,8 +2,10 @@
 the feed endpoint (STACK 10)."""
 
 import base64
+import io
 import json
 import time
+import zipfile
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -367,6 +369,16 @@ def test_the_expected_controls_feed_is_served_by_snapshot_and_by_cursor(browser,
     zipped = browser.client.get(snap, headers=nomos | {"Accept-Encoding": "gzip"})
     assert zipped.status_code == 200
 
+    # The same snapshot as OSCAL, in one zip.
+    oscal = "/feeds/expected-controls/oscal"
+    assert browser.client.get(oscal).status_code == 401
+    got = browser.client.get(oscal, headers=nomos)
+    assert got.status_code == 200 and got.headers["content-type"] == "application/zip"
+    with zipfile.ZipFile(io.BytesIO(got.content)) as z:
+        assert z.namelist() == ["catalog.json"]  # nothing is expected of any system yet
+    assert browser.client.get(oscal + "?as_of=someday", headers=nomos).status_code == 400
+    assert browser.client.get("/feeds/acknowledgements/oscal", headers=nomos).status_code == 403
+
 
 def test_an_exception_is_granted_in_person_by_the_controls_owner(catalog, idp):  # noqa: F811
     from tests.oscal_fixture import catalog as fixture
@@ -399,3 +411,36 @@ def test_an_exception_is_granted_in_person_by_the_controls_owner(catalog, idp): 
     done = b.post(f"/exception-decisions/{d['decision_id']}", decision="approve")
     assert done.status_code == 303 and "granted" in done.headers["location"]
     assert service.list_exceptions(person("dana"))[0]["state"] == "granted"
+
+
+def test_the_tiers_are_confirmed_in_person_and_served_as_a_feed(browser, drafted, idp):
+    from pallas.tiersvc import STARTING
+
+    b = browser
+    b.sign_in("eve")  # anyone may read them; only governance sees the form
+    page = b.client.get("/tiers").text
+    assert "starting wording" in page and "Confirm the wording" not in page
+    b.sign_in("gia")
+    page = b.client.get("/tiers").text
+    assert "Confirm the wording" in page
+    form = {t: STARTING[t] for t in STARTING} | {"rules": "The highest tier wins."}
+    done = b.post("/tiers", rationale="As DESIGN 4.4 has them", **form)
+    assert done.status_code == 303 and "tier_1%20v1" in done.headers["location"]
+    assert "starting wording" not in b.client.get("/tiers").text
+    # Sending the form again unchanged but for one tier changes that tier alone.
+    done = b.post("/tiers", rationale="Plainer", **(form | {"tier_3": "Anything else."}))
+    assert "tier_3%20v2" in done.headers["location"] and "tier_1" not in done.headers["location"]
+    # Changing them needs a sign-in from the last few minutes.
+    b.now += 3600
+    stale = b.post("/tiers", rationale="Later", **(form | {"tier_3": "Anything at all."}))
+    assert stale.headers["location"].startswith("/login?fresh=1&next=/tiers")
+
+    nomos = {"Authorization": f"Bearer {idp.token(email='svc-nomos')}"}
+    snap = "/feeds/criticality-tiers/snapshot"
+    assert b.client.get(snap, headers=nomos).status_code == 403
+    drafted.grant_role(person("gia"), "svc-nomos", "reader:criticality-tiers", "Nomos", "g3")
+    lines = [json.loads(x) for x in b.client.get(snap, headers=nomos).text.splitlines()]
+    assert [x["tier"] for x in lines[1:-1]] == ["tier_1", "tier_2", "tier_3"]
+    assert lines[3]["definition"] == "Anything else." and lines[3]["version"] == 2
+    got = b.client.get("/feeds/criticality-tiers/changes?after=0", headers=nomos)
+    assert [json.loads(x)["type"] for x in got.text.splitlines()].count("change") == 4

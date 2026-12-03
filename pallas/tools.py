@@ -65,6 +65,7 @@ TIERS = {
     "propose_entity_link": "write",
     "draft_entity_change": "draft",
     "list_systems": "read",
+    "list_criticality_tiers": "read",
     "get_system": "read",
     "get_scoping": "read",
     "list_scoping_rules": "read",
@@ -514,6 +515,15 @@ def build_server(
                 )
             }
         )
+
+    @server.tool()
+    def list_criticality_tiers(as_of: str | None = None) -> dict:
+        """The three criticality tiers and the wording of each, as an owner
+        should read them before asserting one in Nomos. `confirmed` is false
+        while they are still the starting wording, not yet confirmed by the
+        governance function; `pending` lists wording confirmed to take
+        effect later."""
+        return call(lambda: service.list_criticality_tiers(_when(as_of, "as_of")))
 
     @server.tool()
     def get_system(system_id: str, as_of: str | None = None) -> dict:

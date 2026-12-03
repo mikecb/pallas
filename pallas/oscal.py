@@ -1,4 +1,5 @@
-"""The parts of OSCAL Pallas reads (STACK 6.3): the catalog model.
+"""The parts of OSCAL Pallas reads and writes (STACK 6.3): the catalog model,
+and NIST's schemas for the catalogs and profiles it reads or writes.
 
 OSCAL is an exchange format here, not the storage model. These classes hold a
 catalog long enough to turn it into requirements, and ignore what Pallas does
@@ -18,7 +19,11 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .model import PallasError
 
-SCHEMA = "oscal_catalog_schema_1.2.3.json"
+OSCAL_VERSION = "1.2.3"
+SCHEMAS = {
+    "catalog": f"oscal_catalog_schema_{OSCAL_VERSION}.json",
+    "profile": f"oscal_profile_schema_{OSCAL_VERSION}.json",
+}
 
 
 class _Model(BaseModel):
@@ -105,9 +110,18 @@ _Validator = jsonschema.validators.extend(jsonschema.Draft7Validator, {"pattern"
 
 
 @cache
-def _validator() -> jsonschema.Draft7Validator:
-    schema = json.loads(resources.files("pallas.schemas").joinpath(SCHEMA).read_text())
-    return _Validator(schema)
+def _validator(model: str = "catalog") -> jsonschema.Draft7Validator:
+    name = SCHEMAS[model]
+    return _Validator(json.loads(resources.files("pallas.schemas").joinpath(name).read_text()))
+
+
+def first_error(doc: Any, model: str) -> str | None:
+    """Where and why a document is not a valid OSCAL `model`, or None."""
+    error = next(iter(_validator(model).iter_errors(doc)), None)
+    if error is None:
+        return None
+    where = "/".join(str(p) for p in error.absolute_path) or "(top level)"
+    return f"at {where}: {error.message}"
 
 
 def parse_catalog(raw: bytes) -> Catalog:
@@ -116,12 +130,8 @@ def parse_catalog(raw: bytes) -> Catalog:
         doc = json.loads(raw)
     except ValueError as e:
         raise PallasError("invalid_input", f"not JSON: {e}", "file") from e
-    error = next(iter(_validator().iter_errors(doc)), None)
-    if error is not None:
-        where = "/".join(str(p) for p in error.absolute_path) or "(top level)"
-        raise PallasError(
-            "invalid_input", f"not a valid OSCAL catalog at {where}: {error.message}", "file"
-        )
+    if (error := first_error(doc, "catalog")) is not None:
+        raise PallasError("invalid_input", f"not a valid OSCAL catalog {error}", "file")
     return Catalog.model_validate(doc["catalog"])
 
 
