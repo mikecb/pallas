@@ -15,7 +15,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import Counter
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 from . import scoping
@@ -171,9 +171,16 @@ class ExpectedMixin:
         subs: dict[str, list[tuple[str, dict[str, Any]]]] = {}
         for scid, s in r.list("sub_control", as_of=as_of):
             subs.setdefault(s["common_control_id"], []).append((scid, s))
+        systems = dict(r.list("system", as_of=as_of))
+        people = {
+            o["email"].lower(): o["person"]
+            for s in systems.values()
+            if (o := s.get("owner") or {}).get("email") and o.get("person")
+        }
         return World(
             scene=self._scene(r, as_of),
-            systems=dict(r.list("system", as_of=as_of)),
+            systems=systems,
+            people=people,
             adopted=adopted,
             selected=selected,
             documents=documents,
@@ -253,24 +260,10 @@ class ExpectedMixin:
 
     # --- reading -----------------------------------------------------------------------
 
-    def _describe_row(self, r: Reader, row: dict[str, Any], as_of=None) -> dict[str, Any]:
-        sub = r.get("sub_control", row["sub_control_id"], as_of=as_of) or {}
-        cc = r.get("common_control", row["common_control_id"], as_of=as_of) or {}
-        return {
-            "sub_control": {
-                "id": row["sub_control_id"],
-                "statement": sub.get("statement"),
-                "type": sub.get("type"),
-                "relevant_kinds": sub.get("relevant_kinds"),
-                "owner": cc.get("owner"),
-            },
-            "common_control": {"id": row["common_control_id"], "name": cc.get("name")},
-            "basis": row["basis"],
-            "effective_from": row["effective_from"],
-            "provisional": row["provisional"],
-            "provisional_because": row["provisional_because"] or None,
-            "exception": row["exception"],
-            "paths": len(row["provenance"]),
+    @staticmethod
+    def _describe_row(row: dict[str, Any]) -> dict[str, Any]:
+        return {k: v for k, v in row.items() if k not in ("system_id", "provenance")} | {
+            "paths": len(row["provenance"])
         }
 
     def list_expected_controls(
@@ -287,9 +280,9 @@ class ExpectedMixin:
             self._system(r, system_id, as_of)
             rows = self._held(r, [system_id], as_of)
             out = [
-                self._describe_row(r, row, as_of)
+                self._describe_row(row)
                 for _, row in sorted(rows.items())
-                if (common_control_id is None or row["common_control_id"] == common_control_id)
+                if (common_control_id is None or row["common_control"]["id"] == common_control_id)
                 and (basis is None or row["basis"] == basis)
             ]
         return {
@@ -355,7 +348,7 @@ class ExpectedMixin:
                 return {
                     "system_id": system_id,
                     "expected": True,
-                    **self._describe_row(r, row, as_of),
+                    **self._describe_row(row),
                     "provenance": [self._path_words(r, world, p, as_of) for p in row["provenance"]],
                     # The ledger position at which this row last changed (FEEDS 2.1).
                     "since_cursor": str(max(v.seq for v in current)) if current else None,
@@ -377,7 +370,7 @@ class ExpectedMixin:
                     sorted({p["why"] for p in stopped})
                 )
             elif derived and any(
-                row["common_control_id"] == sub["common_control_id"]
+                row["common_control"]["id"] == sub["common_control_id"]
                 for row in derived.rows.values()
             ):
                 why = (
@@ -556,7 +549,7 @@ class ExpectedMixin:
             gained = [
                 {
                     "sub_control_id": k,
-                    "common_control_id": v["common_control_id"],
+                    "common_control_id": v["common_control"]["id"],
                     "provenance": v["provenance"],
                 }
                 for k, v in now.rows.items()
@@ -565,7 +558,7 @@ class ExpectedMixin:
             lost = [
                 {
                     "sub_control_id": k,
-                    "common_control_id": v["common_control_id"],
+                    "common_control_id": v["common_control"]["id"],
                     "provenance": v["provenance"],
                 }
                 for k, v in old_rows.items()
@@ -839,3 +832,95 @@ class ExpectedMixin:
                 ops=[Op(op="put", kind="source_adoption", id=adoption_id, data=a | result)],
             )
         return result | {"ledger_ref": [entry.id]}
+
+
+FEED = "expected-controls"
+FEED_SCHEMA = 1
+DERIVED = "expected_controls_derived"
+MAX_LINES = 10_000
+
+
+def _stamp(at: datetime) -> str:
+    return at.astimezone(UTC).isoformat().replace("+00:00", "Z")
+
+
+class ExpectedFeedMixin:
+    """The expected-controls feed (FEEDS 2): a snapshot at a cursor, and the
+    changes after one. The records are the stored rows as they are; the
+    change log is the ledger entries that wrote them."""
+
+    def expected_controls_snapshot(
+        self, as_of: datetime | None = None, known_at: datetime | None = None
+    ) -> list[dict[str, Any]]:
+        """Every current record, consistent with the cursor in the header and
+        end lines: the changes after that cursor bring it up to date."""
+        now = self.store.clock()
+        with self.store.reader(consistent=True) as r:
+            cursor = str(r.position(known_at))
+            rows = r.versions("expected_control", as_of=as_of, known_at=known_at)
+        lines: list[dict[str, Any]] = [
+            {
+                "type": "header",
+                "feed": FEED,
+                "schema": FEED_SCHEMA,
+                "kind": "snapshot",
+                "cursor": cursor,
+                "as_of": (as_of or now).date().isoformat(),
+                "known_at": _stamp(known_at) if known_at else None,
+                "generated_at": _stamp(now),
+            }
+        ]
+        lines += [{"type": "record", **v.data, "since_cursor": str(v.seq)} for v in rows]
+        lines.append({"type": "end", "cursor": cursor, "count": len(rows), "more": False})
+        return lines
+
+    def expected_controls_changes(self, after: str, limit: int = MAX_LINES) -> list[dict[str, Any]]:
+        """The changes after a cursor, oldest first. A ledger entry is never
+        split across responses, so a response may run past `limit` to finish
+        one; `more` says whether to ask again from the end line's cursor."""
+        try:
+            start = int(after)
+        except (TypeError, ValueError):
+            raise PallasError("invalid_input", "a cursor this feed gave", "after") from None
+        if start < 0:
+            raise PallasError("invalid_input", "a cursor this feed gave", "after")
+        if not 1 <= limit <= MAX_LINES:
+            raise PallasError("invalid_input", f"between 1 and {MAX_LINES}", "limit")
+        with self.store.reader(consistent=True) as r:
+            entries = r.entries_of([DERIVED], start, limit + 1)
+        body: list[dict[str, Any]] = []
+        last, more = start, False
+        for e in entries:
+            if body and len(body) + len(e.ops) > limit:
+                more = True
+                break
+            opened = set(e.payload.get("opened", []))
+            for op in e.ops:
+                line = {
+                    "type": "change",
+                    "cursor": str(e.seq),
+                    "recorded_at": _stamp(e.recorded_at),
+                    "cause": e.payload["cause"],
+                }
+                if op.op == "put":
+                    kind = "opened" if op.id in opened else "changed"
+                    line |= {"op": kind, "record": op.data | {"since_cursor": str(e.seq)}}
+                else:
+                    system_id, _, sub_control_id = op.id.partition("|")
+                    line |= {
+                        "op": "closed",
+                        "key": {"system_id": system_id, "sub_control_id": sub_control_id},
+                        "effective_to": e.recorded_at.date().isoformat(),
+                    }
+                body.append(line)
+            last = e.seq
+        header = {
+            "type": "header",
+            "feed": FEED,
+            "schema": FEED_SCHEMA,
+            "kind": "changes",
+            "after": str(start),
+            "generated_at": _stamp(self.store.clock()),
+        }
+        end = {"type": "end", "cursor": str(last), "count": len(body), "more": more}
+        return [header, *body, end]

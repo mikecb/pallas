@@ -14,7 +14,7 @@ from .controls import ControlsMixin
 from .docsvc import DocumentsMixin
 from .embedding import Embedder, default_embedder
 from .entitysvc import EntitiesMixin
-from .expectedsvc import ExpectedMixin, select
+from .expectedsvc import ExpectedFeedMixin, ExpectedMixin, select
 from .impactsvc import ImpactMixin
 from .ingestsvc import IngestMixin
 from .jobs import JobsMixin
@@ -35,6 +35,7 @@ class Service(
     EntitiesMixin,
     ScopingMixin,
     ExpectedMixin,
+    ExpectedFeedMixin,
 ):
     def __init__(self, store: Store, embedder: Embedder | None = None):
         self.store = store

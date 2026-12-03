@@ -159,6 +159,7 @@ class ScopingMixin:
                     "recorded_at": line["recorded_at"],
                 }
             added, changed, retired = [], {}, []
+            owners_changed = False
             ops: list[Op] = []
             for system_id, record in latest.items():
                 before = held.get(system_id)
@@ -168,6 +169,10 @@ class ScopingMixin:
                 if same:
                     continue
                 ops.append(Op(op="put", kind="system", id=system_id, data=record))
+                if (before or {}).get("owner") != record.get("owner"):
+                    # Who a person is in Nomos is learnt from any system's owner,
+                    # and every expected control names its owners.
+                    owners_changed = True
                 if before is None:
                     added.append(system_id)
                 elif record.get("status") == "retired" and before.get("status") != "retired":
@@ -206,7 +211,7 @@ class ScopingMixin:
                             "kind": "catalog",
                             "detail": f"The catalog changed {len(touched)} systems",
                         },
-                        system_ids=touched,
+                        system_ids=None if owners_changed else touched,
                     )
         return result
 

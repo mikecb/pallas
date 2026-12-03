@@ -109,7 +109,11 @@ def test_nothing_is_expected_until_a_person_adopts_the_source(estate):
     row = pay[estate.any_sub]
     assert row["basis"] == "obligation" and row["effective_from"] == "2026-12-01"
     assert row["common_control"] == {"id": "cc_ac-1", "name": "Account Management"}
-    assert row["sub_control"]["owner"] == "dana" and row["exception"] is None
+    assert row["sub_control"]["owner"] == {"email": "dana", "person": None}
+    assert row["exception"] is None and row["system_owner"] == {
+        "email": "olu@example.com",
+        "person": "per_01",
+    }
     assert expected(estate, "sys_wiki") == {} and expected(estate, "sys_lab") == {}
     assert estate.get_system("sys_pay")["expected_controls"] == {
         "count": 1,
@@ -369,3 +373,117 @@ def test_derivation_reads_nothing_it_is_not_given():
     assert imported == {"scopingsvc"}
     names = {a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) for a in n.names}
     assert names <= {"annotations", "copy", "dataclass", "Any", "Scene", "scope_of", "target_key"}
+
+
+# --- the feed (FEEDS 2) ---------------------------------------------------------------------
+
+
+def records(lines):
+    assert lines[0]["type"] == "header" and lines[-1]["type"] == "end"
+    assert lines[-1]["count"] == len(lines) - 2
+    return {
+        (x["system_id"], x["sub_control"]["id"]): {k: v for k, v in x.items() if k != "type"}
+        for x in lines[1:-1]
+    }
+
+
+def replay(held, changes):
+    held = dict(held)
+    for c in changes[1:-1]:
+        if c["op"] == "closed":
+            held.pop((c["key"]["system_id"], c["key"]["sub_control_id"]))
+        else:
+            held[(c["record"]["system_id"], c["record"]["sub_control"]["id"])] = c["record"]
+    return held
+
+
+def test_a_snapshot_and_the_changes_after_its_cursor_make_the_current_snapshot(estate):
+    adopt(estate, A)
+    first = estate.expected_controls_snapshot()
+    cursor = first[0]["cursor"]
+    assert first[-1]["cursor"] == cursor and first[0]["schema"] == 1
+    [record] = records(first).values()
+    assert record["sub_control"]["statement"] == "Accounts are reviewed every quarter."
+    assert record["provenance"][0]["scoping"]["kind"] == "rule"
+    assert int(record["since_cursor"]) <= int(cursor)
+
+    # Opened by the catalog, changed by a rewording, closed by a retirement.
+    estate.sync_catalog(
+        person("gia"),
+        [line(13, "sys_wiki", "Wiki", data_kinds=attr(["cardholder"]))],
+        snapshot=False,
+    )
+    p = estate.propose_control(
+        agent("gia"),
+        {
+            "type": "reword_sub_control",
+            "sub_control_id": estate.any_sub,
+            "statement": "Accounts are reviewed monthly.",
+        },
+        "r",
+        "reword",
+    )
+    estate.decide_proposal(person("dana"), p["proposal_id"], "accept", "ok", "acc:reword")
+    estate.sync_catalog(person("gia"), [line(14, "sys_wiki", "Wiki", op="retire")], snapshot=False)
+
+    changes = estate.expected_controls_changes(cursor)
+    ops = [(c["op"], c["cause"]["kind"]) for c in changes[1:-1]]
+    assert ops == [
+        ("opened", "catalog"),
+        ("changed", "control"),
+        ("changed", "control"),
+        ("closed", "catalog"),
+    ]
+    closed = changes[-2]
+    assert closed["key"] == {"system_id": "sys_wiki", "sub_control_id": estate.any_sub}
+    assert closed["effective_to"] == "2026-12-01"
+    assert changes[-1]["more"] is False
+    now = estate.expected_controls_snapshot()
+    assert replay(records(first), changes) == records(now)
+    assert changes[-1]["cursor"] <= now[0]["cursor"]
+    # Nothing after the end: the same request again from there is empty.
+    again = estate.expected_controls_changes(changes[-1]["cursor"])
+    assert again[1:-1] == [] and again[-1]["cursor"] == changes[-1]["cursor"]
+    # Every sub-control in the feed is active and owned (FEEDS 2.4).
+    for x in records(now).values():
+        assert x["sub_control"]["owner"]["email"]
+
+
+def test_a_response_never_splits_one_change_and_says_when_there_is_more(estate):
+    adopt(estate, A)
+    estate.sync_catalog(
+        person("gia"),
+        [
+            line(13, "sys_wiki", "Wiki", data_kinds=attr(["cardholder"])),
+            line(14, "sys_lab", "Lab", data_kinds=attr(["cardholder"])),
+        ],
+        snapshot=False,
+    )
+    estate.sync_catalog(person("gia"), [line(15, "sys_lab", "Lab", op="retire")], snapshot=False)
+    everything = estate.expected_controls_changes("0")
+    assert [c["op"] for c in everything[1:-1]] == ["opened", "opened", "opened", "closed"]
+    first = estate.expected_controls_changes("0", limit=2)
+    # The adoption's one line, then the catalog read's two would pass the limit.
+    assert [c["op"] for c in first[1:-1]] == ["opened"] and first[-1]["more"] is True
+    rest = estate.expected_controls_changes(first[-1]["cursor"], limit=2)
+    assert [c["op"] for c in rest[1:-1]] == ["opened", "opened"] and rest[-1]["more"] is True
+    last = estate.expected_controls_changes(rest[-1]["cursor"], limit=2)
+    assert [c["op"] for c in last[1:-1]] == ["closed"] and last[-1]["more"] is False
+    one = estate.expected_controls_changes("0", limit=1)  # one change bigger than the limit
+    assert len(one) == 3 and one[-1]["more"] is True
+    with refused("invalid_input"):
+        estate.expected_controls_changes("tomorrow")
+
+
+def test_a_snapshot_can_be_taken_as_it_was_known_at_a_past_moment(estate):
+    adopt(estate, A)
+    then = estate.store.clock()
+    before = estate.expected_controls_snapshot()
+    estate.sync_catalog(
+        person("gia"),
+        [line(13, "sys_wiki", "Wiki", data_kinds=attr(["cardholder"]))],
+        snapshot=False,
+    )
+    told = estate.expected_controls_snapshot(known_at=then)
+    assert records(told) == records(before) and told[0]["cursor"] == before[0]["cursor"]
+    assert len(records(estate.expected_controls_snapshot())) == 2

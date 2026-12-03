@@ -16,11 +16,14 @@ import time
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
+from datetime import UTC, datetime
 
 from jinja2 import DictLoader, Environment, select_autoescape
 from markdown_it import MarkdownIt
 from markupsafe import Markup
 from starlette.applications import Starlette
+from starlette.middleware import Middleware
+from starlette.middleware.gzip import GZipMiddleware
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, RedirectResponse, Response
 from starlette.routing import Route
@@ -482,9 +485,9 @@ def create_app(
 
     # --- feeds ---
 
-    async def feed_snapshot(request: Request):
-        """A feed's snapshot as JSON Lines, to a service the governance
-        function has granted that feed (FEEDS 1)."""
+    def feed_reader(request: Request) -> Response | None:
+        """Refuse a request for a feed unless it carries a token naming a
+        service granted that feed. A person's browser session is no grant."""
         name = request.path_params["feed"]
         scheme, _, token = request.headers.get("authorization", "").partition(" ")
         try:
@@ -498,11 +501,52 @@ def create_app(
         with service.store.reader() as r:
             if f"reader:{name}" not in roles(r, reader):
                 return Response(status_code=403)
-        lines = service.acknowledgement_feed()
+        if request.query_params.get("schema", "1") != "1":
+            return Response("schema 1 is the only one served\n", status_code=400)
+        return None
+
+    def ndjson(lines: list[dict]) -> Response:
         body = "".join(json.dumps(line) + "\n" for line in lines)
         return Response(
             body, media_type="application/x-ndjson", headers={"Cache-Control": "no-store"}
         )
+
+    def moment(request: Request, name: str) -> datetime | None:
+        value = request.query_params.get(name)
+        if value is None:
+            return None
+        try:
+            at = datetime.fromisoformat(value)
+        except ValueError:
+            raise PallasError("invalid_input", "an ISO 8601 date or time", name) from None
+        return at if at.tzinfo else at.replace(tzinfo=UTC)
+
+    async def feed_snapshot(request: Request):
+        """A feed's snapshot as JSON Lines (FEEDS 1)."""
+        if refused := feed_reader(request):
+            return refused
+        try:
+            if request.path_params["feed"] == "acknowledgements":
+                return ndjson(service.acknowledgement_feed())
+            as_of, known_at = moment(request, "as_of"), moment(request, "known_at")
+            return ndjson(service.expected_controls_snapshot(as_of, known_at))
+        except PallasError as e:
+            return Response(f"{e.field}: {e.message}\n", status_code=400)
+
+    async def feed_changes(request: Request):
+        """A feed's changes after a cursor as JSON Lines (FEEDS 1.3)."""
+        if refused := feed_reader(request):
+            return refused
+        if request.path_params["feed"] != "expected-controls":
+            return Response(status_code=404)  # its change log is not built
+        try:
+            limit = int(request.query_params.get("limit", 10_000))
+            after = request.query_params.get("after")
+            return ndjson(service.expected_controls_changes(after, limit))
+        except ValueError:
+            return Response("limit: a whole number\n", status_code=400)
+        except PallasError as e:
+            return Response(f"{e.field}: {e.message}\n", status_code=400)
 
     return Starlette(
         routes=[
@@ -527,9 +571,11 @@ def create_app(
                 methods=["POST"],
             ),
             Route("/feeds/{feed}/snapshot", feed_snapshot),
+            Route("/feeds/{feed}/changes", feed_changes),
             Route("/login", login),
             Route("/callback", callback),
             Route("/logout", logout),
             Route("/static/app.css", stylesheet),
-        ]
+        ],
+        middleware=[Middleware(GZipMiddleware, minimum_size=1024)],
     )

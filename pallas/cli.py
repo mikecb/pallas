@@ -242,8 +242,10 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--source")
     p.add_argument("--document")
     p.add_argument("--full", action="store_true", help="list every gap, not just the counts")
-    p = command("feed", "print a feed's snapshot as JSON Lines")
-    p.add_argument("name", choices=["acknowledgements"])
+    p = command("feed", "print a feed's snapshot, or its changes, as JSON Lines")
+    p.add_argument("name", choices=["acknowledgements", "expected-controls"])
+    p.add_argument("--after", help="expected-controls: the changes after this cursor")
+    p.add_argument("--as-of", dest="as_of", help="expected-controls: the snapshot on a date")
 
     p = command(
         "import-text", "read a source from a PDF or text file, for agents to split", who=True
@@ -717,7 +719,16 @@ def _run(args) -> None:
             gaps = service.list_gaps(args.source, args.document)
             _show(gaps if args.full else gaps["counts"])
         case "feed":
-            for line in service.acknowledgement_feed():
+            if args.name == "acknowledgements":
+                lines = service.acknowledgement_feed()
+            elif args.after is not None:
+                lines = service.expected_controls_changes(args.after)
+            else:
+                as_of = (
+                    datetime.fromisoformat(args.as_of).replace(tzinfo=UTC) if args.as_of else None
+                )
+                lines = service.expected_controls_snapshot(as_of)
+            for line in lines:
                 print(json.dumps(line))
         case "import-text":
             from . import ingest

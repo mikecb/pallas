@@ -54,6 +54,8 @@ class World:
     controls: dict[str, dict[str, Any]]
     # common control id -> its sub-controls, as (id, sub-control)
     subs: dict[str, list[tuple[str, dict[str, Any]]]]
+    # email -> Nomos's identifier for the person, where the catalog has given it
+    people: dict[str, str]
 
     def copy(self) -> World:
         return copy.deepcopy(self)
@@ -76,6 +78,13 @@ def relevant(sub: dict[str, Any], system: dict[str, Any]) -> bool:
     kinds = sub.get("relevant_kinds")
     classes = {c.get("class") for c in system.get("composition") or []}
     return not kinds or not classes or bool(classes & set(kinds))
+
+
+def person(world: World, email: str | None) -> dict[str, Any] | None:
+    """A person as the feeds give one (FEEDS 1.7)."""
+    if not email:
+        return None
+    return {"email": email, "person": world.people.get(email.lower())}
 
 
 def _scoping_ref(system_id: str, scope: dict[str, Any]) -> dict[str, Any]:
@@ -181,13 +190,19 @@ def derive(world: World, system_id: str) -> Derived:
                 )
                 stopped.append(path | {"why": why})
                 continue
-            for sid, _ in reached:
+            for sid, sub in reached:
                 row = rows.setdefault(
                     sid,
                     {
                         "system_id": system_id,
-                        "sub_control_id": sid,
-                        "common_control_id": ccid,
+                        "sub_control": {
+                            "id": sid,
+                            "statement": sub["statement"],
+                            "type": sub["type"],
+                            "relevant_kinds": sub.get("relevant_kinds") or None,
+                            "owner": person(world, cc.get("owner")),
+                        },
+                        "common_control": {"id": ccid, "name": cc["name"]},
                         "provenance": [],
                     },
                 )
@@ -206,9 +221,10 @@ def derive(world: World, system_id: str) -> Derived:
         row["provisional_because"] = (
             sorted({a for p in paths for a in p["provisional_because"]})
             if row["provisional"]
-            else []
+            else None
         )
         row["exception"] = None  # exceptions are not built yet (DESIGN 5.4)
+        row["system_owner"] = person(world, (system.get("owner") or {}).get("email"))
     return Derived(dict(sorted(rows.items())), sorted(stopped, key=_path_key), scopes)
 
 

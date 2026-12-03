@@ -265,7 +265,14 @@ def test_the_feed_is_served_to_a_service_granted_it_and_to_nobody_else(browser, 
     assert lines[0]["type"] == "header" and lines[0]["feed"] == "acknowledgements"
     assert lines[-1] == {"type": "end", "cursor": lines[0]["cursor"], "count": 4, "more": False}
     assert {x["person"]["email"] for x in lines[1:-1]} == {p["email"] for p in PEOPLE}
-    assert browser.client.get("/feeds/expected-controls/snapshot", headers=nomos).status_code == 404
+    # A grant is for one feed.
+    assert browser.client.get("/feeds/expected-controls/snapshot", headers=nomos).status_code == 403
+    assert browser.client.get("/feeds/no-such-feed/snapshot", headers=nomos).status_code == 404
+    # The acknowledgements' change log is not built.
+    assert (
+        browser.client.get("/feeds/acknowledgements/changes?after=0", headers=nomos).status_code
+        == 404
+    )
 
 
 def test_the_web_view_will_not_start_without_its_secrets(drafted, idp):
@@ -328,3 +335,33 @@ def test_a_source_is_adopted_in_person_by_governance_seeing_what_it_would_do(bro
     assert done.status_code == 303 and A in done.headers["location"]
     assert next(s for s in drafted.list_sources() if s["id"] == A)["state"] == "adopted"
     assert "Nothing is waiting for you" in browser.client.get("/approvals").text
+
+
+def test_the_expected_controls_feed_is_served_by_snapshot_and_by_cursor(browser, drafted, idp):
+    from tests.oscal_fixture import catalog as fixture
+    from tests.test_controls import A, adopt, ingest
+
+    ingest(drafted, fixture(), "a")
+    adopt(drafted, A)
+    nomos = {"Authorization": f"Bearer {idp.token(email='svc-nomos')}"}
+    snap = "/feeds/expected-controls/snapshot"
+    assert browser.client.get(snap).status_code == 401
+    assert browser.client.get(snap, headers=nomos).status_code == 403
+    drafted.grant_role(person("gia"), "svc-nomos", "reader:expected-controls", "Nomos", "g2")
+    got = browser.client.get(snap, headers=nomos)
+    assert got.status_code == 200 and got.headers["content-type"].startswith("application/x-ndjson")
+    lines = [json.loads(x) for x in got.text.splitlines()]
+    assert lines[0]["feed"] == "expected-controls" and lines[0]["kind"] == "snapshot"
+    assert lines[-1] == {"type": "end", "cursor": lines[0]["cursor"], "count": 0, "more": False}
+
+    changes = f"/feeds/expected-controls/changes?after={lines[0]['cursor']}"
+    got = browser.client.get(changes, headers=nomos)
+    assert [json.loads(x)["type"] for x in got.text.splitlines()] == ["header", "end"]
+    assert browser.client.get(snap + "?schema=2", headers=nomos).status_code == 400
+    assert browser.client.get(snap + "?as_of=someday", headers=nomos).status_code == 400
+    bad = "/feeds/expected-controls/changes?after=x"
+    assert browser.client.get(bad, headers=nomos).status_code == 400
+    # A grant is for one feed: this one does not reach the acknowledgements.
+    assert browser.client.get("/feeds/acknowledgements/snapshot", headers=nomos).status_code == 403
+    zipped = browser.client.get(snap, headers=nomos | {"Accept-Encoding": "gzip"})
+    assert zipped.status_code == 200

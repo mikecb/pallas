@@ -180,6 +180,44 @@ class Reader:
         self._cur.execute(f"{sql} ORDER BY {order}", params)
         return [(r[0], r[1]) for r in self._cur.fetchall()]
 
+    def versions(
+        self,
+        kind: str,
+        *,
+        where: dict[str, Any] | None = None,
+        as_of: datetime | None = None,
+        known_at: datetime | None = None,
+    ) -> list[Version]:
+        """As `list`, but each record with its row: the ledger position that
+        wrote it is what a feed calls `since_cursor`."""
+        when, args = self._when(as_of, known_at)
+        sql = f"SELECT {_VERSION_COLS} FROM record WHERE kind = %s{when}"
+        params: list[Any] = [kind, *args]
+        if where:
+            sql += " AND data @> %s"
+            params.append(Jsonb(where))
+        self._cur.execute(f"{sql} ORDER BY id", params)
+        return [_version(r) for r in self._cur.fetchall()]
+
+    def position(self, known_at: datetime | None = None) -> int:
+        """The last ledger position written, or written by `known_at`."""
+        if known_at is None:
+            self._cur.execute("SELECT coalesce(max(seq), 0) FROM ledger")
+        else:
+            self._cur.execute(
+                "SELECT coalesce(max(seq), 0) FROM ledger WHERE recorded_at <= %s", (known_at,)
+            )
+        return self._cur.fetchone()[0]
+
+    def entries_of(self, types: list[str], after: int, limit: int) -> list[Entry]:
+        """Ledger entries of the given types after a position, in order."""
+        self._cur.execute(
+            f"SELECT {_ENTRY_COLS} FROM ledger WHERE seq > %s AND type = ANY(%s)"
+            " ORDER BY seq LIMIT %s",
+            (after, types, limit),
+        )
+        return [_entry(r) for r in self._cur.fetchall()]
+
     def history(self, kind: str, id: str) -> list[Version]:
         """Every version ever held of one thing, oldest belief first."""
         self._cur.execute(
@@ -363,8 +401,12 @@ class Store:
             yield Transaction(cur, self.clock)
 
     @contextmanager
-    def reader(self) -> Iterator[Reader]:
+    def reader(self, consistent: bool = False) -> Iterator[Reader]:
+        """Reads. `consistent` sees one moment throughout, as a feed's
+        snapshot must: every entry up to its cursor and none after."""
         with self._connect() as conn, conn.cursor() as cur:
+            if consistent:
+                cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             yield Reader(cur, self.clock)
 
     def entries(self, after: int = 0) -> list[Entry]:
