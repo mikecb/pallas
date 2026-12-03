@@ -143,6 +143,13 @@ feed and its OSCAL export, and the feed of criticality tiers are built.
   worst of its sub-controls. Results never change what is expected. Two
   are governance gaps: a control no machine checks, or checks only in
   part, and a statement most of its systems deviate from.
+- **Audits.** The governance function opens an audit for a period, its
+  sources and systems, and its auditors. The package holds the documents
+  in force, scoping, each system's expected controls with Nomos's results
+  cited across the period, exceptions, acknowledgements and what changed,
+  and lists what the results cannot answer for. An auditor's evidence
+  requests go to the control's owner, who answers with where the evidence
+  is held.
 - **The worker.** What Pallas does on a clock: reading Nomos's catalog,
   lapsing exceptions, reading the watch list, queueing reviews and
   briefings, running agents' jobs, publishing to Git, refreshing the
@@ -150,7 +157,7 @@ feed and its OSCAL export, and the feed of criticality tiers are built.
   when due, one worker at a time, and a failed task stops no other.
 
 Not built yet: the connectors that read indexed documents and the directory,
-the Catalog and Audit agents, and audit packages.
+the Catalog and Audit agents, and the web view's pages for audits.
 
 ## Run it
 
@@ -358,6 +365,20 @@ uv run pallas request-exception sys_... sc_... --as sam@example.com --until 2027
 uv run pallas draft-exception-decision exc_... grant --as dana --rationale "Agreed"
 uv run pallas commit-exception-decision exd_... --as dana
 uv run pallas lapse-exceptions                 # daily: exceptions past their end lapse
+```
+
+The governance function opens an audit; its auditors read the package and
+ask for evidence, which the control's owner answers:
+
+```sh
+uv run pallas draft-audit --as alice --name "PCI DSS 2026" --from 2026-01-01 --to 2026-12-31 \
+    --source src_... --system sys_... --auditor ann@audit.example --rationale "Annual"
+uv run pallas commit-audit aud_... --as alice
+uv run pallas audit-package aud_... --as ann@audit.example --out package.json
+uv run pallas raise-evidence-request aud_... sys_... --sub-control sc_... \
+    --as ann@audit.example --request "The Q4 access review" --rationale "Sampled"
+uv run pallas answer-evidence-request evr_... --as dana \
+    --reference https://... --rationale "Signed off on 2026-12-15"
 ```
 
 ## Platform agents

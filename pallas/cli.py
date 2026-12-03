@@ -258,6 +258,37 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("decision_id")
     command("lapse-exceptions", "lapse exceptions past their end; run daily")
 
+    p = command("draft-audit", "as the governance function, prepare an audit", who=True)
+    p.add_argument("--name", required=True)
+    p.add_argument("--from", dest="period_from", required=True, help="YYYY-MM-DD")
+    p.add_argument("--to", dest="period_to", required=True, help="YYYY-MM-DD")
+    p.add_argument("--source", action="append", required=True)
+    p.add_argument("--system", action="append", required=True)
+    p.add_argument("--auditor", action="append", required=True, help="an auditor's email")
+    p.add_argument("--rationale", required=True)
+    for verb, what in (("commit", "open"), ("decline", "decline"), ("close", "close")):
+        command(f"{verb}-audit", f"{what} an audit, in person", who=True).add_argument("audit_id")
+    command("audits", "the audits you can read", who=True)
+    p = command("audit-package", "an audit's package, as JSON", who=True)
+    p.add_argument("audit_id")
+    p.add_argument("--as-of", dest="as_of", help="a date in the audit's period")
+    p.add_argument("--out", type=Path, help="write it to this file")
+    p = command("evidence-requests", "evidence requests you can see", who=True)
+    p.add_argument("--audit")
+    p.add_argument("--state", choices=["open", "answered"])
+    p.add_argument("--mine", action="store_true", help="only those you must answer")
+    p = command("raise-evidence-request", "as an auditor, ask for evidence", who=True)
+    p.add_argument("audit_id")
+    p.add_argument("system_id")
+    p.add_argument("--sub-control", dest="sub_control")
+    p.add_argument("--control")
+    p.add_argument("--request", required=True)
+    p.add_argument("--rationale", required=True)
+    p = command("answer-evidence-request", "answer a request routed to you", who=True)
+    p.add_argument("request_id")
+    p.add_argument("--reference", required=True, help="where the evidence is held")
+    p.add_argument("--rationale", required=True, help="your note to the auditor")
+
     p = command("propose-scoping-rule", "propose when a source or document applies", who=True)
     p.add_argument("--source")
     p.add_argument("--document")
@@ -812,6 +843,66 @@ def _run(args) -> None:
             _show(service.decline_exception_decision(_person(args), args.decision_id))
         case "lapse-exceptions":
             _show(service.lapse_exceptions())
+        case "draft-audit":
+            key = f"cli:audit:{args.name}:{args.period_from}:{args.period_to}"
+            _show(
+                service.draft_audit(
+                    Principal(id=args.as_, human=False),
+                    name=args.name,
+                    period_from=args.period_from,
+                    period_to=args.period_to,
+                    source_ids=args.source,
+                    system_ids=args.system,
+                    auditors=args.auditor,
+                    rationale=args.rationale,
+                    idempotency_key=key,
+                )
+            )
+        case "commit-audit":
+            _show(service.commit_audit(_person(args), args.audit_id))
+        case "decline-audit":
+            _show(service.decline_audit(_person(args), args.audit_id))
+        case "close-audit":
+            _show(service.close_audit(_person(args), args.audit_id))
+        case "audits":
+            _show(service.list_audits(_person(args)))
+        case "audit-package":
+            package = service.get_audit_package(_person(args), args.audit_id, args.as_of)
+            if args.out:
+                args.out.write_text(json.dumps(package, indent=1, default=str) + "\n")
+                _show(package["counts"])
+            else:
+                _show(package)
+        case "evidence-requests":
+            _show(
+                service.list_evidence_requests(
+                    _person(args), args.audit, args.state, args.as_ if args.mine else None
+                )
+            )
+        case "raise-evidence-request":
+            key = f"cli:evr:{args.audit_id}:{args.system_id}:{args.request}"
+            _show(
+                service.raise_evidence_request(
+                    _person(args),
+                    args.audit_id,
+                    system_id=args.system_id,
+                    sub_control_id=args.sub_control,
+                    common_control_id=args.control,
+                    request=args.request,
+                    rationale=args.rationale,
+                    idempotency_key=key,
+                )
+            )
+        case "answer-evidence-request":
+            _show(
+                service.answer_evidence_request(
+                    _person(args),
+                    args.request_id,
+                    reference=args.reference,
+                    rationale=args.rationale,
+                    idempotency_key=f"cli:answer:{args.request_id}",
+                )
+            )
         case "scoping":
             _show(
                 service.get_scoping(

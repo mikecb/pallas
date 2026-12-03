@@ -466,7 +466,52 @@ unknown, partial, conforms (DESIGN 8.3).
   None is queued while a review of the document waits, and none twice for
   the same results: a finding the owner judged and left is not raised
   again until the results change.
-- **Not yet:** audit packages.
+
+### 5.4b Audits, as built
+
+`pallas/auditsvc.py`, DESIGN 6.2.
+
+- **Opening.** The governance function drafts an audit (`draft_audit`):
+  a name, a period of whole days, the sources it is against, the systems
+  in it, and the auditors by email. A person in the governance function
+  opens it (`pallas commit-audit`), declines it, or later closes it. All
+  three are human-only, and each is a ledger entry.
+- **Who reads it.** The governance function and audit read every audit.
+  An auditor reads an audit that names them, while it is open, and only
+  through the audit's tools; to anyone else an audit is not found.
+- **The package.** `get_audit_package` assembles, at one cursor:
+  - each version of a policy or standard in force at some time in the
+    period, with its statements, who approved it and when;
+  - the scoping rules for the audit's sources and for documents, and the
+    decisions about its systems, with their reasoning;
+  - each system's expected controls that one of the audit's sources
+    reaches, as of a day in the period (`as_of`, the last day or today by
+    default), each with the requirements behind it, any exception, the
+    result as of that day with its evidence cited, and every result held
+    at some time in the period;
+  - exceptions granted that were in force in the period;
+  - each acceptance of a document in the package made by the period's
+    end;
+  - what began or ended in the period for its systems: expected
+    controls, exceptions and scoping decisions, each with the ledger
+    position that wrote it.
+- **What results cannot answer.** `to_answer_by_hand` lists each control
+  that is unbound or partial now, was unknown, unbound or partial at some
+  time in the period, has no result, or had none read at the period's
+  start. Results are dated from when Pallas read them, so a control first
+  read during the period says so.
+- **Evidence requests.** An auditor raises one against a system in the
+  audit and a sub-control or common control. It is routed to the common
+  control's owner (a sub-control has none of its own), or to the
+  governance function where there is no owner, and appears in their
+  `list_my_actions`. The owner, or the governance function, answers with
+  a reference to where the evidence is held and a note; Pallas keeps the
+  reference, never the evidence. A request is answered once; nothing is
+  raised or answered in an audit that is not open.
+- **Not yet:** the Audit agent; the web view's pages for audits; keeping
+  an auditor's token to the audit's tools alone (today an auditor is
+  refused what is restricted, but could read what any employee can); and
+  the package as a downloadable bundle.
 
 ## 6. Reading the outside world
 

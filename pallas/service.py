@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Any
 
 from . import authority, catalog, ingest, oscal
+from .auditsvc import AuditsMixin
 from .authority import GOVERNANCE, ROLES
 from .briefsvc import BriefingMixin
 from .catalog import Licence
@@ -44,6 +45,7 @@ class Service(
     TiersMixin,
     NotifyMixin,
     ResultsMixin,
+    AuditsMixin,
 ):
     def __init__(self, store: Store, embedder: Embedder | None = None):
         self.store = store
@@ -186,7 +188,7 @@ class Service(
             }
             for c in self.list_entity_changes(principal)
         ]
-        exceptions = self._exception_actions(principal)
+        exceptions = self._exception_actions(principal) | self._audit_actions(principal)
         adoptions = [
             {
                 "adoption_id": a["id"],

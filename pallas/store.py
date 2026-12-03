@@ -200,6 +200,27 @@ class Reader:
         self._cur.execute(f"{sql} ORDER BY id", params)
         return [_version(r) for r in self._cur.fetchall()]
 
+    def during(
+        self,
+        kind: str,
+        start: datetime,
+        end: datetime,
+        *,
+        where: dict[str, Any] | None = None,
+    ) -> list[Version]:
+        """Every version now believed of a kind that applied at some moment
+        in [start, end), oldest first: what held across a period."""
+        sql = (
+            f"SELECT {_VERSION_COLS} FROM record WHERE kind = %s"
+            " AND effective && tstzrange(%s, %s) AND upper_inf(recorded)"
+        )
+        params: list[Any] = [kind, start, end]
+        if where:
+            sql += " AND data @> %s"
+            params.append(Jsonb(where))
+        self._cur.execute(f"{sql} ORDER BY id, lower(effective)", params)
+        return [_version(r) for r in self._cur.fetchall()]
+
     def position(self, known_at: datetime | None = None) -> int:
         """The last ledger position written, or written by `known_at`."""
         if known_at is None:
