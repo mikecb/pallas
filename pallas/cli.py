@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import sys
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -334,6 +335,13 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--limit", type=int, help="at most this many jobs")
     p = command("queue-reviews", "a review job for each document coming due", who=True)
     p.add_argument("--within-days", type=int, default=30)
+    p = command("worker", "run what is due on the clock, then again every so often")
+    p.add_argument("--interval", type=float, default=60.0, help="seconds between ticks")
+    p.add_argument("--once", action="store_true", help="one tick, then stop")
+    p.add_argument("--only", action="append", help="only this task; may be repeated")
+    p.add_argument("--force", action="store_true", help="run the tasks whether due or not")
+    command("worker-status", "the worker's tasks: how often each runs, and when it last did")
+    command("deliver", "post waiting notifications to their webhooks")
     p = command("jobs", "platform agents' jobs and what each wrote", who=True)
     p.add_argument("--status")
     p = command(
@@ -392,19 +400,15 @@ BACKENDS = ["claude-code", "claude-api", "managed-agents"]
 
 def _runner(args, service):
     """The runner a command asked for."""
-    if args.backend == "claude-api":
-        from .agents.runners import DEFAULT_MODEL, ClaudeApiRunner
+    from .agents import make_runner
 
-        return ClaudeApiRunner(
-            service, model=args.model or DEFAULT_MODEL, effort=getattr(args, "effort", "high")
-        )
-    if args.backend == "managed-agents":
-        from .agents.runners import ManagedAgentsRunner
-
-        return ManagedAgentsRunner(service, max_cost_usd=getattr(args, "max_cost", 5.0))
-    from .agents import ClaudeCodeRunner
-
-    return ClaudeCodeRunner(model=args.model)
+    return make_runner(
+        args.backend,
+        service,
+        model=args.model,
+        effort=getattr(args, "effort", "high"),
+        max_cost=getattr(args, "max_cost", 5.0),
+    )
 
 
 def _eval(args) -> None:
@@ -915,6 +919,23 @@ def _run(args) -> None:
             _show(service.queue_mapping_jobs(_person(args), args.source_id, args.limit))
         case "queue-reviews":
             _show(service.queue_review_jobs(_person(args), args.within_days))
+        case "worker":
+            from . import worker
+
+            while True:
+                done = worker.tick(service, only=args.only, force=args.force)
+                if done:
+                    print(json.dumps({"at": datetime.now(UTC).isoformat(), **done}, default=str))
+                    sys.stdout.flush()
+                if args.once:
+                    break
+                time.sleep(args.interval)
+        case "worker-status":
+            from . import worker
+
+            _show(worker.status(service))
+        case "deliver":
+            _show(service.deliver())
         case "jobs":
             _show(service.list_jobs(_person(args), status=args.status))
         case "run-jobs":

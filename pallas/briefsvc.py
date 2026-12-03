@@ -32,7 +32,7 @@ class BriefingMixin:
         """A briefing job for each person who has something waiting and has
         not been written to in the last so many days."""
         with self.store.reader() as r:
-            self._require(r, principal, GOVERNANCE)
+            self._require_or_platform(r, principal, GOVERNANCE)
             people = {e for e, _ in r.list("person")}
             for _, d in r.list("document"):
                 people |= {d["owner"], d.get("approver")}

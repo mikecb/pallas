@@ -18,8 +18,9 @@ from .exceptionsvc import ExceptionsMixin
 from .expectedsvc import ExpectedFeedMixin, ExpectedMixin, select
 from .impactsvc import ImpactMixin
 from .ingestsvc import IngestMixin
-from .jobs import JobsMixin
+from .jobs import PLATFORM, JobsMixin
 from .model import Op, PallasError, Principal
+from .notify import NotifyMixin
 from .scopingsvc import ScopingMixin
 from .store import Reader, Store
 from .tiersvc import TiersMixin
@@ -40,6 +41,7 @@ class Service(
     ExpectedFeedMixin,
     ExceptionsMixin,
     TiersMixin,
+    NotifyMixin,
 ):
     def __init__(self, store: Store, embedder: Embedder | None = None):
         self.store = store
@@ -61,6 +63,13 @@ class Service(
     @staticmethod
     def _require(r: Reader, principal: Principal, role: str) -> None:
         authority.require_role(r, principal, role)
+
+    @staticmethod
+    def _require_or_platform(r: Reader, principal: Principal, role: str) -> None:
+        """For what the worker does on a schedule: the platform itself, or
+        someone with the role. PLATFORM is an object no token can name."""
+        if principal is not PLATFORM:
+            authority.require_role(r, principal, role)
 
     @staticmethod
     def _human(principal: Principal) -> None:

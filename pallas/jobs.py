@@ -338,7 +338,7 @@ class JobsMixin:
         from datetime import timedelta
 
         with self.store.reader() as r:
-            self._require(r, principal, GOVERNANCE)
+            self._require_or_platform(r, principal, GOVERNANCE)
             horizon = (r.today() + timedelta(days=within_days)).isoformat()
             waiting = {
                 i
