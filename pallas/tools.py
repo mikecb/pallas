@@ -76,6 +76,7 @@ TIERS = {
     "explain_expected_control": "read",
     "what_if": "read",
     "list_exceptions": "read",
+    "get_control_results": "read",
     "request_exception": "write",
     "withdraw_exception": "write",
     "draft_exception_decision": "draft",
@@ -704,6 +705,10 @@ def build_server(
         system_id: str,
         common_control_id: str | None = None,
         basis: Literal["obligation", "policy", "both"] | None = None,
+        result: list[
+            Literal["conforms", "partial", "unknown", "unbound", "deviates", "excepted", "absent"]
+        ]
+        | None = None,
         as_of: str | None = None,
     ) -> dict:
         """The sub-controls one system is expected to meet: each with its
@@ -712,13 +717,16 @@ def build_server(
         both, the date it applies from, and whether it is provisional
         because the scoping rests on an attribute the catalog only inferred.
         An excepted control stays listed with its exception; why, and what
-        is done instead, are shown only to those with a part in it. Read as
-        of a past date with `as_of`."""
+        is done instead, are shown only to those with a part in it. Each
+        carries the latest result read from Nomos; only `conforms` is a
+        pass, and `absent` means none has been read. Filter by `result`.
+        Read as of a past date with `as_of`."""
         return call(
             lambda me: service.list_expected_controls(
                 system_id,
                 common_control_id=common_control_id,
                 basis=basis,
+                result=result,
                 as_of=_when(as_of, "as_of"),
                 principal=me,
             ),
@@ -739,6 +747,31 @@ def build_server(
             sub_control_id,
             _when(as_of, "as_of"),
             ME,
+        )
+
+    # --- results ---
+
+    @server.tool()
+    def get_control_results(
+        system_id: str | None = None,
+        sub_control_id: str | None = None,
+        common_control_id: str | None = None,
+        as_of: str | None = None,
+    ) -> dict:
+        """Results read from Nomos for what is expected: for a system, for a
+        sub-control across systems, or for a common control, rolled up per
+        system to the worst of its sub-controls. Each with the bindings
+        that checked it, coverage, the evidence observed and when, and how
+        recently the feed was read (`stale` if not lately). Only `conforms`
+        is a pass. A deviation under an exception Pallas granted is
+        `excepted`."""
+        return call(
+            lambda: service.get_control_results(
+                system_id=system_id,
+                sub_control_id=sub_control_id,
+                common_control_id=common_control_id,
+                as_of=_when(as_of, "as_of"),
+            )
         )
 
     # --- exceptions ---

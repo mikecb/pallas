@@ -7,7 +7,7 @@ from datetime import timedelta
 import pytest
 
 from pallas import scoping
-from pallas.catalogfeed import FileCatalog, pull
+from pallas.catalogfeed import FileFeed, pull
 from pallas.model import PallasError
 from pallas.tools import build_server
 from tests.conftest import agent, person
@@ -161,7 +161,7 @@ def jsonl(path, lines):
 @pytest.fixture
 def catalog(service, tmp_path):
     snap = jsonl(tmp_path / "snapshot.jsonl", SNAPSHOT)
-    out = pull(service, person("gia"), FileCatalog(snap))
+    out = pull(service, person("gia"), FileFeed(snap))
     assert out["snapshot"]["added"] == ["sys_lab", "sys_pay", "sys_wiki"]
     return service
 
@@ -178,7 +178,7 @@ def test_the_catalog_is_read_from_a_snapshot_then_by_cursor(catalog, tmp_path):
             line(14, "sys_lab", "Lab", op="retire", customer_facing=attr(True, "inferred")),
         ],
     )
-    feed = FileCatalog(tmp_path / "snapshot.jsonl", changes)
+    feed = FileFeed(tmp_path / "snapshot.jsonl", changes)
     out = pull(service, person("gia"), feed)
     assert "snapshot" not in out
     assert out["changes"] | {"cursor": None} == {

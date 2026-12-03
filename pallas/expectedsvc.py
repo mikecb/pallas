@@ -282,27 +282,40 @@ class ExpectedMixin:
         *,
         common_control_id: str | None = None,
         basis: str | None = None,
+        result: list[str] | None = None,
         as_of: datetime | None = None,
         principal: Principal | None = None,
     ) -> dict[str, Any]:
         """The sub-controls one system is expected to meet, as held on a
-        date, with the common control each belongs to and on what basis.
-        Given the caller, an exception's reasons are shown only to those
-        with a part in it."""
+        date, with the common control each belongs to, on what basis, and
+        the latest result read from Nomos. Given the caller, an exception's
+        reasons are shown only to those with a part in it."""
+        from .resultsvc import RESULTS
+
+        if result and (unknown := set(result) - RESULTS):
+            raise PallasError("invalid_input", f"no result {sorted(unknown)[0]}", "result")
         with self.store.reader() as r:
             self._system(r, system_id, as_of)
             rows = self._held(r, [system_id], as_of)
-            out = [
-                self._describe_row(self._redact(r, principal, row))
-                for _, row in sorted(rows.items())
-                if (common_control_id is None or row["common_control"]["id"] == common_control_id)
-                and (basis is None or row["basis"] == basis)
-            ]
+            results = self._results(r, [system_id], as_of)
+            out = []
+            for key, row in sorted(rows.items()):
+                if common_control_id and row["common_control"]["id"] != common_control_id:
+                    continue
+                if basis and row["basis"] != basis:
+                    continue
+                item = self._describe_row(self._redact(r, principal, row))
+                item["result"] = self._result_of(results.get(key), row)
+                if result and item["result"]["value"] not in result:
+                    continue
+                out.append(item)
         return {
             "system_id": system_id,
             "count": len(out),
             "by_basis": dict(Counter(x["basis"] for x in out)),
+            "by_result": dict(Counter(x["result"]["value"] for x in out)),
             "excepted": sum(1 for x in out if x["exception"]),
+            **self._freshness(),
             "expected_controls": out,
         }
 
@@ -313,6 +326,7 @@ class ExpectedMixin:
             "by_basis": dict(Counter(x["basis"] for x in rows)),
             "provisional": sum(1 for x in rows if x["provisional"]),
             "excepted": sum(1 for x in rows if x["exception"]),
+            "results": self._results_summary(r, system_id, as_of)["counts"],
         }
 
     def _path_words(self, r: Reader, world: World, path: dict[str, Any], as_of=None):

@@ -120,6 +120,16 @@ def test_nothing_is_expected_until_a_person_adopts_the_source(estate):
         "by_basis": {"obligation": 1},
         "provisional": 0,
         "excepted": 0,
+        # No result has been read from Nomos yet.
+        "results": {
+            "deviates": 0,
+            "unbound": 0,
+            "absent": 1,
+            "unknown": 0,
+            "partial": 0,
+            "conforms": 0,
+            "excepted": 0,
+        },
     }
 
 

@@ -18,7 +18,8 @@ and [Aletheia](https://github.com/mikecb/aletheia) (risk).
 ## Status
 
 Phases 1 and 2 are built; most of phase 3 (documents); six of the eight
-platform agents of phase 4; and exceptions, from phase 6. Of phase 2, the
+platform agents of phase 4; and, of phase 6, exceptions and the reader for
+Nomos's control results. Of phase 2, the
 catalog is read from Nomos, and scoping, derivation, the expected-controls
 feed and its OSCAL export, and the feed of criticality tiers are built.
 
@@ -132,6 +133,12 @@ feed and its OSCAL export, and the feed of criticality tiers are built.
   and the wording is published as a feed.
 - **Roles.** A governance function, set up once by a person.
 
+- **Control results.** Read from Nomos's feed, by snapshot and then by
+  cursor, and kept as read so a result can be cited as of any date. Each
+  expected control shows its latest result: conforms, partial, unknown,
+  unbound, deviates, excepted (a deviation under an exception Pallas
+  granted) or absent; only conforms is a pass. A common control takes the
+  worst of its sub-controls. Results never change what is expected.
 - **The worker.** What Pallas does on a clock: reading Nomos's catalog,
   lapsing exceptions, reading the watch list, queueing reviews and
   briefings, running agents' jobs, publishing to Git, refreshing the
@@ -139,7 +146,8 @@ feed and its OSCAL export, and the feed of criticality tiers are built.
   when due, one worker at a time, and a failed task stops no other.
 
 Not built yet: the connectors that read indexed documents and the directory,
-and the Catalog and Audit agents (which need Nomos's catalog and audits).
+the Catalog and Audit agents, audit packages, and the gaps that read
+results.
 
 ## Run it
 
@@ -471,7 +479,7 @@ In production the worker does on a clock what the commands above do by
 hand. It skips what is not configured, and says so:
 
 ```sh
-export PALLAS_NOMOS_URL=https://inventory.example.com    # the catalog, every 15 minutes
+export PALLAS_NOMOS_URL=https://inventory.example.com    # catalog and results, every 15 minutes
 export PALLAS_AGENT_BACKEND=claude-api                   # run agents' jobs
 export PALLAS_PUBLISH_REPO=/srv/policies                 # publish approved versions
 export PALLAS_WEBHOOK_URL=https://hooks.slack.com/...    # deliver notifications

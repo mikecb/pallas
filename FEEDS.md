@@ -434,7 +434,8 @@ it rises.
 Pallas reads two of Nomos's feeds, through adapters, by the same
 convention: the **catalog** (systems, owners, attributes with whether each
 is asserted or inferred, and the evidence of which legal entity operates a
-system) and **control results** (per system and sub-control). Their formats
+system) and **control results** (per system and sub-control). Both
+readers are built (STACK 5.2b, 5.4a). Their formats
 are Nomos's to specify, in its own FEEDS.md. What Pallas needs from each is
 in DESIGN 4.4, 4.5 and 8.3.
 
