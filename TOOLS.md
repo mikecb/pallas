@@ -110,9 +110,15 @@ Differences from the catalogue below, as built:
   job names. A job writes one message.
 - `decide_proposal` does not yet close a change event; the governance
   function does that with `pallas close-event`.
-- `list_gaps` reports the gaps that need no systems: those about sources,
-  mappings, statements and documents. It names the ones it cannot report
-  yet (unscoped systems, conflicts, unbound controls, wide deviation).
+- `list_gaps` reports every gap of DESIGN 5.3 but conflicting statements,
+  which it names as not yet reported. From Nomos's results:
+  `controls_unbound_or_partial`, each expected control whose result is
+  unbound or partial, with `since` and `days`, longest first (an `absent`
+  result is not one); and `statements_widely_deviated_from`, a statement
+  that applies to at least three systems and that more than half of them
+  deviate from, an excepted deviation counting. `results` says when the
+  feed was last read. `system_id` narrows to the gaps about one system;
+  only one of `source_id`, `document_id` and `system_id` is taken.
 - `find_mapping_candidates` and `propose_mapping` take a `statement_id` in
   place of a `requirement_id`. A mapping from a statement is always
   proposed, and records the version of the wording it was judged against.

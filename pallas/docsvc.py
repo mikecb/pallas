@@ -901,11 +901,17 @@ class DocumentsMixin:
     # --- gaps in the governance record (DESIGN 5.3) --------------------------------------
 
     def list_gaps(
-        self, source_id: str | None = None, document_id: str | None = None
+        self,
+        source_id: str | None = None,
+        document_id: str | None = None,
+        system_id: str | None = None,
     ) -> dict[str, Any]:
         """Where the governance record does not hold together. Narrow to one
-        source or one document. Sources are checked if they are adopted, or
-        if asked for by name."""
+        source, one document or one system. Sources are checked if they are
+        adopted, or if asked for by name. Narrowed to a system, only the gaps
+        about systems are reported."""
+        if sum(x is not None for x in (source_id, document_id, system_id)) > 1:
+            raise PallasError("invalid_input", "narrow to one of them", "system_id")
         today = self.store.clock().date().isoformat()
         # Relationships under which the control leaves part of the requirement unmet.
         partial = ("superset_of", "intersects_with")
@@ -916,6 +922,8 @@ class DocumentsMixin:
                 self._doc(r, document_id)
             if source_id and r.get("source", source_id) is None:
                 raise PallasError("not_found", f"no source {source_id}")
+            if system_id and r.get("system", system_id) is None:
+                raise PallasError("not_found", f"no system {system_id}")
             controls = dict(r.list("common_control"))
             with_subs = {s["common_control_id"] for _, s in r.list("sub_control")}
 
@@ -1029,16 +1037,26 @@ class DocumentsMixin:
                     if d["next_review"] and d["next_review"] < today
                 ],
             }
+            gaps |= self._result_gaps(
+                r, system_id=system_id, source_id=source_id, document_id=document_id
+            )
+            if system_id:
+                about_systems = ("systems_unscoped", *self._result_gaps_names)
+                gaps = {k: v if k in about_systems else [] for k, v in gaps.items()}
+                gaps["systems_unscoped"] = [
+                    x for x in gaps["systems_unscoped"] if x["system_id"] == system_id
+                ]
         return {
             "counts": {k: len(v) for k, v in gaps.items()},
             **gaps,
+            # The two gaps above that read Nomos's results are as fresh as
+            # the feed was when last read.
+            "results": self._freshness(),
             # Gaps that need what is not built yet.
-            "not_yet_reported": [
-                "statements that conflict",
-                "controls unbound or partial",
-                "statements widely deviated from",
-            ],
+            "not_yet_reported": ["statements that conflict"],
         }
+
+    _result_gaps_names = ("controls_unbound_or_partial", "statements_widely_deviated_from")
 
     # --- publishing to Git ----------------------------------------------------------
 
