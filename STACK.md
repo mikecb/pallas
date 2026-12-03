@@ -414,8 +414,9 @@ they live in a module derivation does not import, and a test asserts it (11).
 - `list_my_actions` gives exceptions to decide, decisions to commit, and,
   to a system's owner, granted exceptions ending within 30 days.
 - **Not yet:** the governance function's limit on an exception's length
-  is a constant (365 days) and not a setting; nothing is sent ahead of an
-  end beyond `list_my_actions`, since the outbox is not delivered.
+  is a constant (365 days) and not a setting; an exception ending soon reaches
+  its owner through `list_my_actions`, and so through the Briefing agent's
+  message; nothing else writes to the outbox about it.
 
 ### 5.4 Roll-up
 
@@ -768,12 +769,49 @@ unexpired; one claim, the verified email by default, names the person.
   a content security policy that allows no scripts.
 - **Feeds** are served by the web process to a service whose token names an
   identity the governance function has granted that feed. A browser session
-  is not such a grant. Only the acknowledgements snapshot exists so far.
+  is not such a grant. The expected controls and the criticality tiers are
+  served by snapshot and change log; the acknowledgements by snapshot only.
 
 ## 11. Deployment and testing
 
 - One container image, run as `server` and `worker`, plus a managed
   Postgres.
+- **The worker, as built** (`pallas worker`): a loop that ticks every
+  minute and runs each task that is due, by when it last started. When
+  each task last ran is kept in a table of its own, `worker_task`, outside
+  the ledger: it says only when to run next, and what a task changed is in
+  the ledger. A restarted worker therefore does not run a daily task
+  twice. One worker ticks at a time, by an advisory lock; a second worker
+  skips its tick. A task that fails is recorded with its error and the
+  others still run. `pallas worker-status` shows each task, how often it
+  runs, whether it is configured, and how its last run went.
+
+  | Task | Every | Needs |
+  |---|---|---|
+  | `sync-catalog`: Nomos's catalog feed | 15 minutes | `PALLAS_NOMOS_URL` (and `PALLAS_NOMOS_TOKEN`) |
+  | `lapse-exceptions` | hour | |
+  | `fetch`: the watch list, queueing Watch jobs | day | |
+  | `queue-reviews`: Review jobs for documents due within 30 days | day | |
+  | `queue-briefings`: Briefing jobs for people with something waiting | day | |
+  | `run-jobs`: queued agent jobs, at most `PALLAS_AGENT_JOBS_PER_TICK` (5) a tick | tick | `PALLAS_AGENT_BACKEND`, and `PALLAS_AGENT_MODEL` if not the default |
+  | `publish`: approved versions to Git | hour | `PALLAS_PUBLISH_REPO` |
+  | `index`: the search index | day | |
+  | `deliver`: the outbox | tick | `PALLAS_WEBHOOK_URL` or `PALLAS_WEBHOOKS` |
+
+  They run in that order, so a briefing written in a tick is delivered in
+  it. A task that needs something not configured is skipped. The
+  scheduled operations act as the platform itself, which, like
+  re-derivation and the catalog sync, needs no role; the same operations
+  asked for by anyone else still need the governance function. The
+  platform is an object in the code that no token or command can name.
+- **Delivery of the outbox**, as Aletheia does it. A notification is posted
+  as JSON to a webhook: `text` is enough for a Slack incoming webhook, and
+  `pallas` carries the structure. A person's own webhook, from the JSON file
+  named by `PALLAS_WEBHOOKS` (email to URL), wins over
+  `PALLAS_WEBHOOK_URL`. A message with nowhere to go waits, untried. Each
+  outcome is a `notification_delivered` entry in the ledger; a message is
+  tried once a tick, up to five times, then marked failed. Today only the
+  Briefing agent writes to the outbox.
 - Backups are Postgres backups.
 - Each tool call, job, feed read and agent run is logged with its principal,
   job id and ledger references.

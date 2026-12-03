@@ -130,6 +130,29 @@ def run_job(service: Service, runner: Runner, job_id: str, instructions: str | N
     return {"job_id": job_id, "status": final["status"], "failure": final["failure"]}
 
 
+def make_runner(
+    backend: str,
+    service: Service,
+    *,
+    model: str | None = None,
+    effort: str = "high",
+    max_cost: float = 5.0,
+) -> Runner:
+    """A runner for a backend: Claude Code under this machine's login (for
+    development), the Claude API, or Claude Managed Agents."""
+    if backend == "claude-api":
+        from .runners import DEFAULT_MODEL, ClaudeApiRunner
+
+        return ClaudeApiRunner(service, model=model or DEFAULT_MODEL, effort=effort)
+    if backend == "managed-agents":
+        from .runners import ManagedAgentsRunner
+
+        return ManagedAgentsRunner(service, max_cost_usd=max_cost)
+    if backend == "claude-code":
+        return ClaudeCodeRunner(model=model)
+    raise ValueError(f"no backend {backend!r}")
+
+
 def run_queued(service: Service, runner: Runner, limit: int | None = None) -> list[dict]:
     with service.store.reader() as r:
         queued = [jid for jid, _ in r.list("job", where={"status": "queued"})]

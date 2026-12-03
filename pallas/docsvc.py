@@ -1048,7 +1048,7 @@ class DocumentsMixin:
         for reading: Pallas never reads it back, and overwrites what it
         finds (STACK 8)."""
         with self.store.reader() as r:
-            self._require(r, principal, GOVERNANCE)
+            self._require_or_platform(r, principal, GOVERNANCE)
             pending = r.list("publication", where={"state": "pending"})
         if not (repo / ".git").exists():
             raise PallasError("invalid_input", f"{repo} is not a Git repository", "repo")

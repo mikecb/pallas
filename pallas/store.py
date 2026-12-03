@@ -27,6 +27,7 @@ from .model import Entry, Op, PallasError, Principal, Version
 Clock = Callable[[], datetime]
 
 _LOCK = 7_255_001  # advisory lock: one writer at a time
+_WORKER_LOCK = 7_255_002  # advisory lock: one worker ticking at a time
 _TICK = timedelta(microseconds=1)
 
 
@@ -414,6 +415,44 @@ class Store:
             if consistent:
                 cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             yield Reader(cur, self.clock)
+
+    @contextmanager
+    def worker_lock(self) -> Iterator[bool]:
+        """Hold the worker's lock for as long as the block runs, if no other
+        worker holds it. Yields whether this one got it."""
+        with self._connect() as conn:
+            conn.autocommit = True
+            got = conn.execute("SELECT pg_try_advisory_lock(%s)", (_WORKER_LOCK,)).fetchone()[0]
+            try:
+                yield got
+            finally:
+                if got:
+                    conn.execute("SELECT pg_advisory_unlock(%s)", (_WORKER_LOCK,))
+
+    def task_runs(self) -> dict[str, dict[str, Any]]:
+        """When the worker last started and finished each task, and how it went."""
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute("SELECT name, started_at, finished_at, ok, result FROM worker_task")
+            return {
+                r[0]: {"started_at": r[1], "finished_at": r[2], "ok": r[3], "result": r[4]}
+                for r in cur.fetchall()
+            }
+
+    def task_started(self, name: str, at: datetime) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO worker_task (name, started_at) VALUES (%s, %s) ON CONFLICT (name)"
+                " DO UPDATE SET started_at = excluded.started_at, finished_at = NULL,"
+                " ok = NULL, result = NULL",
+                (name, at),
+            )
+
+    def task_finished(self, name: str, at: datetime, ok: bool, result: Any) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE worker_task SET finished_at = %s, ok = %s, result = %s WHERE name = %s",
+                (at, ok, Jsonb(result), name),
+            )
 
     def entries(self, after: int = 0) -> list[Entry]:
         with self._connect() as conn, conn.cursor() as cur:

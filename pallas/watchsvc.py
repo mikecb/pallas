@@ -70,7 +70,7 @@ class WatchMixin:
         agent to say whether it matters. The first reading of an address is
         only kept: there is nothing yet to compare it with."""
         with self.store.reader() as r:
-            self._require(r, principal, GOVERNANCE)
+            self._require_or_platform(r, principal, GOVERNANCE)
             watches = r.list("watch")
         out: dict[str, Any] = {"fetched": 0, "unchanged": 0, "failed": [], "jobs": []}
         for wid, watch in watches:

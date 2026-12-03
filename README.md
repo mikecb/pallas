@@ -132,9 +132,14 @@ feed and its OSCAL export, and the feed of criticality tiers are built.
   and the wording is published as a feed.
 - **Roles.** A governance function, set up once by a person.
 
+- **The worker.** What Pallas does on a clock: reading Nomos's catalog,
+  lapsing exceptions, reading the watch list, queueing reviews and
+  briefings, running agents' jobs, publishing to Git, refreshing the
+  search index, and delivering the outbox to a webhook. Each task runs
+  when due, one worker at a time, and a failed task stops no other.
+
 Not built yet: the connectors that read indexed documents and the directory,
-the Catalog and Audit agents (which need Nomos's catalog and audits),
-delivery of the outbox, and a worker to run jobs on a schedule.
+and the Catalog and Audit agents (which need Nomos's catalog and audits).
 
 ## Run it
 
@@ -460,6 +465,19 @@ uv run pallas set-tiers --as alice --starting --rationale "As DESIGN 4.4 has the
 uv run pallas set-tiers --as alice --tier-3 "Anything else." --effective-from 2027-01-01 \
     --rationale "Plainer"
 curl -H "Authorization: Bearer $TOKEN" https://governance.example.com/feeds/criticality-tiers/snapshot
+```
+
+In production the worker does on a clock what the commands above do by
+hand. It skips what is not configured, and says so:
+
+```sh
+export PALLAS_NOMOS_URL=https://inventory.example.com    # the catalog, every 15 minutes
+export PALLAS_AGENT_BACKEND=claude-api                   # run agents' jobs
+export PALLAS_PUBLISH_REPO=/srv/policies                 # publish approved versions
+export PALLAS_WEBHOOK_URL=https://hooks.slack.com/...    # deliver notifications
+uv run pallas worker                                     # ticks every minute
+uv run pallas worker-status                              # what runs, how often, how it went
+uv run pallas worker --once --only deliver               # one task, now
 ```
 
 What it looks like, with a small made-up example (`scripts/screenshots.py`
