@@ -238,6 +238,31 @@ provisional.
 Every result records which clauses decided it and which attribute values
 they read, so "why does this apply to my system?" is answered from the row.
 
+### 5.2a Legal entities, as built
+
+Entities and their links are built ahead of the rules that will read them
+(`pallas/entitysvc.py`).
+
+- An **entity** is a record `ent_<key>`: a name, an optional parent, and
+  facts. A fact is a name and a value (true or false, a word, or a list of
+  words), kept with the reasoning it was set with and who set it. Fact names
+  are not a closed list, so that a rule for a new law needs no change to
+  code; the usual ones are `listed`, `covered_entity`, `business_associate`,
+  `financial_entity`, `critical_ict_provider` and `jurisdictions`.
+- A **change** to an entity is drafted by the governance function or its
+  agent and committed by a person in it, as a document's approval is. The
+  draft records the entity it was made against, and cannot be committed if
+  the entity has changed since.
+- A **link** is a record keyed by the system's identifier, naming the
+  entity and the evidence. It is made only by the governance function
+  accepting a proposal. A proposal against a standing link leaves the link
+  as it is until it is accepted. `entity_of(system)` returns the decided
+  entity or nothing, and is what derivation will call.
+
+Two things wait for the rest of this section: the draft of a change cannot
+yet show which rules read a fact or what they would then decide, and a
+commit does not yet re-derive anything.
+
 ### 5.3 Derivation
 
 Deriving one system's expected controls is a pure function of that system's

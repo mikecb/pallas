@@ -13,6 +13,7 @@ from .catalog import Licence
 from .controls import ControlsMixin
 from .docsvc import DocumentsMixin
 from .embedding import Embedder, default_embedder
+from .entitysvc import EntitiesMixin
 from .impactsvc import ImpactMixin
 from .ingestsvc import IngestMixin
 from .jobs import JobsMixin
@@ -29,6 +30,7 @@ class Service(
     WatchMixin,
     ImpactMixin,
     BriefingMixin,
+    EntitiesMixin,
 ):
     def __init__(self, store: Store, embedder: Embedder | None = None):
         self.store = store
@@ -129,7 +131,8 @@ class Service(
 
     def list_my_actions(self, principal: Principal) -> dict[str, Any]:
         """Everything waiting on the caller: proposals to decide, approvals to
-        commit, reviews that are due, and documents to accept."""
+        commit, reviews that are due, documents to accept, and, for the
+        governance function, changes to legal entities to commit."""
         proposals = [
             {
                 "proposal_id": p["id"],
@@ -154,6 +157,15 @@ class Service(
             for d in self.list_documents(owner=principal.id, review_due_by=today)
         ]
         accept = self.list_my_acknowledgements(principal)["items"]
+        entities = [
+            {
+                "entity_change_id": c["id"],
+                "entity_id": c["entity_id"],
+                "drafted_by": c["drafted_by"],
+                "stale": c["stale"],
+            }
+            for c in self.list_entity_changes(principal)
+        ]
         return {
             "proposals_to_decide": proposals,
             "approvals_to_commit": approvals,
@@ -162,7 +174,8 @@ class Service(
                 {k: a[k] for k in ("document_id", "title", "version", "asked_since")}
                 for a in accept
             ],
-            "count": len(proposals) + len(approvals) + len(reviews) + len(accept),
+            "entity_changes_to_commit": entities,
+            "count": len(proposals) + len(approvals) + len(reviews) + len(accept) + len(entities),
         }
 
     # --- sources and requirements ---------------------------------------------

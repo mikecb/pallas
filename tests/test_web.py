@@ -273,3 +273,31 @@ def test_the_web_view_will_not_start_without_its_secrets(drafted, idp):
         create_app(drafted, settings(session_secret="short"), verifier(idp))
     with pytest.raises(SystemExit, match="CLIENT_ID"):
         create_app(drafted, settings(client_id=""), verifier(idp))
+
+
+def test_a_change_to_a_legal_entity_is_committed_in_person_by_governance(browser, drafted):
+    d = drafted.draft_entity_change(
+        agent("gia"),
+        key="holdco",
+        name="Example Holdings plc",
+        set_facts={"listed": True},
+        rationale="Listed in London.",
+        idempotency_key="e1",
+    )
+    browser.sign_in("anton")  # not in the governance function
+    assert "Example Holdings" not in browser.client.get("/approvals").text
+    refused = browser.post(f"/entity-changes/{d['entity_change_id']}", decision="approve")
+    assert refused.status_code != 303 or "Done" not in refused.headers["location"]
+    with pytest.raises(Exception, match="nothing here"):
+        drafted.list_entities(agent("anton"))
+
+    browser.sign_in("gia")
+    assert "legal entities" in browser.client.get("/").text.lower()
+    page = browser.client.get("/approvals").text
+    assert "New legal entity: Example Holdings plc" in page and "Listed in London." in page
+    assert "listed:" in page and ">yes<" in page and "True" not in page
+    done = browser.post(f"/entity-changes/{d['entity_change_id']}", decision="approve")
+    assert done.status_code == 303 and "ent_holdco" in done.headers["location"]
+    [entity] = drafted.list_entities(agent("gia"))
+    assert entity["facts"]["listed"]["set_by"] == "gia"
+    assert "Nothing is waiting for you" in browser.client.get("/approvals").text

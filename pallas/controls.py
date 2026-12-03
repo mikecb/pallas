@@ -51,6 +51,9 @@ def describe_change(change: dict[str, Any]) -> str:
         )
     if kind == "remove_mapping":
         return f"Remove mapping {change['mapping_id']}"
+    if kind == "link_entity":
+        was = f", in place of {change['replaces']}" if change["replaces"] else ""
+        return f"Record that {change['entity_id']} operates {change['system_id']}{was}"
     if kind == "create_document":
         d = change["data"]
         return f"Start the {d['kind']} '{d['title']}' ({d['key']}), owner {d['owner']}"
@@ -251,7 +254,11 @@ class ControlsMixin:
         now. Used when a change is applied at once and when a proposal is
         accepted, so the two cannot differ."""
         kind = change["type"]
-        for special in (self._document_change_ops, self._ingest_change_ops):
+        for special in (
+            self._document_change_ops,
+            self._ingest_change_ops,
+            self._entity_change_ops,
+        ):
             if (ops := special(tx, change)) is not None:
                 return ops
         if kind == "set_mapping":

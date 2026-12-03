@@ -17,7 +17,8 @@ phase of DESIGN 11 it arrives in.
 `get_acknowledgement_status`, `list_gaps`, and for platform agents
 `get_job`, `complete_job`, `list_jobs`, `submit_requirements`,
 `record_change_event` and `post_briefing`; and `compare_source_versions`,
-`list_change_events`, `get_change_event` and `report_change_event`. They are served on stdio by `pallas serve`,
+`list_change_events`, `get_change_event` and `report_change_event`; and from
+phase 2, `list_entities`, `propose_entity_link` and `draft_entity_change`. They are served on stdio by `pallas serve`,
 acting for the person named in `PALLAS_PRINCIPAL`, and over HTTP by `pallas
 serve --http` to anyone carrying a token from the company's identity
 provider.
@@ -32,6 +33,16 @@ Differences from the catalogue below, as built:
 - `draft_document_approval` returns the command a person types to commit,
   `pallas approve`. With the web view running, the approver finds it under
   Approvals; the tool does not yet return that link.
+- `draft_entity_change` shows each fact before and after and the systems
+  the entity operates. It cannot yet show the rules that read a fact or the
+  what-if, because scoping rules are not built. It returns the command a
+  person in the governance function types to commit, `pallas
+  commit-entity-change`; in the web view the change is under Approvals.
+- `propose_entity_link` takes the evidence as words. It cannot check that
+  the system exists until the catalog is read. No platform role is offered
+  it yet: the Catalog agent, which will be, waits for Nomos's catalog.
+- `list_entities` is for the governance function and audit; to anyone else
+  it answers not found.
 - Six platform roles exist: Mapping, Review, Ingest, Watch, Impact and
   Briefing. Each is offered the read tools, `get_job`, `complete_job`, and
   its own writes: `propose_mapping` and `propose_control` (Mapping);

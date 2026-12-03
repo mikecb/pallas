@@ -88,6 +88,8 @@ TEMPLATES = {
  <span class="muted">version {{ d.version }}, asked since {{ d.asked_since }}</span></li>{% endfor %}</ul>{% endif %}
 {% if w.approvals_to_commit %}<h2>To approve in person</h2>
 <p><a href="/approvals">{{ w.approvals_to_commit|length }} waiting</a>.</p>{% endif %}
+{% if w.entity_changes_to_commit %}<h2>Legal entities: to commit in person</h2>
+<p><a href="/approvals">{{ w.entity_changes_to_commit|length }} waiting</a>.</p>{% endif %}
 {% if w.reviews_due %}<h2>Reviews due</h2><ul class="plain">
 {% for d in w.reviews_due %}<li><a href="/documents/{{ d.document_id }}">{{ d.title }}</a>
  <span class="muted">due {{ d.due }}</span></li>{% endfor %}</ul>
@@ -123,7 +125,24 @@ TEMPLATES = {
     "approvals.html": """{% extends "base.html" %}{% block main %}<h1>Approvals</h1>
 <p class="muted">These take effect only when you approve them here, yourself. Approving needs a
 sign-in from the last {{ fresh_minutes }} minutes; you will be asked to sign in again if yours is older.</p>
-{% if not approvals %}<p>Nothing is waiting for you.</p>{% endif %}
+{% if not approvals and not entity_changes %}<p>Nothing is waiting for you.</p>{% endif %}
+{% for c in entity_changes %}<div class="card">
+<h2>{% if c.shows.new %}New legal entity: {{ c.shows.name.after }}{% else %}Legal entity: {{ c.shows.name.before }}{% endif %}</h2>
+<p class="muted">Prepared by {{ c.drafted_by }}. {{ c.rationale }}</p>
+{% if c.stale %}<p class="note">This can no longer be committed: the entity changed after it was prepared.</p>
+{% else %}<p><strong>Committing this makes the following true of {{ c.entity_id }}.</strong></p>
+<ul>{% if not c.shows.new and c.shows.name.after != c.shows.name.before %}<li>Renamed to {{ c.shows.name.after }}</li>{% endif %}
+{% if c.shows.parent_id.after != c.shows.parent_id.before %}<li>Its parent becomes {{ c.shows.parent_id.after }}</li>{% endif %}
+{% for f in c.shows.facts %}<li>{{ f.fact|replace("_", " ") }}:
+ {% if f.before is not none %}<span class="removed">{{ f.before|fact }}</span>{% endif %}
+ {% if f.after is not none %}<span class="added">{{ f.after|fact }}</span>{% else %}no longer held{% endif %}</li>{% endfor %}</ul>
+<p>It operates {{ c.shows.systems_operated|length }} systems. What applies to them is not yet worked out from these facts.</p>{% endif %}
+<p>{% if not c.stale %}<form class="inline" method="post" action="/entity-changes/{{ c.id }}">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="approve">
+<button class="primary">Commit</button></form> {% endif %}
+<form class="inline" method="post" action="/entity-changes/{{ c.id }}">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="decline">
+<button>Decline</button></form></p></div>{% endfor %}
 {% for a in approvals %}<div class="card"><h2>{{ a.title }}</h2>
 <p class="muted">Prepared by {{ a.drafted_by }}. In force from {{ a.effective_from }}.</p>
 {% if a.stale %}<p class="note">This can no longer be approved: the draft changed after it was prepared.</p>
@@ -172,6 +191,13 @@ def create_app(
     verifier = verifier or OidcVerifier(settings)
     secure = settings.public_url.startswith("https://")
     env = Environment(loader=DictLoader(TEMPLATES), autoescape=select_autoescape(default=True))
+    env.filters["fact"] = lambda v: (
+        ("yes" if v else "no")
+        if isinstance(v, bool)
+        else ", ".join(v)
+        if isinstance(v, list)
+        else v
+    )
     # Raw HTML in a document is shown as text, never as markup (STACK 10).
     markdown = MarkdownIt("commonmark", {"html": False})
 
@@ -397,7 +423,11 @@ def create_app(
     @signed_in
     async def approvals(request: Request):
         return page(
-            request, "approvals.html", title="Approvals", approvals=waiting(request.state.who)
+            request,
+            "approvals.html",
+            title="Approvals",
+            approvals=waiting(request.state.who),
+            entity_changes=service.list_entity_changes(request.state.who),
         )
 
     async def decide(request: Request, form):
@@ -407,6 +437,14 @@ def create_app(
             return "/approvals", f"Done: {out['document_id']} is {out['state']}."
         service.decline_approval(request.state.who, aid)
         return "/approvals", "Declined. The draft is as it was."
+
+    async def decide_entity(request: Request, form):
+        cid = request.path_params["change_id"]
+        if form.get("decision") == "approve":
+            out = service.commit_entity_change(request.state.who, cid)
+            return "/approvals", f"Done: {out['entity_id']} is changed."
+        service.decline_entity_change(request.state.who, cid)
+        return "/approvals", "Declined. The entity is as it was."
 
     async def stylesheet(request: Request):
         return Response(CSS, media_type="text/css", headers={"Cache-Control": "max-age=3600"})
@@ -447,6 +485,11 @@ def create_app(
             ),
             Route("/approvals", approvals),
             Route("/approvals/{approval_id}", form_of_ours(decide, fresh=True), methods=["POST"]),
+            Route(
+                "/entity-changes/{change_id}",
+                form_of_ours(decide_entity, fresh=True),
+                methods=["POST"],
+            ),
             Route("/feeds/{feed}/snapshot", feed_snapshot),
             Route("/login", login),
             Route("/callback", callback),
