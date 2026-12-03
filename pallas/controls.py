@@ -338,6 +338,7 @@ class ControlsMixin:
                 ops=ops,
                 idempotency_key=idempotency_key,
             )
+            self._rederive_after(tx, change)
             return result | {"ledger_ref": [entry.id]}
         pid = new_id("prop")
         result = {
@@ -699,6 +700,8 @@ class ControlsMixin:
                 ops=ops,
                 idempotency_key=idempotency_key,
             )
+            if state == "accepted":
+                self._rederive_after(tx, p["change"])
         return result | {"ledger_ref": [entry.id]}
 
     # --- published crosswalks ------------------------------------------------------
@@ -849,6 +852,10 @@ class ControlsMixin:
                 ops=ops,
                 idempotency_key=idempotency_key,
             )
+            if added or changed:
+                self._rederive(
+                    tx, {"kind": "mapping", "detail": f"Mappings taken from {crosswalk.name}"}
+                )
         return result | {"ledger_ref": [entry.id]}
 
     # --- candidates ----------------------------------------------------------------

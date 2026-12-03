@@ -18,7 +18,10 @@ phase of DESIGN 11 it arrives in.
 `get_job`, `complete_job`, `list_jobs`, `submit_requirements`,
 `record_change_event` and `post_briefing`; and `compare_source_versions`,
 `list_change_events`, `get_change_event` and `report_change_event`; and from
-phase 2, `list_entities`, `propose_entity_link` and `draft_entity_change`. They are served on stdio by `pallas serve`,
+phase 2, `list_entities`, `propose_entity_link`, `draft_entity_change`,
+`list_systems`, `get_system`, `get_scoping`, `list_scoping_rules`,
+`propose_scoping_rule`, `propose_scoping_decision`, `draft_source_adoption`,
+`list_expected_controls`, `explain_expected_control` and `what_if`. They are served on stdio by `pallas serve`,
 acting for the person named in `PALLAS_PRINCIPAL`, and over HTTP by `pallas
 serve --http` to anyone carrying a token from the company's identity
 provider.
@@ -35,8 +38,8 @@ Differences from the catalogue below, as built:
   Approvals; the tool does not yet return that link.
 - `draft_entity_change` shows each fact before and after, the systems the
   entity operates, every scoping rule that reads a changed fact, and each
-  rule's answer for each of those systems that would change. The what-if
-  on expected controls waits for derivation. It returns the command a
+  rule's answer for each of those systems that would change. It does not
+  yet show the what-if on expected controls. It returns the command a
   person in the governance function types to commit, `pallas
   commit-entity-change`; in the web view the change is under Approvals.
 - `propose_entity_link` takes the evidence as words, and refuses a system
@@ -49,11 +52,26 @@ Differences from the catalogue below, as built:
   whichever version is adopted) or a document. A decision's reasoning is
   the proposal's `rationale`, and `in_scope` null withdraws one.
   `propose_scoping_rule` returns how the rule would evaluate over the
-  catalog today; the effect on expected controls waits for derivation, as
-  do `get_system`'s counts of expected controls and exceptions. Results are
-  worked out when asked for, from the inputs as of the date asked about;
-  they are not stored. No platform role is offered the two proposing tools
-  yet.
+  catalog today; it does not yet show the effect on expected controls.
+  Scoping results are worked out when asked for, from the inputs as of the
+  date asked about; they are not stored. `get_system` counts the system's
+  expected controls by basis; exceptions are not built. No platform role
+  is offered the two proposing tools yet.
+- `draft_source_adoption` takes a profile as the source's own references
+  and a date it applies from. It shows the selected count, the systems in
+  scope, and per system how many expected controls are gained and lost. A
+  person in the governance function commits it with `pallas
+  commit-adoption`, or under Approvals in the web view. No platform role
+  is offered it.
+- `list_expected_controls` and `explain_expected_control` read the stored
+  rows, as of any date. A row gives the sub-control with its owner, the
+  common control, `basis`, `effective_from`, `provisional` and the number
+  of paths; `explain_expected_control` gives each path with the
+  requirement's title or the statement's words and the rule in words, the
+  ledger position the row last changed at, and for a sub-control not
+  expected, why not.
+- `what_if` takes the change types listed in STACK 5.3a; the document and
+  exception types are refused for now.
 - `list_gaps` reports `systems_unscoped`: each active system and each
   adopted source, or source or document a rule names, that no rule or
   decision settles.

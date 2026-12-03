@@ -52,6 +52,64 @@ class Scene:
         return entity and {"id": eid, **entity}
 
 
+def scope_of(
+    system: dict[str, Any],
+    entity: dict[str, Any] | None,
+    applies: dict[str, str],
+    rules: list[tuple[str, dict[str, Any]]],
+    decision: dict[str, Any] | None,
+    *,
+    system_id: str,
+) -> dict[str, Any]:
+    """Whether one source or document applies to one system, and why."""
+    key = target_key(applies)
+    mine = [(rid, x) for rid, x in rules if target_key(x["applies"]) == key]
+    out: dict[str, Any] = {"applies": applies}
+    if decision is not None:
+        return out | {
+            "result": RESULT[decision["in_scope"]],
+            "by": "decision",
+            "decision": {
+                "reasoning": decision["reasoning"],
+                "decided_by": decision["decided_by"],
+            },
+            "provisional": False,
+            "unscoped": False,
+        }
+    verdicts = [(rid, scoping.evaluate(x["condition"], system, entity)) for rid, x in mine]
+    value, deciding = scoping.combine(verdicts)
+    rules_out = [
+        {
+            "rule_id": rid,
+            "condition": scoping.words(x["condition"]),
+            "result": RESULT[v.value],
+            "read": [rd.as_dict() for rd in v.reads],
+        }
+        for (rid, x), (_, v) in zip(mine, verdicts, strict=True)
+    ]
+    resting = [v for rid, v in verdicts if rid in deciding]
+    missing = sorted({a for v in resting for a in v.missing})
+    if not mine:
+        why = "no rule or decision covers it"
+    elif value is None:
+        why = "the catalog or the entity does not say " + ", ".join(missing)
+    else:
+        why = None
+    return out | {
+        "result": RESULT[value],
+        "by": "rule" if mine else None,
+        "rules": rules_out,
+        "deciding_rules": deciding if mine else [],
+        "provisional": any(v.provisional for v in resting),
+        "provisional_because": sorted(
+            {rd.attr for v in resting for rd in v.reads if rd.basis == "inferred"}
+        ),
+        "unscoped": value is None,
+        "unscoped_because": why,
+        "missing": missing,
+    }
+
+
 class ScopingMixin:
     """The part of the service that deals in systems and their scope."""
 
@@ -140,6 +198,16 @@ class ScopingMixin:
                     payload={"result": result},
                     ops=ops,
                 )
+                touched = sorted({*added, *changed, *retired})
+                if touched:
+                    self._rederive(
+                        tx,
+                        {
+                            "kind": "catalog",
+                            "detail": f"The catalog changed {len(touched)} systems",
+                        },
+                        system_ids=touched,
+                    )
         return result
 
     # --- what is held ----------------------------------------------------------------
@@ -207,8 +275,8 @@ class ScopingMixin:
             entities=entities,
         )
 
+    @staticmethod
     def _scope(
-        self,
         system_id: str,
         system: dict[str, Any],
         entity: dict[str, Any] | None,
@@ -216,53 +284,7 @@ class ScopingMixin:
         rules: list[tuple[str, dict[str, Any]]],
         decision: dict[str, Any] | None,
     ) -> dict[str, Any]:
-        """Whether one source or document applies to one system, and why."""
-        key = target_key(applies)
-        mine = [(rid, x) for rid, x in rules if target_key(x["applies"]) == key]
-        out: dict[str, Any] = {"applies": applies}
-        if decision is not None:
-            return out | {
-                "result": RESULT[decision["in_scope"]],
-                "by": "decision",
-                "decision": {
-                    "reasoning": decision["reasoning"],
-                    "decided_by": decision["decided_by"],
-                },
-                "provisional": False,
-                "unscoped": False,
-            }
-        verdicts = [(rid, scoping.evaluate(x["condition"], system, entity)) for rid, x in mine]
-        value, deciding = scoping.combine(verdicts)
-        rules_out = [
-            {
-                "rule_id": rid,
-                "condition": scoping.words(x["condition"]),
-                "result": RESULT[v.value],
-                "read": [rd.as_dict() for rd in v.reads],
-            }
-            for (rid, x), (_, v) in zip(mine, verdicts, strict=True)
-        ]
-        resting = [v for rid, v in verdicts if rid in deciding]
-        missing = sorted({a for v in resting for a in v.missing})
-        if not mine:
-            why = "no rule or decision covers it"
-        elif value is None:
-            why = "the catalog or the entity does not say " + ", ".join(missing)
-        else:
-            why = None
-        return out | {
-            "result": RESULT[value],
-            "by": "rule" if mine else None,
-            "rules": rules_out,
-            "deciding_rules": deciding if mine else [],
-            "provisional": any(v.provisional for v in resting),
-            "provisional_because": sorted(
-                {rd.attr for v in resting for rd in v.reads if rd.basis == "inferred"}
-            ),
-            "unscoped": value is None,
-            "unscoped_because": why,
-            "missing": missing,
-        }
+        return scope_of(system, entity, applies, rules, decision, system_id=system_id)
 
     def _scopes_for(
         self, scene: Scene, system_id: str, system: dict[str, Any]
@@ -361,7 +383,7 @@ class ScopingMixin:
                     if x["unscoped"]
                 ],
                 "read_at_cursor": s.get("cursor"),
-                "expected_controls": None,  # derivation is not built yet
+                "expected_controls": self._expected_summary(r, system_id, as_of),
             }
 
     def get_scoping(

@@ -109,10 +109,18 @@ scoping is built; derivation of expected controls is not.
   unknown where the catalog or the entity does not say; never "no" for want
   of a fact. Each answer says which values it read, and an answer that rests
   on an attribute the catalog only inferred is marked provisional.
+- **Adoption and expected controls.** A source version binds the company
+  once a person in the governance function adopts it, with a profile
+  selecting the requirements that apply; an agent drafts the adoption and
+  shows what it would do to every system first. Each system's expected
+  controls are derived from what applies to it, through the mappings to
+  the sub-controls relevant to that kind of system, with every path that
+  reached each one. They are kept in step in the same transaction as any
+  change that could alter them, and can be read as of any date. A what-if
+  shows what a hypothetical change would do, writing nothing.
 - **Roles.** A governance function, set up once by a person.
 
-Not built yet: derivation of expected controls and the feed of them,
-adopting a source and choosing a profile, what-if, the connectors that read indexed documents and the directory,
+Not built yet: the feed of expected controls, exceptions, the connectors that read indexed documents and the directory,
 the Catalog and Audit agents (which need Nomos's catalog and audits),
 delivery of the outbox, and a worker to run jobs on a schedule.
 
@@ -289,6 +297,28 @@ attribute with a constant: `contains` for the sets `data_kinds`,
 whichever version is adopted. A system is unscoped for every adopted source
 and every source or document a rule names, until a rule or a decision says
 in or out.
+
+## Adoption and expected controls
+
+An agent of the governance function drafts the adoption of a version, with
+a profile if only part of it applies; a person in the governance function
+commits it:
+
+```sh
+uv run pallas adopt src_nist_sp800_53_5.2.0 --as alice-agent --exclude PE --exclude PS \
+    --rationale "Our baseline; physical and personnel security are the landlord's"
+uv run pallas adoptions --as alice                 # with what each would do to every system
+uv run pallas commit-adoption adp_... --as alice
+```
+
+Each system's expected controls are then derived and kept in step:
+
+```sh
+uv run pallas expected sys_...                     # --as-of 2026-12-01 for a past date
+uv run pallas explain-expected sys_... sc_...      # every path, or why it is not expected
+uv run pallas what-if '[{"type": "set_attribute", "system_id": "sys_...",
+                         "attr": "data_kinds", "add": "health"}]'
+```
 
 ## Platform agents
 

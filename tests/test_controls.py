@@ -10,7 +10,7 @@ from pallas import crosswalks
 from pallas.catalog import Licence
 from pallas.crosswalks import Crosswalk, Link
 from pallas.embedding import HashingEmbedder
-from pallas.model import Op, PallasError, Principal
+from pallas.model import PallasError, Principal
 from tests.conftest import agent, person
 from tests.oscal_fixture import catalog as fixture
 from tests.oscal_fixture import other
@@ -56,13 +56,17 @@ def activate(service, cc: str, owner: str) -> None:
     service.decide_proposal(agent("gia"), p["proposal_id"], "accept", "r", f"acc:{cc}")
 
 
-def adopt(service, source_id: str) -> None:
-    """Adoption arrives with scoping; until then a test sets it directly."""
-    with service.store.transaction() as tx:
-        data = tx.get("source", source_id) | {"state": "adopted"}
-        tx.append(
-            "test", agent("t"), "t", ops=[Op(op="put", kind="source", id=source_id, data=data)]
-        )
+def adopt(service, source_id: str, profile=None, call: str | None = None) -> dict:
+    """Adopt a version as the governance function does: drafted, then
+    committed by a person."""
+    draft = service.draft_source_adoption(
+        agent("gia"),
+        source_id,
+        profile=profile,
+        rationale="adopt",
+        idempotency_key=call or f"adopt:{source_id}:{profile}",
+    )
+    return service.commit_source_adoption(person("gia"), draft["adoption_id"])
 
 
 # --- the seed --------------------------------------------------------------------

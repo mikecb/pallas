@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 
 from . import crosswalks
@@ -187,6 +188,28 @@ def main(argv: list[str] | None = None) -> None:
     p = command("scoping-rules", "the scoping rules in force")
     p.add_argument("--source")
     p.add_argument("--document")
+
+    p = command("adopt", "prepare the adoption of a source version, or a new profile", who=True)
+    p.add_argument("source_id")
+    p.add_argument("--include", action="append", default=[], help="a reference to select")
+    p.add_argument("--exclude", action="append", default=[], help="a reference to leave out")
+    p.add_argument("--from", dest="from_", help="the date it applies from; default today")
+    p.add_argument("--rationale", required=True)
+    command("adoptions", "adoptions waiting to be committed", who=True)
+    p = command("commit-adoption", "adopt as drafted, in person", who=True)
+    p.add_argument("adoption_id")
+    p = command("decline-adoption", "decline a drafted adoption, in person", who=True)
+    p.add_argument("adoption_id")
+    p = command("expected", "the sub-controls a system is expected to meet")
+    p.add_argument("system_id")
+    p.add_argument("--as-of", dest="as_of")
+    p = command("explain-expected", "why a sub-control is, or is not, expected of a system")
+    p.add_argument("system_id")
+    p.add_argument("sub_control_id")
+    p = command("what-if", "what changes would do to expected controls; nothing is written")
+    p.add_argument("changes", help="a JSON list of changes (TOOLS 3.4)")
+    p.add_argument("--system", action="append", dest="systems")
+    command("derive", "derive every expected control again, writing what differs", who=True)
 
     p = command("propose-scoping-rule", "propose when a source or document applies", who=True)
     p.add_argument("--source")
@@ -608,6 +631,38 @@ def _run(args) -> None:
                     print(f"{'':<24}   unscoped: {', '.join(s['unscoped'])}")
         case "system":
             _show(service.get_system(args.id))
+        case "adopt":
+            profile = (
+                {"include": args.include, "exclude": args.exclude}
+                if args.include or args.exclude
+                else None
+            )
+            key = f"cli:adopt:{args.source_id}:{json.dumps(profile)}:{args.from_}:{args.rationale}"
+            _show(
+                service.draft_source_adoption(
+                    Principal(id=args.as_, human=False),
+                    args.source_id,
+                    profile=profile,
+                    effective_from=args.from_,
+                    rationale=args.rationale,
+                    idempotency_key=key,
+                )
+            )
+        case "adoptions":
+            _show(service.list_source_adoptions(_person(args)))
+        case "commit-adoption":
+            _show(service.commit_source_adoption(_person(args), args.adoption_id))
+        case "decline-adoption":
+            _show(service.decline_source_adoption(_person(args), args.adoption_id))
+        case "expected":
+            as_of = datetime.fromisoformat(args.as_of).replace(tzinfo=UTC) if args.as_of else None
+            _show(service.list_expected_controls(args.system_id, as_of=as_of))
+        case "explain-expected":
+            _show(service.explain_expected_control(args.system_id, args.sub_control_id))
+        case "what-if":
+            _show(service.what_if(json.loads(args.changes), args.systems))
+        case "derive":
+            _show(service.rederive(_person(args)))
         case "scoping":
             _show(
                 service.get_scoping(
