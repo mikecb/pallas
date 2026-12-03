@@ -93,6 +93,8 @@ TEMPLATES = {
 <p><a href="/approvals">{{ w.approvals_to_commit|length }} waiting</a>.</p>{% endif %}
 {% if w.entity_changes_to_commit %}<h2>Legal entities: to commit in person</h2>
 <p><a href="/approvals">{{ w.entity_changes_to_commit|length }} waiting</a>.</p>{% endif %}
+{% if w.exception_decisions_to_commit %}<h2>Exceptions: to commit in person</h2>
+<p><a href="/approvals">{{ w.exception_decisions_to_commit|length }} waiting</a>.</p>{% endif %}
 {% if w.adoptions_to_commit %}<h2>Sources to adopt: to commit in person</h2>
 <p><a href="/approvals">{{ w.adoptions_to_commit|length }} waiting</a>.</p>{% endif %}
 {% if w.reviews_due %}<h2>Reviews due</h2><ul class="plain">
@@ -130,7 +132,20 @@ TEMPLATES = {
     "approvals.html": """{% extends "base.html" %}{% block main %}<h1>Approvals</h1>
 <p class="muted">These take effect only when you approve them here, yourself. Approving needs a
 sign-in from the last {{ fresh_minutes }} minutes; you will be asked to sign in again if yours is older.</p>
-{% if not approvals and not entity_changes and not adoptions %}<p>Nothing is waiting for you.</p>{% endif %}
+{% if not approvals and not entity_changes and not adoptions and not exception_decisions %}<p>Nothing is waiting for you.</p>{% endif %}
+{% for d in exception_decisions %}<div class="card">
+<h2>{% if d.decision == "grant" %}Grant an exception{% elif d.decision == "shorten" %}Shorten an exception{% else %}Refuse an exception{% endif %} for {{ d.shows.system_id }}</h2>
+<p class="muted">Asked by {{ d.shows.requested_by }}, for sub-control {{ d.shows.sub_control_id }}, until {{ d.shows.asked_until }}. Prepared by {{ d.drafted_by }}. {{ d.rationale }}</p>
+<p><strong>Why:</strong> {{ d.shows.reason }}</p><p><strong>Done instead:</strong> {{ d.shows.instead }}</p>
+{% if d.stale %}<p class="note">This can no longer be committed: the exception changed after it was prepared.</p>
+{% elif d.decision == "refuse" %}<p><strong>Committing this refuses it.</strong> The control stays expected, with no exception.</p>
+{% else %}<p><strong>Committing this excepts the control until {{ d.until }}.</strong> It stays expected, marked excepted, and lapses on its own after that day.</p>{% endif %}
+<p>{% if not d.stale %}<form class="inline" method="post" action="/exception-decisions/{{ d.id }}">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="approve">
+<button class="primary">Commit</button></form> {% endif %}
+<form class="inline" method="post" action="/exception-decisions/{{ d.id }}">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="decline">
+<button>Decline</button></form></p></div>{% endfor %}
 {% for a in adoptions %}<div class="card">
 <h2>{% if a.change.type == "adopt_source" %}Adopt {{ a.shows.source }}{% else %}New profile for {{ a.shows.source }}{% endif %}</h2>
 <p class="muted">Prepared by {{ a.drafted_by }}. {{ a.rationale }}</p>
@@ -454,6 +469,7 @@ def create_app(
             approvals=waiting(request.state.who),
             entity_changes=service.list_entity_changes(request.state.who),
             adoptions=service.list_source_adoptions(request.state.who),
+            exception_decisions=service.list_exception_decisions(request.state.who),
         )
 
     async def decide(request: Request, form):
@@ -479,6 +495,14 @@ def create_app(
             return "/approvals", f"Done: {out['source_id']} is adopted."
         service.decline_source_adoption(request.state.who, aid)
         return "/approvals", "Declined. The source is as it was."
+
+    async def decide_exception(request: Request, form):
+        did = request.path_params["decision_id"]
+        if form.get("decision") == "approve":
+            out = service.commit_exception_decision(request.state.who, did)
+            return "/approvals", f"Done: {out['exception_id']} is {out['state']}."
+        service.decline_exception_decision(request.state.who, did)
+        return "/approvals", "Declined. The exception is as it was."
 
     async def stylesheet(request: Request):
         return Response(CSS, media_type="text/css", headers={"Cache-Control": "max-age=3600"})
@@ -568,6 +592,11 @@ def create_app(
             Route(
                 "/adoptions/{adoption_id}",
                 form_of_ours(decide_adoption, fresh=True),
+                methods=["POST"],
+            ),
+            Route(
+                "/exception-decisions/{decision_id}",
+                form_of_ours(decide_exception, fresh=True),
                 methods=["POST"],
             ),
             Route("/feeds/{feed}/snapshot", feed_snapshot),

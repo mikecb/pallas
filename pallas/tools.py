@@ -74,6 +74,10 @@ TIERS = {
     "list_expected_controls": "read",
     "explain_expected_control": "read",
     "what_if": "read",
+    "list_exceptions": "read",
+    "request_exception": "write",
+    "withdraw_exception": "write",
+    "draft_exception_decision": "draft",
 }
 
 AGENT_INSTRUCTIONS = """\
@@ -697,14 +701,18 @@ def build_server(
         (`obligation`), only the company's own documents (`policy`), or
         both, the date it applies from, and whether it is provisional
         because the scoping rests on an attribute the catalog only inferred.
-        Read as of a past date with `as_of`."""
+        An excepted control stays listed with its exception; why, and what
+        is done instead, are shown only to those with a part in it. Read as
+        of a past date with `as_of`."""
         return call(
-            lambda: service.list_expected_controls(
+            lambda me: service.list_expected_controls(
                 system_id,
                 common_control_id=common_control_id,
                 basis=basis,
                 as_of=_when(as_of, "as_of"),
-            )
+                principal=me,
+            ),
+            ME,
         )
 
     @server.tool()
@@ -716,7 +724,97 @@ def build_server(
         decision) through the requirement or statement and the mapping. If
         it is not expected, why not."""
         return call(
-            service.explain_expected_control, system_id, sub_control_id, _when(as_of, "as_of")
+            service.explain_expected_control,
+            system_id,
+            sub_control_id,
+            _when(as_of, "as_of"),
+            ME,
+        )
+
+    # --- exceptions ---
+
+    @server.tool()
+    def list_exceptions(
+        system_id: str | None = None,
+        sub_control_id: str | None = None,
+        state: Literal["requested", "granted", "refused", "withdrawn", "lapsed"] | None = None,
+        ending_by: str | None = None,
+    ) -> dict:
+        """The exceptions you have a part in (as the system's owner, the
+        control's owner, or in governance or audit), by system, sub-control,
+        state, or ending on or before a date."""
+        return call(
+            lambda me: {
+                "items": service.list_exceptions(
+                    me,
+                    system_id=system_id,
+                    sub_control_id=sub_control_id,
+                    state=state,
+                    ending_by=ending_by,
+                )
+            },
+            ME,
+        )
+
+    @server.tool()
+    def request_exception(
+        system_id: str,
+        sub_control_id: str,
+        reason: str,
+        instead: str,
+        until: str,
+        rationale: str,
+        idempotency_key: str,
+    ) -> dict:
+        """As a system's owner, ask to depart from one control expected of
+        it: why, what is done instead, and the date it ends (required, and
+        within a year). Goes to the control's owner, or to the governance
+        function where you own the control too. Granting changes no expected
+        control: it stays expected, marked excepted."""
+        return call(
+            service.request_exception,
+            ME,
+            system_id,
+            sub_control_id,
+            reason=reason,
+            instead=instead,
+            until=until,
+            rationale=rationale,
+            idempotency_key=idempotency_key,
+        )
+
+    @server.tool()
+    def withdraw_exception(exception_id: str, rationale: str, idempotency_key: str) -> dict:
+        """As the system's owner, withdraw an exception asked for or granted.
+        A granted one ends at once."""
+        return call(
+            service.withdraw_exception,
+            ME,
+            exception_id,
+            rationale=rationale,
+            idempotency_key=idempotency_key,
+        )
+
+    @server.tool()
+    def draft_exception_decision(
+        exception_id: str,
+        decision: Literal["grant", "refuse", "shorten"],
+        rationale: str,
+        idempotency_key: str,
+        until: str | None = None,
+    ) -> dict:
+        """As the control's owner, prepare a decision on an exception for
+        the owner to commit in person: grant it (to the date asked, or an
+        earlier `until`), refuse it, or shorten one granted. Never the
+        requester's to decide."""
+        return call(
+            service.draft_exception_decision,
+            ME,
+            exception_id,
+            decision=decision,
+            until=until,
+            rationale=rationale,
+            idempotency_key=idempotency_key,
         )
 
     @server.tool()
@@ -732,7 +830,8 @@ def build_server(
         document_id, in_scope), `link_entity` (system_id, entity_id),
         `set_entity_fact` (entity_id, fact, value), `add_sub_control`
         (common_control_id, relevant_kinds) and `retire_sub_control`
-        (sub_control_id). `systems` limits the answer."""
+        (sub_control_id) and `grant_exception` (system_id, sub_control_id,
+        until). `systems` limits the answer."""
         return call(service.what_if, changes, systems)
 
     @server.tool()

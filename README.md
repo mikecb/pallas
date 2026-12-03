@@ -119,9 +119,14 @@ scoping is built; derivation of expected controls is not.
   reached each one. They are kept in step in the same transaction as any
   change that could alter them, and can be read as of any date. A what-if
   shows what a hypothetical change would do, writing nothing.
+- **Exceptions.** A system's owner asks to depart from one expected
+  control, saying why, what is done instead, and until when; the
+  control's owner grants or refuses it in person, never the requester. An
+  excepted control stays expected, marked excepted in the feed, and the
+  exception lapses on its own after its end.
 - **Roles.** A governance function, set up once by a person.
 
-Not built yet: exceptions, the feed of criticality tiers, the OSCAL export of expected controls, the connectors that read indexed documents and the directory,
+Not built yet: the feed of criticality tiers, the OSCAL export of expected controls, the connectors that read indexed documents and the directory,
 the Catalog and Audit agents (which need Nomos's catalog and audits),
 delivery of the outbox, and a worker to run jobs on a schedule.
 
@@ -319,6 +324,18 @@ uv run pallas expected sys_...                     # --as-of 2026-12-01 for a pa
 uv run pallas explain-expected sys_... sc_...      # every path, or why it is not expected
 uv run pallas what-if '[{"type": "set_attribute", "system_id": "sys_...",
                          "attr": "data_kinds", "add": "health"}]'
+```
+
+A system's owner asks for an exception; the control's owner decides it in
+person:
+
+```sh
+uv run pallas request-exception sys_... sc_... --as sam@example.com --until 2027-06-30 \
+    --reason "The engine cannot use external keys" --instead "Two named operators only" \
+    --rationale "Replacement is due in June"
+uv run pallas draft-exception-decision exc_... grant --as dana --rationale "Agreed"
+uv run pallas commit-exception-decision exd_... --as dana
+uv run pallas lapse-exceptions                 # daily: exceptions past their end lapse
 ```
 
 ## Platform agents

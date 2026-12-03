@@ -53,8 +53,9 @@ WHAT_IF_TYPES = (
     "set_entity_fact",
     "add_sub_control",
     "retire_sub_control",
+    "grant_exception",
 )
-NOT_YET = ("publish_document", "retire_document", "grant_exception")
+NOT_YET = ("publish_document", "retire_document")
 
 
 def _digest(value: Any) -> str:
@@ -181,6 +182,7 @@ class ExpectedMixin:
             scene=self._scene(r, as_of),
             systems=systems,
             people=people,
+            exceptions=self._granted(r, as_of),
             adopted=adopted,
             selected=selected,
             documents=documents,
@@ -212,11 +214,19 @@ class ExpectedMixin:
     # --- keeping the stored rows in step ---------------------------------------------
 
     def _rederive(
-        self, tx, cause: dict[str, str], system_ids: list[str] | None = None
+        self,
+        tx,
+        cause: dict[str, str],
+        system_ids: list[str] | None = None,
+        lapse: bool = True,
     ) -> dict[str, Any]:
         """Derive again and write what differs, as one ledger entry naming
         the cause. Called inside the transaction of the change that caused
-        it, so the rows are never out of step with what they rest on."""
+        it, so the rows are never out of step with what they rest on.
+        Exceptions past their end lapse first, as a cause of their own."""
+        if lapse and (lapsed := self._lapse(tx)):
+            detail = f"{len(lapsed)} exceptions lapsed"
+            self._rederive(tx, {"kind": "exception", "detail": detail}, lapse=False)
         if system_ids is None and not tx.list("system"):
             return {"opened": [], "changed": [], "closed": []}
         world = self._world(tx)
@@ -273,14 +283,17 @@ class ExpectedMixin:
         common_control_id: str | None = None,
         basis: str | None = None,
         as_of: datetime | None = None,
+        principal: Principal | None = None,
     ) -> dict[str, Any]:
         """The sub-controls one system is expected to meet, as held on a
-        date, with the common control each belongs to and on what basis."""
+        date, with the common control each belongs to and on what basis.
+        Given the caller, an exception's reasons are shown only to those
+        with a part in it."""
         with self.store.reader() as r:
             self._system(r, system_id, as_of)
             rows = self._held(r, [system_id], as_of)
             out = [
-                self._describe_row(row)
+                self._describe_row(self._redact(r, principal, row))
                 for _, row in sorted(rows.items())
                 if (common_control_id is None or row["common_control"]["id"] == common_control_id)
                 and (basis is None or row["basis"] == basis)
@@ -289,6 +302,7 @@ class ExpectedMixin:
             "system_id": system_id,
             "count": len(out),
             "by_basis": dict(Counter(x["basis"] for x in out)),
+            "excepted": sum(1 for x in out if x["exception"]),
             "expected_controls": out,
         }
 
@@ -298,6 +312,7 @@ class ExpectedMixin:
             "count": len(rows),
             "by_basis": dict(Counter(x["basis"] for x in rows)),
             "provisional": sum(1 for x in rows if x["provisional"]),
+            "excepted": sum(1 for x in rows if x["exception"]),
         }
 
     def _path_words(self, r: Reader, world: World, path: dict[str, Any], as_of=None):
@@ -326,7 +341,11 @@ class ExpectedMixin:
         return out
 
     def explain_expected_control(
-        self, system_id: str, sub_control_id: str, as_of: datetime | None = None
+        self,
+        system_id: str,
+        sub_control_id: str,
+        as_of: datetime | None = None,
+        principal: Principal | None = None,
     ) -> dict[str, Any]:
         """Why one sub-control is expected of one system: every path, from the
         scoping through the requirement or statement and the mapping. If it
@@ -348,7 +367,7 @@ class ExpectedMixin:
                 return {
                     "system_id": system_id,
                     "expected": True,
-                    **self._describe_row(row),
+                    **self._describe_row(self._redact(r, principal, row)),
                     "provenance": [self._path_words(r, world, p, as_of) for p in row["provenance"]],
                     # The ledger position at which this row last changed (FEEDS 2.1).
                     "since_cursor": str(max(v.seq for v in current)) if current else None,
@@ -521,6 +540,18 @@ class ExpectedMixin:
                     },
                 )
             )
+        elif kind == "grant_exception":
+            key = (change.get("system_id"), change.get("sub_control_id"))
+            if key[0] not in world.systems:
+                raise PallasError("not_found", f"no system {key[0]}")
+            end = _effective(change.get("until"), r.today())
+            world.exceptions[key] = {
+                "id": f"hypothetical_{n}",
+                "until": end,
+                "instead": change.get("instead", "(hypothetical)"),
+                "granted_by": None,
+                "granted_on": r.today().isoformat(),
+            }
         elif kind == "retire_sub_control":
             sid = change.get("sub_control_id")
             for ccid, subs in world.subs.items():
@@ -854,6 +885,8 @@ class ExpectedFeedMixin:
     ) -> list[dict[str, Any]]:
         """Every current record, consistent with the cursor in the header and
         end lines: the changes after that cursor bring it up to date."""
+        if known_at is None:
+            self.lapse_exceptions()  # no reader is told of an exception past its end
         now = self.store.clock()
         with self.store.reader(consistent=True) as r:
             cursor = str(r.position(known_at))
@@ -886,6 +919,7 @@ class ExpectedFeedMixin:
             raise PallasError("invalid_input", "a cursor this feed gave", "after")
         if not 1 <= limit <= MAX_LINES:
             raise PallasError("invalid_input", f"between 1 and {MAX_LINES}", "limit")
+        self.lapse_exceptions()
         with self.store.reader(consistent=True) as r:
             entries = r.entries_of([DERIVED], start, limit + 1)
         body: list[dict[str, Any]] = []

@@ -211,6 +211,32 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--system", action="append", dest="systems")
     command("derive", "derive every expected control again, writing what differs", who=True)
 
+    p = command("request-exception", "as a system's owner, ask to depart from a control", who=True)
+    p.add_argument("system_id")
+    p.add_argument("sub_control_id")
+    p.add_argument("--reason", required=True)
+    p.add_argument("--instead", required=True, help="what is done instead")
+    p.add_argument("--until", required=True, help="the date it ends, YYYY-MM-DD")
+    p.add_argument("--rationale", required=True)
+    p = command("exceptions", "the exceptions you have a part in", who=True)
+    p.add_argument("--system")
+    p.add_argument("--state")
+    p.add_argument("--ending-by", dest="ending_by")
+    p = command("withdraw-exception", "withdraw an exception you asked for", who=True)
+    p.add_argument("exception_id")
+    p.add_argument("--rationale", required=True)
+    p = command("draft-exception-decision", "as a control's owner, prepare a decision", who=True)
+    p.add_argument("exception_id")
+    p.add_argument("decision", choices=["grant", "refuse", "shorten"])
+    p.add_argument("--until")
+    p.add_argument("--rationale", required=True)
+    command("exception-decisions", "decisions on exceptions waiting for you to commit", who=True)
+    p = command("commit-exception-decision", "make a drafted decision true, in person", who=True)
+    p.add_argument("decision_id")
+    p = command("decline-exception-decision", "decline a drafted decision, in person", who=True)
+    p.add_argument("decision_id")
+    command("lapse-exceptions", "lapse exceptions past their end; run daily")
+
     p = command("propose-scoping-rule", "propose when a source or document applies", who=True)
     p.add_argument("--source")
     p.add_argument("--document")
@@ -665,6 +691,55 @@ def _run(args) -> None:
             _show(service.what_if(json.loads(args.changes), args.systems))
         case "derive":
             _show(service.rederive(_person(args)))
+        case "request-exception":
+            key = f"cli:exc:{args.system_id}:{args.sub_control_id}:{args.until}:{args.reason}"
+            _show(
+                service.request_exception(
+                    Principal(id=args.as_, human=False),
+                    args.system_id,
+                    args.sub_control_id,
+                    reason=args.reason,
+                    instead=args.instead,
+                    until=args.until,
+                    rationale=args.rationale,
+                    idempotency_key=key,
+                )
+            )
+        case "exceptions":
+            _show(
+                service.list_exceptions(
+                    _person(args), system_id=args.system, state=args.state, ending_by=args.ending_by
+                )
+            )
+        case "withdraw-exception":
+            _show(
+                service.withdraw_exception(
+                    _person(args),
+                    args.exception_id,
+                    rationale=args.rationale,
+                    idempotency_key=f"cli:withdraw:{args.exception_id}",
+                )
+            )
+        case "draft-exception-decision":
+            key = f"cli:exd:{args.exception_id}:{args.decision}:{args.until}:{args.rationale}"
+            _show(
+                service.draft_exception_decision(
+                    Principal(id=args.as_, human=False),
+                    args.exception_id,
+                    decision=args.decision,
+                    until=args.until,
+                    rationale=args.rationale,
+                    idempotency_key=key,
+                )
+            )
+        case "exception-decisions":
+            _show(service.list_exception_decisions(_person(args)))
+        case "commit-exception-decision":
+            _show(service.commit_exception_decision(_person(args), args.decision_id))
+        case "decline-exception-decision":
+            _show(service.decline_exception_decision(_person(args), args.decision_id))
+        case "lapse-exceptions":
+            _show(service.lapse_exceptions())
         case "scoping":
             _show(
                 service.get_scoping(

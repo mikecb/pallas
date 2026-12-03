@@ -27,7 +27,7 @@ def refused(code: str):
     return pytest.raises(PallasError, check=lambda e: e.code == code)
 
 
-def add_sub(service, cc: str, statement: str, kinds=None) -> str:
+def add_sub(service, cc: str, statement: str, kinds=None, owner="dana") -> str:
     p = service.propose_control(
         agent("gia"),
         {
@@ -40,7 +40,7 @@ def add_sub(service, cc: str, statement: str, kinds=None) -> str:
         "r",
         f"sub:{statement}",
     )
-    service.decide_proposal(person("dana"), p["proposal_id"], "accept", "ok", f"acc:{statement}")
+    service.decide_proposal(person(owner), p["proposal_id"], "accept", "ok", f"acc:{statement}")
     return p["sub_control_id"]
 
 
@@ -119,6 +119,7 @@ def test_nothing_is_expected_until_a_person_adopts_the_source(estate):
         "count": 1,
         "by_basis": {"obligation": 1},
         "provisional": 0,
+        "excepted": 0,
     }
 
 
@@ -359,7 +360,7 @@ def test_what_if_shows_gains_and_losses_and_writes_nothing(estate):
         "net_by_common_control": {"cc_ac-1": -1},
     }
     with refused("invalid_input"):
-        estate.what_if([{"type": "grant_exception"}])
+        estate.what_if([{"type": "publish_document"}])
 
 
 # --- what derivation may read -------------------------------------------------------------

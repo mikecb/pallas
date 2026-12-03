@@ -349,7 +349,7 @@ they live in a module derivation does not import, and a test asserts it (11).
   `basis` (`obligation`, `policy`, `both`), `effective_from` (the earliest
   of its paths: the adoption's date, or the date the document's version
   takes effect), `provisional` (every path rests on an inferred
-  attribute), `exception` (always null: exceptions are not built), and
+  attribute), `exception` (the one in force, or null; 5.3b), and
   every path.
 - **Triggers.** Re-derivation runs inside the transaction of the change
   that causes it: accepting or applying any proposal except a document
@@ -369,17 +369,53 @@ they live in a module derivation does not import, and a test asserts it (11).
   system, the rows and the scoping before and after. It takes
   `adopt_source`, `change_profile`, `set_attribute`, `add_mapping`,
   `remove_mapping`, `add_rule`, `change_rule`, `add_decision`,
-  `link_entity`, `set_entity_fact`, `add_sub_control` and
-  `retire_sub_control`; `publish_document`, `retire_document` and
-  `grant_exception` are refused for now. Proposals do not yet show it.
+  `link_entity`, `set_entity_fact`, `add_sub_control`,
+  `retire_sub_control` and `grant_exception`; `publish_document` and
+  `retire_document` are refused for now. Proposals do not yet show it.
 - **The feed** (FEEDS 2, 2.6) serves the rows as they are, with the
   position of the entry that last wrote each; the change log is the
   `expected_controls_derived` entries after a cursor. A snapshot is read
   in one repeatable-read transaction, so its rows and its cursor agree.
   At 2,000 systems a snapshot of 3,000 records takes about 0.13 s.
-- **Not yet:** exceptions, the effect on expected controls in a proposal,
-  and a retired document whose retirement takes effect later: its
-  statements stop counting as soon as the retirement is approved.
+- **Not yet:** the effect on expected controls in a proposal, and a
+  retired document whose retirement takes effect later: its statements
+  stop counting as soon as the retirement is approved.
+
+### 5.3b Exceptions, as built
+
+- An **exception** is a record `exc_…` for one system and one sub-control
+  expected of it, with the reason, what is done instead, the end asked
+  for and the end granted, who asked, who decides, and its state:
+  `requested`, `granted`, `refused`, `withdrawn` or `lapsed`. At most one
+  is requested or granted at a time for one system and sub-control.
+- **Asking.** Only the system's owner as the catalog names them, or their
+  agent, asks, and only for a control expected of the system now. The end
+  is required, from today to 365 days ahead. It goes to the common
+  control's owner, or to the governance function where the requester owns
+  the control too.
+- **Deciding** is a draft and a commit. The decider's agent drafts `grant`
+  (to the end asked, or earlier), `refuse`, or `shorten` one granted; the
+  decider commits or declines in person, at the command line or under
+  Approvals. The requester can do neither. A draft goes stale when the
+  exception's state or end changes. The requester or system owner may
+  withdraw one asked for or granted.
+- **In derivation** the exceptions granted and in force on the day are an
+  input: an excepted control stays in the rows with its exception written
+  on it, so granting, shortening, withdrawing and lapsing each change the
+  row, with the cause `exception`. What-if takes `grant_exception`.
+- **Lapsing.** A granted exception lapses the day after its end. Every
+  re-derivation lapses what has run out first, as a cause of its own, and
+  so does every read of the feed; `pallas lapse-exceptions` does it on its
+  own, to be run daily. No reader is told of an exception past its end.
+- **Who sees one.** The requester, the system's owner, the decider, and
+  the governance function and audit see an exception whole. Anyone else
+  reading expected controls sees its identifier and end, marked withheld.
+  The feed carries it whole: its readers are services granted it.
+- `list_my_actions` gives exceptions to decide, decisions to commit, and,
+  to a system's owner, granted exceptions ending within 30 days.
+- **Not yet:** the governance function's limit on an exception's length
+  is a constant (365 days) and not a setting; nothing is sent ahead of an
+  end beyond `list_my_actions`, since the outbox is not delivered.
 
 ### 5.4 Roll-up
 
