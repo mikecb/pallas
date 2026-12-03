@@ -28,6 +28,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, RedirectResponse, Response
 from starlette.routing import Route
 
+from . import oscalexport
 from .auth import AuthError, OidcSettings, OidcVerifier
 from .authority import FEED_READERS, roles
 from .model import PallasError, Principal
@@ -572,6 +573,27 @@ def create_app(
         except PallasError as e:
             return Response(f"{e.field}: {e.message}\n", status_code=400)
 
+    async def feed_oscal(request: Request):
+        """The expected-controls snapshot as OSCAL, in one zip (FEEDS 2.5)."""
+        if refused := feed_reader(request):
+            return refused
+        if request.path_params["feed"] != "expected-controls":
+            return Response(status_code=404)
+        try:
+            as_of, known_at = moment(request, "as_of"), moment(request, "known_at")
+            docs = service.expected_controls_oscal(as_of, known_at)
+        except PallasError as e:
+            return Response(f"{e.field}: {e.message}\n", status_code=400)
+        cursor = docs["catalog.json"]["catalog"]["metadata"]["version"]
+        return Response(
+            oscalexport.bundle(docs),
+            media_type="application/zip",
+            headers={
+                "Cache-Control": "no-store",
+                "Content-Disposition": f'attachment; filename="expected-controls-{cursor}.zip"',
+            },
+        )
+
     return Starlette(
         routes=[
             Route("/", home),
@@ -601,6 +623,7 @@ def create_app(
             ),
             Route("/feeds/{feed}/snapshot", feed_snapshot),
             Route("/feeds/{feed}/changes", feed_changes),
+            Route("/feeds/{feed}/oscal", feed_oscal),
             Route("/login", login),
             Route("/callback", callback),
             Route("/logout", logout),

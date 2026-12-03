@@ -18,7 +18,7 @@ from collections import Counter
 from datetime import UTC, date, datetime
 from typing import Any
 
-from . import scoping
+from . import oscalexport, scoping
 from .authority import DECIDED_BY_GOVERNANCE, GOVERNANCE
 from .controls import describe_change
 from .derivation import MANDATORY, World, derive, difference
@@ -906,6 +906,40 @@ class ExpectedFeedMixin:
         lines += [{"type": "record", **v.data, "since_cursor": str(v.seq)} for v in rows]
         lines.append({"type": "end", "cursor": cursor, "count": len(rows), "more": False})
         return lines
+
+    def expected_controls_oscal(
+        self,
+        as_of: datetime | None = None,
+        known_at: datetime | None = None,
+        *,
+        check_all: bool = False,
+    ) -> dict[str, dict[str, Any]]:
+        """The snapshot as OSCAL (FEEDS 2.5): a catalog of the common controls
+        and a profile per system, by their paths in the bundle."""
+        if known_at is None:
+            self.lapse_exceptions()
+        now = self.store.clock()
+        with self.store.reader(consistent=True) as r:
+            seq = r.position(known_at)
+            cursor, written = str(seq), r.recorded_at(seq) or now
+            rows = r.versions("expected_control", as_of=as_of, known_at=known_at)
+            controls = dict(r.list("common_control", as_of=as_of, known_at=known_at))
+            subs: dict[str, list[tuple[str, dict[str, Any]]]] = {}
+            for sid, s in r.list("sub_control", as_of=as_of, known_at=known_at):
+                subs.setdefault(s["common_control_id"], []).append((sid, s))
+            systems = dict(r.list("system", as_of=as_of, known_at=known_at))
+        return oscalexport.export(
+            controls,
+            subs,
+            systems,
+            [v.data | {"since_cursor": str(v.seq)} for v in rows],
+            cursor=cursor,
+            as_of=(as_of or now).date().isoformat(),
+            # When the state it shows was written, so that the same snapshot
+            # always gives the same documents.
+            modified=_stamp(written),
+            check_all=check_all,
+        )
 
     def expected_controls_changes(self, after: str, limit: int = MAX_LINES) -> list[dict[str, Any]]:
         """The changes after a cursor, oldest first. A ledger entry is never

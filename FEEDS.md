@@ -6,7 +6,7 @@ Status: draft v0.3 · 2026-12-03 · companion to [DESIGN.md](DESIGN.md),
 Pallas publishes three feeds. This document is what a reader is written
 against. Schema version 1 below is a draft until the first reader exists. Built so
 far: the expected-controls feed, snapshot and change log, over HTTP and by
-`pallas feed expected-controls`, without its OSCAL export (2.6); and the
+`pallas feed expected-controls`, with its OSCAL export (2.6); and the
 snapshot of the acknowledgements feed. The acknowledgements' change log and
 the criticality-tiers feed are not built.
 
@@ -268,7 +268,40 @@ and no cursor. The siblings read the JSON Lines feed, not this.
   before any snapshot or change log is served, so no response carries an
   exception past its `until`.
 - `effective_to` on a closed line is the day the row was closed.
-- The OSCAL export (2.5) is not built.
+- The OSCAL export (2.5) is served at `/feeds/expected-controls/oscal`
+  under the same grant, and written by `pallas export-oscal <out>` (a
+  `.zip`, or a directory). It takes `as_of` and `known_at` as the snapshot
+  does, and is one zip of OSCAL 1.2.3 JSON documents, each valid against
+  NIST's schema:
+  - `catalog.json`: the active common controls, each with its
+    sub-controls as child controls (`class` `common-control` and
+    `sub-control`). A sub-control's title and statement part are its
+    wording; its `control-type` and each `relevant-kind` are properties.
+    A common control's objective is its statement part; its owner a
+    property.
+  - `profiles/<system_id>.json`: one per system with anything expected,
+    importing `../catalog.json` and including exactly the sub-controls
+    expected of it. A system with nothing expected has no profile, since
+    an OSCAL profile must select something.
+  - Everything OSCAL has no field for is a property in the namespace
+    `https://github.com/mikecb/pallas/ns/oscal`, added to each included
+    sub-control by the profile's `modify`: `basis`, `effective-from`,
+    `provisional`, each `provisional-because`, `since-cursor`, `excepted`,
+    and, grouped as `exception`, the exception's `id`, `until`,
+    `instead`, `granted-by` (an email) and `granted-on`. Each provenance
+    path is a group `path-1`, `path-2`, ... of `provenance-via`,
+    `provenance-from` (the requirement or statement, with `class` saying
+    which), `provenance-ref`, `provenance-origin` and
+    `provenance-origin-version` (the source or document),
+    `provenance-mapping`, `provenance-relationship`, `provenance-scoping`
+    (with `class` `rule` or `decision`) and `provenance-effective-from`.
+  - Every document's `metadata.version` and `cursor` property is the
+    snapshot's cursor, and its `last-modified` is when the ledger entry at
+    that cursor was written, so the same snapshot always gives the same
+    bytes. A profile also carries `system-id` and `system-owner`.
+  - The web route checks the catalog and one profile against NIST's
+    schema; `pallas export-oscal` checks every document, at about 10 ms a
+    profile.
 
 ## 3. Acknowledgements
 

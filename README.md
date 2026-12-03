@@ -17,9 +17,11 @@ and [Aletheia](https://github.com/mikecb/aletheia) (risk).
 
 ## Status
 
-Phase 1 is built, most of phase 3 (documents), and six of the eight
-platform agents of phase 4. Of phase 2, the catalog is read from Nomos and
-scoping is built; derivation of expected controls is not.
+Phase 1 is built; phase 2 but for the feed of criticality tiers; most of
+phase 3 (documents); six of the eight platform agents of phase 4; and
+exceptions, from phase 6. Of phase 2, the catalog is read from Nomos, and
+scoping, derivation, the expected-controls feed and its OSCAL export are
+built.
 
 - **The ledger and versioned records.** An append-only ledger, and every
   record kept as versions with two time ranges: when it applies, and when
@@ -126,7 +128,7 @@ scoping is built; derivation of expected controls is not.
   exception lapses on its own after its end.
 - **Roles.** A governance function, set up once by a person.
 
-Not built yet: the feed of criticality tiers, the OSCAL export of expected controls, the connectors that read indexed documents and the directory,
+Not built yet: the feed of criticality tiers, the connectors that read indexed documents and the directory,
 the Catalog and Audit agents (which need Nomos's catalog and audits),
 delivery of the outbox, and a worker to run jobs on a schedule.
 
@@ -434,6 +436,14 @@ a snapshot first, then the changes after the cursor it gave.
 curl -H "Authorization: Bearer $TOKEN" https://governance.example.com/feeds/expected-controls/snapshot
 curl -H "Authorization: Bearer $TOKEN" "https://governance.example.com/feeds/expected-controls/changes?after=184223"
 uv run pallas feed expected-controls --after 184223      # the same, at the command line
+```
+
+For tools outside the family, the same snapshot as OSCAL: a catalog of the
+common controls and a profile per system of what is expected of it.
+
+```sh
+curl -H "Authorization: Bearer $TOKEN" -o expected.zip https://governance.example.com/feeds/expected-controls/oscal
+uv run pallas export-oscal expected/                     # or expected.zip
 ```
 
 What it looks like, with a small made-up example (`scripts/screenshots.py`

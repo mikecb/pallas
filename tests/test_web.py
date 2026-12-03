@@ -2,8 +2,10 @@
 the feed endpoint (STACK 10)."""
 
 import base64
+import io
 import json
 import time
+import zipfile
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -366,6 +368,16 @@ def test_the_expected_controls_feed_is_served_by_snapshot_and_by_cursor(browser,
     assert browser.client.get("/feeds/acknowledgements/snapshot", headers=nomos).status_code == 403
     zipped = browser.client.get(snap, headers=nomos | {"Accept-Encoding": "gzip"})
     assert zipped.status_code == 200
+
+    # The same snapshot as OSCAL, in one zip.
+    oscal = "/feeds/expected-controls/oscal"
+    assert browser.client.get(oscal).status_code == 401
+    got = browser.client.get(oscal, headers=nomos)
+    assert got.status_code == 200 and got.headers["content-type"] == "application/zip"
+    with zipfile.ZipFile(io.BytesIO(got.content)) as z:
+        assert z.namelist() == ["catalog.json"]  # nothing is expected of any system yet
+    assert browser.client.get(oscal + "?as_of=someday", headers=nomos).status_code == 400
+    assert browser.client.get("/feeds/acknowledgements/oscal", headers=nomos).status_code == 403
 
 
 def test_an_exception_is_granted_in_person_by_the_controls_owner(catalog, idp):  # noqa: F811

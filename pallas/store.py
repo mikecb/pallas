@@ -209,6 +209,12 @@ class Reader:
             )
         return self._cur.fetchone()[0]
 
+    def recorded_at(self, seq: int) -> datetime | None:
+        """When the ledger entry at a position was written."""
+        self._cur.execute("SELECT recorded_at FROM ledger WHERE seq = %s", (seq,))
+        row = self._cur.fetchone()
+        return row and row[0]
+
     def entries_of(self, types: list[str], after: int, limit: int) -> list[Entry]:
         """Ledger entries of the given types after a position, in order."""
         self._cur.execute(

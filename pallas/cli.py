@@ -285,6 +285,10 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--withhold-text", action="store_true")
     p.add_argument("--origin")
     p.add_argument("--rationale", required=True)
+    p = command("export-oscal", "write the expected controls as OSCAL: a catalog and profiles")
+    p.add_argument("out", type=Path, help="a .zip file, or a directory to write the files into")
+    p.add_argument("--as-of", dest="as_of", help="the snapshot on a date")
+
     p = command("watch", "put a publisher's page or feed on the watch list", who=True)
     p.add_argument("url")
     p.add_argument("--name", required=True)
@@ -805,6 +809,18 @@ def _run(args) -> None:
                 lines = service.expected_controls_snapshot(as_of)
             for line in lines:
                 print(json.dumps(line))
+        case "export-oscal":
+            from . import oscalexport
+
+            as_of = datetime.fromisoformat(args.as_of).replace(tzinfo=UTC) if args.as_of else None
+            docs = service.expected_controls_oscal(as_of, check_all=True)
+            if args.out.suffix == ".zip":
+                args.out.write_bytes(oscalexport.bundle(docs))
+            else:
+                for path, doc in docs.items():
+                    (args.out / path).parent.mkdir(parents=True, exist_ok=True)
+                    (args.out / path).write_text(json.dumps(doc, indent=1, ensure_ascii=False))
+            _show({"written": str(args.out), "documents": len(docs)})
         case "import-text":
             from . import ingest
 
