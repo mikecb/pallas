@@ -38,6 +38,9 @@ WIDE_SHARE = 0.5
 WIDE_MIN_SYSTEMS = 3
 # Results that rest on someone's word: no machine check, or not for all of it.
 UNCHECKED = ("unbound", "partial")
+# Unchecked for this long, a control is a question for the Review agent:
+# whether the statements behind it say something that can be checked.
+LONG_UNCHECKED_DAYS = 30
 
 
 def worst(values: list[str]) -> str:
@@ -292,6 +295,8 @@ class ResultsMixin:
                     "unbound_reason": record.get("unbound_reason"),
                     "unbound_classes": record.get("unbound_classes") or [],
                     "coverage": record.get("coverage"),
+                    # The company's statements that lead to it, if any.
+                    "statements": _statements_of(row),
                 }
             )
         unchecked.sort(key=lambda x: (x["since"] or "", x["system_id"], x["sub_control_id"]))
@@ -337,6 +342,15 @@ class ResultsMixin:
                 }
             )
         return {"controls_unbound_or_partial": unchecked, "statements_widely_deviated_from": wide}
+
+
+def _statements_of(row: dict[str, Any]) -> list[dict[str, str]]:
+    seen = {}
+    for p in row["provenance"]:
+        stm = (p.get("statement") or {}).get("id")
+        if stm:
+            seen[stm] = {"statement_id": stm, "document_id": (p.get("document") or {}).get("id")}
+    return [seen[k] for k in sorted(seen)]
 
 
 def _same(before: dict[str, Any], after: dict[str, Any]) -> bool:

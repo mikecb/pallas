@@ -118,7 +118,11 @@ Differences from the catalogue below, as built:
   that applies to at least three systems and that more than half of them
   deviate from, an excepted deviation counting. `results` says when the
   feed was last read. `system_id` narrows to the gaps about one system;
-  only one of `source_id`, `document_id` and `system_id` is taken.
+  only one of `source_id`, `document_id` and `system_id` is taken. Each
+  unbound or partial control lists the `statements` that lead to it.
+- A Review job queued by results (STACK 5.4a) has `get_job` return
+  `results`: `statements_widely_deviated_from` and
+  `controls_long_unchecked`, the reasons it was asked for.
 - `find_mapping_candidates` and `propose_mapping` take a `statement_id` in
   place of a `requirement_id`. A mapping from a statement is always
   proposed, and records the version of the wording it was judged against.

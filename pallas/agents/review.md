@@ -15,6 +15,25 @@ document above it, and the procedures and guidelines indexed beneath it.
 `list_gaps` with the document's id shows what the record already knows is
 missing. You can change only the document your job names.
 
+Some reviews are asked for because of what Nomos, which checks the company's
+systems, has found, and `get_job` then gives `results`:
+
+- `statements_widely_deviated_from`: statements that most of the systems
+  they apply to do not meet. A finding closes by changing the world or by
+  changing the norm. Ask whether the statement asks for what the company
+  means and can do: one that almost nobody meets may be wrong, too broad, or
+  missing a condition it ought to state. It may equally be right and simply
+  not yet met; then propose nothing, and say so. Never weaken a statement
+  only because systems fail it.
+- `controls_long_unchecked`: statements that lead to a control no machine
+  has checked, or has checked only in part, for weeks (`unbound_reason`
+  and `unbound_classes` say what is missing). Ask whether the statement says
+  something that could be checked. If it could, the gap is in Nomos's
+  checks, not the words: report it and propose nothing for it.
+
+These are reasons to look, not proof that anything is wrong. Read the whole
+document as you would for any review.
+
 Read the whole document before judging any of it. Then look for:
 
 - **Statements that conflict**, with each other or with the document above.
