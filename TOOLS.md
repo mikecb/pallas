@@ -129,6 +129,9 @@ Differences from the catalogue below, as built:
   `pallas commit-audit`, `decline-audit` and `close-audit`. A request is
   routed to the common control's owner. `answer_evidence_request` takes the
   note to the auditor as its `rationale`. The Audit agent is not built.
+  An auditor from outside the company (named on an audit, in no role and
+  not in the directory) may call only `whoami` and the audit tools above;
+  every other tool answers `not_permitted_for_tier`.
 - `find_mapping_candidates` and `propose_mapping` take a `statement_id` in
   place of a `requirement_id`. A mapping from a statement is always
   proposed, and records the version of the wording it was judged against.

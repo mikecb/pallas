@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import functools
 import os
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -88,6 +89,15 @@ TIERS = {
     "answer_evidence_request": "write",
 }
 
+# What an auditor from outside the company may call (STACK 10).
+GUEST_TOOLS = {
+    "whoami",
+    "list_audits",
+    "get_audit_package",
+    "list_evidence_requests",
+    "raise_evidence_request",
+}
+
 AGENT_INSTRUCTIONS = """\
 Pallas is the company's governance record. You are a platform agent running
 one job. Call `get_job` first: it gives your question and the things your job
@@ -167,6 +177,26 @@ def build_server(
         # A token an agent carries is never a person's own sign-in.
         return Principal(id=token.subject, human=False)
 
+    def tool():
+        """Register a tool, refused to an auditor who is a guest unless it
+        is one of the audit's own (STACK 10: auditors are limited to one
+        audit, enforced where every other read is)."""
+
+        def register(fn):
+            name = fn.__name__
+
+            @functools.wraps(fn)
+            def guarded(*args, **kwargs):
+                if name not in GUEST_TOOLS and service.is_guest(who()):
+                    raise ToolError(
+                        "not_permitted_for_tier: an auditor reads only the audits that name them"
+                    )
+                return fn(*args, **kwargs)
+
+            return server.tool()(guarded)
+
+        return register
+
     def call(fn, *args, **kwargs) -> dict:
         me = who()
         try:
@@ -181,19 +211,19 @@ def build_server(
 
     # --- orientation ---
 
-    @server.tool()
+    @tool()
     def whoami() -> dict:
         """Who you are acting for: identity, roles, the common controls owned,
         and what you may not do. Call this first."""
         return call(service.whoami, ME)
 
-    @server.tool()
+    @tool()
     def list_my_actions() -> dict:
         """Everything waiting on you: the proposals that are yours to decide,
         each with a one-line summary."""
         return call(service.list_my_actions, ME)
 
-    @server.tool()
+    @tool()
     def search(
         query: str,
         kinds: list[Literal["requirement", "common_control", "sub_control", "statement"]]
@@ -207,7 +237,7 @@ def build_server(
 
     # --- sources and requirements ---
 
-    @server.tool()
+    @tool()
     def list_sources(as_of: str | None = None, known_at: str | None = None) -> dict:
         """The sources held and their versions: publisher, licence, whether the
         text is stored, how many requirements, and whether a version is
@@ -221,7 +251,7 @@ def build_server(
 
         return call(run)
 
-    @server.tool()
+    @tool()
     def get_source(
         source_id: str,
         full_outline: bool = False,
@@ -241,7 +271,7 @@ def build_server(
             )
         )
 
-    @server.tool()
+    @tool()
     def get_requirement(
         requirement_id: str, as_of: str | None = None, known_at: str | None = None
     ) -> dict:
@@ -255,7 +285,7 @@ def build_server(
             )
         )
 
-    @server.tool()
+    @tool()
     def compare_source_versions(from_source_id: str, to_source_id: str) -> dict:
         """The differences between two versions of a source, by requirement
         reference: added, removed, reworded (with the words before and
@@ -264,14 +294,14 @@ def build_server(
 
     # --- controls and mappings ---
 
-    @server.tool()
+    @tool()
     def get_control(control_id: str) -> dict:
         """A common control (`cc_…`) with its owner, whether it is active, its
         sub-controls, and every requirement mapped to it; or one sub-control
         (`sc_…`) with the common control it belongs to."""
         return call(service.get_control, control_id)
 
-    @server.tool()
+    @tool()
     def find_mapping_candidates(
         requirement_id: str | None = None, statement_id: str | None = None, limit: int = 10
     ) -> dict:
@@ -289,7 +319,7 @@ def build_server(
 
         return call(run)
 
-    @server.tool()
+    @tool()
     def propose_mapping(
         rationale: str,
         idempotency_key: str,
@@ -324,7 +354,7 @@ def build_server(
             idempotency_key=idempotency_key,
         )
 
-    @server.tool()
+    @tool()
     def propose_control(
         change: dict[str, Any],
         rationale: str,
@@ -350,14 +380,14 @@ def build_server(
 
     # --- proposals ---
 
-    @server.tool()
+    @tool()
     def get_proposal(proposal_id: str) -> dict:
         """One proposal: the change, a one-line summary, who made it and why,
         who decides, and its state. The text of a document draft is shown
         only to those with a part in it."""
         return call(service.get_proposal, proposal_id, ME)
 
-    @server.tool()
+    @tool()
     def decide_proposal(
         proposal_id: str,
         decision: Literal["accept", "reject"],
@@ -371,7 +401,7 @@ def build_server(
 
     # --- documents ---
 
-    @server.tool()
+    @tool()
     def list_documents(
         kind: Literal["policy", "standard", "procedure", "guideline"] | None = None,
         owner: str | None = None,
@@ -384,7 +414,7 @@ def build_server(
         keep them."""
         return call(lambda: {"items": service.list_documents(kind, owner, state, review_due_by)})
 
-    @server.tool()
+    @tool()
     def get_document(document_id: str, version: int | None = None) -> dict:
         """One document: its owner, approver, audience and review date; for a
         policy or standard, the published text and its statements, each with
@@ -393,7 +423,7 @@ def build_server(
         indexed document, where it is kept. `version` reads an earlier one."""
         return call(service.get_document, document_id, ME, version)
 
-    @server.tool()
+    @tool()
     def compare_document_versions(
         document_id: str, from_version: int, to_version: int | Literal["draft"]
     ) -> dict:
@@ -403,7 +433,7 @@ def build_server(
         as `from_version` to compare with nothing."""
         return call(service.compare_document_versions, document_id, from_version, to_version, ME)
 
-    @server.tool()
+    @tool()
     def propose_document_change(
         rationale: str,
         idempotency_key: str,
@@ -442,7 +472,7 @@ def build_server(
             confidence=confidence,
         )
 
-    @server.tool()
+    @tool()
     def register_document(document: dict[str, Any], rationale: str, idempotency_key: str) -> dict:
         """Index a procedure or guideline that its team keeps elsewhere.
         `document` has `kind` (procedure or guideline), `title`, `location`,
@@ -451,7 +481,7 @@ def build_server(
         is recorded and flagged as an orphan."""
         return call(service.register_document, ME, document, rationale, idempotency_key)
 
-    @server.tool()
+    @tool()
     def record_review(
         document_id: str,
         outcome: Literal["no_change", "revision"],
@@ -464,7 +494,7 @@ def build_server(
         review due. Call this on your person's instruction."""
         return call(service.record_review, ME, document_id, outcome, rationale, idempotency_key)
 
-    @server.tool()
+    @tool()
     def draft_document_approval(
         document_id: str,
         rationale: str,
@@ -489,7 +519,7 @@ def build_server(
 
     # --- legal entities ---
 
-    @server.tool()
+    @tool()
     def list_entities() -> dict:
         """The company's legal entities: the facts held about each that
         decide whether a law applies (listed, covered entity, financial
@@ -499,7 +529,7 @@ def build_server(
 
     # --- systems and scoping ---
 
-    @server.tool()
+    @tool()
     def list_systems(
         owner: str | None = None,
         entity_id: str | None = None,
@@ -523,7 +553,7 @@ def build_server(
             }
         )
 
-    @server.tool()
+    @tool()
     def list_criticality_tiers(as_of: str | None = None) -> dict:
         """The three criticality tiers and the wording of each, as an owner
         should read them before asserting one in Nomos. `confirmed` is false
@@ -532,7 +562,7 @@ def build_server(
         effect later."""
         return call(lambda: service.list_criticality_tiers(_when(as_of, "as_of")))
 
-    @server.tool()
+    @tool()
     def get_system(system_id: str, as_of: str | None = None) -> dict:
         """One system: each attribute with its basis (asserted, observed,
         inferred, or absent, which is not "no"), the legal entity that
@@ -541,7 +571,7 @@ def build_server(
         is unscoped for and why."""
         return call(service.get_system, system_id, _when(as_of, "as_of"))
 
-    @server.tool()
+    @tool()
     def get_scoping(
         system_id: str,
         source_id: str | None = None,
@@ -558,13 +588,13 @@ def build_server(
             )
         )
 
-    @server.tool()
+    @tool()
     def list_scoping_rules(source_id: str | None = None, document_id: str | None = None) -> dict:
         """The scoping rules in force, each as data and in words, with how it
         evaluates over the catalog today."""
         return call(lambda: {"items": service.list_scoping_rules(source_id, document_id)})
 
-    @server.tool()
+    @tool()
     def propose_scoping_rule(
         rationale: str,
         idempotency_key: str,
@@ -597,7 +627,7 @@ def build_server(
             confidence=confidence,
         )
 
-    @server.tool()
+    @tool()
     def propose_scoping_decision(
         system_id: str,
         in_scope: bool | None,
@@ -623,7 +653,7 @@ def build_server(
             confidence=confidence,
         )
 
-    @server.tool()
+    @tool()
     def propose_entity_link(
         system_id: str,
         entity_id: str,
@@ -648,7 +678,7 @@ def build_server(
             confidence=confidence,
         )
 
-    @server.tool()
+    @tool()
     def draft_entity_change(
         rationale: str,
         idempotency_key: str,
@@ -680,7 +710,7 @@ def build_server(
             idempotency_key=idempotency_key,
         )
 
-    @server.tool()
+    @tool()
     def draft_source_adoption(
         source_id: str,
         rationale: str,
@@ -706,7 +736,7 @@ def build_server(
             idempotency_key=idempotency_key,
         )
 
-    @server.tool()
+    @tool()
     def list_expected_controls(
         system_id: str,
         common_control_id: str | None = None,
@@ -739,7 +769,7 @@ def build_server(
             ME,
         )
 
-    @server.tool()
+    @tool()
     def explain_expected_control(
         system_id: str, sub_control_id: str, as_of: str | None = None
     ) -> dict:
@@ -757,14 +787,14 @@ def build_server(
 
     # --- results ---
 
-    @server.tool()
+    @tool()
     def list_audits() -> dict:
         """The audits you can read: every audit, for the governance function
         and audit; for an auditor, the open audits that name them. Each with
         its period, sources, systems, auditors and state."""
         return call(lambda me: {"items": service.list_audits(me)}, ME)
 
-    @server.tool()
+    @tool()
     def draft_audit(
         name: str,
         period_from: str,
@@ -793,7 +823,7 @@ def build_server(
             idempotency_key=idempotency_key,
         )
 
-    @server.tool()
+    @tool()
     def get_audit_package(audit_id: str, as_of: str | None = None) -> dict:
         """Everything Pallas holds for an audit: documents in force in the
         period with their approvals; scoping rules and decisions with their
@@ -806,7 +836,7 @@ def build_server(
         never read. Pallas holds no evidence itself."""
         return call(service.get_audit_package, ME, audit_id, as_of)
 
-    @server.tool()
+    @tool()
     def list_evidence_requests(
         audit_id: str | None = None,
         state: Literal["open", "answered"] | None = None,
@@ -820,7 +850,7 @@ def build_server(
             ME,
         )
 
-    @server.tool()
+    @tool()
     def raise_evidence_request(
         audit_id: str,
         system_id: str,
@@ -846,7 +876,7 @@ def build_server(
             idempotency_key=idempotency_key,
         )
 
-    @server.tool()
+    @tool()
     def answer_evidence_request(
         request_id: str, reference: str, rationale: str, idempotency_key: str
     ) -> dict:
@@ -862,7 +892,7 @@ def build_server(
             idempotency_key=idempotency_key,
         )
 
-    @server.tool()
+    @tool()
     def get_control_results(
         system_id: str | None = None,
         sub_control_id: str | None = None,
@@ -887,7 +917,7 @@ def build_server(
 
     # --- exceptions ---
 
-    @server.tool()
+    @tool()
     def list_exceptions(
         system_id: str | None = None,
         sub_control_id: str | None = None,
@@ -910,7 +940,7 @@ def build_server(
             ME,
         )
 
-    @server.tool()
+    @tool()
     def request_exception(
         system_id: str,
         sub_control_id: str,
@@ -937,7 +967,7 @@ def build_server(
             idempotency_key=idempotency_key,
         )
 
-    @server.tool()
+    @tool()
     def withdraw_exception(exception_id: str, rationale: str, idempotency_key: str) -> dict:
         """As the system's owner, withdraw an exception asked for or granted.
         A granted one ends at once."""
@@ -949,7 +979,7 @@ def build_server(
             idempotency_key=idempotency_key,
         )
 
-    @server.tool()
+    @tool()
     def draft_exception_decision(
         exception_id: str,
         decision: Literal["grant", "refuse", "shorten"],
@@ -971,7 +1001,7 @@ def build_server(
             idempotency_key=idempotency_key,
         )
 
-    @server.tool()
+    @tool()
     def what_if(changes: list[dict], systems: list[str] | None = None) -> dict:
         """What would change in each system's expected controls and scoping
         if the changes were made. Nothing is written. Change types:
@@ -988,7 +1018,7 @@ def build_server(
         until). `systems` limits the answer."""
         return call(service.what_if, changes, systems)
 
-    @server.tool()
+    @tool()
     def list_gaps(
         source_id: str | None = None,
         document_id: str | None = None,
@@ -1008,14 +1038,14 @@ def build_server(
         system with `system_id`. `results` says how fresh the results are."""
         return call(service.list_gaps, source_id, document_id, system_id)
 
-    @server.tool()
+    @tool()
     def list_my_acknowledgements() -> dict:
         """The documents your person is asked to accept and has not, with
         what changed since the version they last accepted and how they accept
         it. You cannot accept for them."""
         return call(service.list_my_acknowledgements, ME)
 
-    @server.tool()
+    @tool()
     def get_acknowledgement_status(document_id: str) -> dict:
         """How many of a document's audience have accepted the version asked
         of them, by unit. Names of those who have not are shown to the
@@ -1025,13 +1055,13 @@ def build_server(
 
     # --- platform jobs ---
 
-    @server.tool()
+    @tool()
     def get_job() -> dict:
         """Your job: its question and the things it is about, each with its
         text and what is already recorded. Call this first."""
         return call(service.get_job, ME)
 
-    @server.tool()
+    @tool()
     def complete_job(
         summary: str,
         examined: list[str],
@@ -1053,7 +1083,7 @@ def build_server(
             idempotency_key,
         )
 
-    @server.tool()
+    @tool()
     def submit_requirements(
         requirements: list[dict[str, Any]], rationale: str, idempotency_key: str
     ) -> dict:
@@ -1071,7 +1101,7 @@ def build_server(
         person."""
         return call(service.submit_requirements, ME, requirements, rationale, idempotency_key)
 
-    @server.tool()
+    @tool()
     def record_change_event(
         kind: Literal["new_version", "amendment", "withdrawal", "guidance", "other"],
         summary: str,
@@ -1094,7 +1124,7 @@ def build_server(
             idempotency_key=idempotency_key,
         )
 
-    @server.tool()
+    @tool()
     def post_briefing(subject: str, body: str, about: list[str], idempotency_key: str) -> dict:
         """Write your one message to the person your job names. `subject`
         says what is waiting; `body` leads with what matters most, names
@@ -1110,7 +1140,7 @@ def build_server(
             idempotency_key=idempotency_key,
         )
 
-    @server.tool()
+    @tool()
     def list_change_events(
         state: Literal["confirmed", "unconfirmed"] | None = None, open_only: bool = False
     ) -> dict:
@@ -1120,13 +1150,13 @@ def build_server(
         and not yet borne out. `open_only` leaves out those with an outcome."""
         return call(lambda: {"items": service.list_change_events(state, open_only)})
 
-    @server.tool()
+    @tool()
     def get_change_event(event_id: str) -> dict:
         """One change event: what was found, where and when, by whom, how it
         ended, and the jobs it led to."""
         return call(service.get_change_event, event_id)
 
-    @server.tool()
+    @tool()
     def report_change_event(
         summary: str,
         rationale: str,
@@ -1147,7 +1177,7 @@ def build_server(
             idempotency_key=idempotency_key,
         )
 
-    @server.tool()
+    @tool()
     def list_jobs(
         role: str | None = None,
         status: Literal["queued", "running", "completed", "failed"] | None = None,
