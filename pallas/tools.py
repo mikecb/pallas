@@ -596,7 +596,10 @@ def build_server(
         `ref` (the publisher's reference, as printed), `text` (its words,
         copied as written), `page`, and optionally `title`, `notes` (the
         publisher's notes on it, copied as written) and `parent_ref` (the
-        reference it sits under, whichever section that one is in). Every
+        reference it sits under, whichever section that one is in). A
+        numbered heading that requirements sit under is given with
+        `heading` true, its words as `title`, and `text` only if it has
+        words of its own; it is kept as a heading and never mapped. Every
         one is checked against the section and the call is refused, naming
         the requirement, if its wording is not the publisher's or its page
         is outside the section. What passes becomes a proposal for a

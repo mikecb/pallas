@@ -54,9 +54,16 @@ Differences from the catalogue below, as built:
   whose reference, title, text or notes is not the publisher's wording.
   `notes` holds the publisher's notes that qualify a requirement (an
   applicability note, an exception, a date it takes effect), kept beside
-  the text and returned by `get_requirement` as `untrusted_notes`.
+  the text and returned by `get_requirement` as `untrusted_notes`; where
+  the licence withholds the text, `has_notes` still says a note is there.
   `parent_ref` may name a requirement in another section: it is joined to
-  its parent when both have been accepted, in whichever order.
+  its parent when both have been accepted, in whichever order. A numbered
+  heading is handed in with `heading` true and kept as a group, never
+  mapped. `title` is left empty where the publisher prints no heading.
+- An Ingest job's `get_job` lists `parents_not_yet_taken`: parents other
+  sections name that nobody has taken. `get_source` lists
+  `waiting_for_parent`: requirements whose parent is not held.
+  `get_requirement` returns the `page` of a requirement read from a PDF.
 - `record_change_event` takes a `kind`: new_version, amendment, withdrawal,
   guidance or other.
 - `post_briefing` takes no recipient: the message goes to the person the

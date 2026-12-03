@@ -208,9 +208,9 @@ class ControlsMixin:
                         kind="common_control",
                         id=cid,
                         data={
-                            "name": q["title"],
+                            "name": q["title"] or q["ref"],
                             "objective": q["text"],
-                            "family": parent["title"] if parent else None,
+                            "family": (parent["title"] or parent["ref"]) if parent else None,
                             "owner": None,
                             "active": False,
                             "seeded_from": rid,

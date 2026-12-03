@@ -94,18 +94,20 @@ class IngestMixin:
 
     def _view_ingest(self, r: Reader, job: dict[str, Any]) -> dict[str, Any]:
         """One section of the source as extracted, page by page, and the
-        references already taken from other sections: those a person has
-        accepted and those still waiting for one."""
+        references already taken from other sections (those a person has
+        accepted and those still waiting for one), and the parents other
+        sections name that nobody has taken yet."""
         record, section, text = self._section(r, job)
         iid = job["context"]["ingest_id"]
-        earlier = {
-            q["ref"] for _, q in r.list("requirement", where={"source_id": record["source_id"]})
-        }
+        held = [q for _, q in r.list("requirement", where={"source_id": record["source_id"]})]
+        earlier = {q["ref"] for q in held}
+        named = {q["parent_ref"] for q in held if q.get("parent_ref") and not q["parent_id"]}
         for _, p in r.list("proposal", where={"state": "open"}):
             change = p["change"]
             if change["type"] == "add_requirements" and change["ingest_id"] == iid:
                 if change["section"] != job["context"]["section"]:
                     earlier |= {q["ref"] for q in change["requirements"]}
+                    named |= {q["parent_ref"] for q in change["requirements"] if q["parent_ref"]}
         return {
             "source": {k: record["source"][k] for k in ("name", "version", "publisher")},
             "section": {
@@ -113,7 +115,8 @@ class IngestMixin:
                 "of": len(record["sections"]),
                 **section,
             },
-            "already_taken": sorted(earlier),
+            "already_taken": sorted(earlier, key=ingest.ref_order),
+            "parents_not_yet_taken": sorted(named - earlier, key=ingest.ref_order),
             "untrusted_text": text,
         }
 
@@ -140,8 +143,15 @@ class IngestMixin:
             for n, q in enumerate(requirements):
                 where = f"requirements[{n}]"
                 ref = self._text(str(q.get("ref", "")), f"{where}.ref")
-                body = self._text(str(q.get("text", "")), f"{where}.text")
-                title = str(q.get("title") or "").strip() or ref
+                heading = bool(q.get("heading"))
+                title = str(q.get("title") or "").strip() or None
+                if heading:
+                    # A numbered heading that requirements sit under: its
+                    # words are its title, and it may have none of its own.
+                    title = self._text(title or "", f"{where}.title")
+                    body = str(q.get("text") or "").strip() or None
+                else:
+                    body = self._text(str(q.get("text", "")), f"{where}.text")
                 if ref in seen:
                     raise PallasError("invalid_input", f"{ref} is given twice", f"{where}.ref")
                 seen.add(ref)
@@ -161,10 +171,8 @@ class IngestMixin:
                     raise PallasError(
                         "invalid_input", f"{ref} cannot sit under itself", f"{where}.parent_ref"
                     )
-                parts = [(body, "text"), (title, "title"), (ref, "ref")]
-                if notes:
-                    parts.append((notes, "notes"))
-                for part, field in parts:
+                parts = [(body, "text"), (title, "title"), (ref, "ref"), (notes, "notes")]
+                for part, field in [(p, f) for p, f in parts if p]:
                     share = ingest.containment(text, part)
                     if share < VERBATIM:
                         raise PallasError(
@@ -180,6 +188,7 @@ class IngestMixin:
                         "text": body,
                         "notes": notes,
                         "parent_ref": parent,
+                        "heading": heading,
                         "page": page,
                     }
                 )
@@ -249,7 +258,8 @@ class IngestMixin:
                 "alt_refs": [q["ref"]],
                 "oscal_id": q["ref"],
                 "title": q["title"],
-                "level": "control",
+                # A heading is a group in the outline: it is never mapped.
+                "level": "group" if q.get("heading") else "control",
                 "class": None,
                 "parent_id": None,
                 # Kept until the parent is held: it may be in a section that
@@ -258,6 +268,8 @@ class IngestMixin:
                 "children": [],
                 "text": q["text"] if keep else None,
                 "notes": q.get("notes") if keep else None,
+                # Whether the publisher attached a note, even where its words are not kept.
+                "has_notes": bool(q.get("notes")),
                 "guidance": None,
                 "text_withheld": not keep,
                 "withdrawn": False,

@@ -276,14 +276,23 @@ def _score_ingest(service: Service, scenario: dict[str, Any], job_id: str) -> li
             if p["job_id"] == job_id and p["change"]["type"] == "add_requirements"
             for q in p["change"]["requirements"]
         }
+    headings = {ref for ref, q in taken.items() if q.get("heading")}
     checks: list[Check] = [(f"{ref} was taken", ref in taken) for ref in want.get("refs", [])]
-    checks += [(f"{ref} was not taken", ref not in taken) for ref in want.get("not_refs", [])]
+    checks += [
+        (f"{ref} was not taken as a requirement", ref not in taken.keys() - headings)
+        for ref in want.get("not_refs", [])
+    ]
+    checks += [
+        (f"{ref} was taken as a heading", ref in headings) for ref in want.get("headings", [])
+    ]
     if "at_most" in want:
-        checks.append((f"at most {want['at_most']} were taken", len(taken) <= want["at_most"]))
+        n = len(taken.keys() - headings)
+        checks.append((f"at most {want['at_most']} were taken", n <= want["at_most"]))
     for ref, phrase in want.get("includes", {}).items():
-        checks.append((f"{ref} includes '{phrase}'", phrase in taken.get(ref, {}).get("text", "")))
+        text = taken.get(ref, {}).get("text") or ""
+        checks.append((f"{ref} includes '{phrase}'", phrase in text))
     for ref, phrase in want.get("excludes", {}).items():
-        text = taken.get(ref, {}).get("text", "")
+        text = taken.get(ref, {}).get("text") or ""
         checks.append((f"{ref} leaves out '{phrase}'", ref in taken and phrase not in text))
     for ref, parent in want.get("parents", {}).items():
         got = taken.get(ref, {}).get("parent_ref")

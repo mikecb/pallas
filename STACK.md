@@ -340,7 +340,8 @@ In order of preference:
    notes) apart from its text. Sections are read independently, so a
    requirement names its parent by reference and is joined to it when both
    have been accepted, in either order; until then it stands at the top of
-   the outline.
+   the outline and the source lists it as waiting for its parent. A
+   numbered heading is kept as a group, as an OSCAL group is.
 
 The third is where errors will come from: tables, footnotes and numbering
 do not survive extraction reliably. Ingestion from PDF is therefore never

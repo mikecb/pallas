@@ -160,6 +160,7 @@ class JobsMixin:
                     "title": q.get("title"),
                     "untrusted_text": q.get("text"),
                     "untrusted_notes": q.get("notes"),
+                    "has_notes": q.get("has_notes", bool(q.get("notes"))),
                     "text_withheld": q.get("text_withheld"),
                 }
                 key = "requirement_id"
