@@ -275,3 +275,49 @@ def test_a_statement_most_systems_deviate_from_is_a_question_for_its_owner(state
     assert len(stated.list_gaps(system_id="sys_wiki")["statements_widely_deviated_from"]) == 1
     assert stated.list_gaps(system_id="sys_lab")["statements_widely_deviated_from"] == []
     assert stated.list_gaps(source_id=A)["statements_widely_deviated_from"] == []
+
+
+def test_results_that_question_a_statement_ask_for_a_review_once(stated):
+    sub, systems = stated.any_sub, ("sys_pay", "sys_wiki", "sys_lab")
+    assert stated.queue_review_jobs(PLATFORM)["jobs"] == []  # nothing due, nothing read
+
+    # Two of three deviate: the policy holding the statement is to be reviewed.
+    lines = [
+        line(50, sub, v, system=s)
+        for s, v in zip(systems, ("deviates", "deviates", "conforms"), strict=True)
+    ]
+    stated.sync_control_results(PLATFORM, [*lines, trailer(50, 3)], snapshot=True)
+    queued = stated.queue_review_jobs(PLATFORM)
+    assert queued["documents_for_results"] == [DOC] and len(queued["jobs"]) == 1
+    view = stated.get_job(stated.principal_for_job(queued["jobs"][0]))
+    assert view["document"]["document_id"] == DOC
+    [deviated] = view["results"]["statements_widely_deviated_from"]
+    assert deviated == {"statement_id": STM, "systems": 3, "deviating": 2, "excepted": 0}
+    assert view["results"]["controls_long_unchecked"] == []
+    assert "deviate" in view["question"]
+
+    # Asked about once: not again while it waits, nor after, for the same results.
+    assert stated.queue_review_jobs(PLATFORM)["jobs"] == []
+    stated.start_job(queued["jobs"][0])
+    stated.complete_job(
+        stated.principal_for_job(queued["jobs"][0]), "Right as written.", [DOC], [], 0.8, "c"
+    )
+    assert stated.queue_review_jobs(PLATFORM)["jobs"] == []
+
+    # A control the statement leads to, unchecked for months, is a new question;
+    # one unchecked for days is not yet.
+    lines = [
+        unbound(51, sub, system="sys_pay", since="2026-12-01T00:00:00Z"),
+        line(51, sub, "conforms", system="sys_wiki"),
+        line(51, sub, "conforms", system="sys_lab"),
+    ]
+    stated.sync_control_results(PLATFORM, [*lines, trailer(51, 3)], snapshot=True)
+    assert stated.queue_review_jobs(PLATFORM)["jobs"] == []
+    lines[0] = unbound(52, sub, system="sys_pay")
+    stated.sync_control_results(PLATFORM, [*lines, trailer(52, 3)], snapshot=True)
+    queued = stated.queue_review_jobs(PLATFORM)
+    view = stated.get_job(stated.principal_for_job(queued["jobs"][0]))
+    [unchecked] = view["results"]["controls_long_unchecked"]
+    assert unchecked["statement_id"] == STM and unchecked["system_id"] == "sys_pay"
+    assert unchecked["result"] == "unbound" and unchecked["days"] >= 60
+    assert view["results"]["statements_widely_deviated_from"] == []

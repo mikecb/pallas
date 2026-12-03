@@ -53,7 +53,9 @@ feed and its OSCAL export, and the feed of criticality tiers are built.
 - **The index.** Procedures and guidelines stay where their teams keep them;
   Pallas records where, who owns each, and the standard it implements.
 - **Reviews.** Every document has a review date; the owner records the
-  outcome.
+  outcome. A document is also put to the Review agent when most systems
+  deviate from one of its statements, or a control it leads to has gone
+  unchecked for a month.
 - **Acknowledgement.** Everyone in a document's audience is asked to accept
   it, and asked again only when a statement is added or changed. Accepting
   is a person's own act. The acknowledgements feed is produced as a snapshot.
@@ -388,7 +390,7 @@ function decides whether it may be used before it is.
 The other roles are queued the same way:
 
 ```sh
-uv run pallas queue-reviews --as alice                     # documents coming due
+uv run pallas queue-reviews --as alice    # documents coming due, or questioned by results
 uv run pallas import-text standard.pdf --as alice --key iso27001 --version 2022 \
     --name "ISO/IEC 27001" --publisher ISO --licence "ISO licence" --withhold-text \
     --rationale "We are certified against it"               # one ingest job per section

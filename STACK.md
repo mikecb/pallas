@@ -457,9 +457,16 @@ unknown, partial, conforms (DESIGN 8.3).
 - **Gaps.** `list_gaps` reports the two results DESIGN 5.3 counts as
   governance gaps: expected controls unbound or partial, longest first,
   and statements that apply to at least three systems and that more than
-  half of them deviate from (an excepted deviation counts).
-- **Not yet:** audit packages, and the Review agent's jobs for controls
-  long unbound and statements widely deviated from (DESIGN 7.1).
+  half of them deviate from (an excepted deviation counts). Each unbound
+  or partial control names the statements that lead to it.
+- **Reviews from results.** `queue_review_jobs` also queues a review of a
+  published document when one of its statements is widely deviated from,
+  or leads to a control unbound or partial for 30 days or more (DESIGN
+  7.1). The job's context carries those results and `get_job` shows them.
+  None is queued while a review of the document waits, and none twice for
+  the same results: a finding the owner judged and left is not raised
+  again until the results change.
+- **Not yet:** audit packages.
 
 ## 6. Reading the outside world
 
@@ -828,7 +835,7 @@ unexpired; one claim, the verified email by default, names the person.
   | `sync-results`: Nomos's control-results feed | 15 minutes | the same |
   | `lapse-exceptions` | hour | |
   | `fetch`: the watch list, queueing Watch jobs | day | |
-  | `queue-reviews`: Review jobs for documents due within 30 days | day | |
+  | `queue-reviews`: Review jobs for documents due within 30 days, or questioned by results | day | |
   | `queue-briefings`: Briefing jobs for people with something waiting | day | |
   | `run-jobs`: queued agent jobs, at most `PALLAS_AGENT_JOBS_PER_TICK` (5) a tick | tick | `PALLAS_AGENT_BACKEND`, and `PALLAS_AGENT_MODEL` if not the default |
   | `publish`: approved versions to Git | hour | `PALLAS_PUBLISH_REPO` |

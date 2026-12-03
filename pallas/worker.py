@@ -89,7 +89,7 @@ TASKS = [
         "queue-reviews",
         timedelta(days=1),
         lambda s, e: s.queue_review_jobs(PLATFORM),
-        "queue a review job for each document coming due",
+        "queue a review job for each document coming due or questioned by results",
     ),
     Task(
         "queue-briefings",
