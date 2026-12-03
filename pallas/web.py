@@ -30,7 +30,7 @@ from starlette.routing import Route
 
 from . import oscalexport
 from .auth import AuthError, OidcSettings, OidcVerifier
-from .authority import FEED_READERS, roles
+from .authority import FEED_READERS, GOVERNANCE, roles
 from .model import PallasError, Principal
 from .service import Service
 
@@ -79,7 +79,7 @@ TEMPLATES = {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ title }} · Pallas</title><link rel="stylesheet" href="/static/app.css"></head><body>
 <header><a href="/"><strong>Pallas</strong></a><a href="/documents">Documents</a>
-<a href="/approvals">Approvals</a>
+<a href="/approvals">Approvals</a><a href="/tiers">Tiers</a>
 {% if who %}<span class="who">{{ who }} · <a href="/logout">Sign out</a></span>{% endif %}</header>
 <main>{% if flash %}<p class="note">{{ flash }}</p>{% endif %}{% block main %}{% endblock %}</main>
 </body></html>""",
@@ -130,6 +130,24 @@ TEMPLATES = {
 {% elif d.text %}<div class="card doc">{{ body }}</div>
 {% else %}<p class="muted">Nothing is published yet.</p>{% endif %}
 {% if d.has_draft %}<p class="muted">A draft of the next version is in progress.</p>{% endif %}{% endblock %}""",
+    "tiers.html": """{% extends "base.html" %}{% block main %}<h1>Criticality tiers</h1>
+<p class="muted">A system's owner asserts its tier in Nomos, against this wording. Changing it
+changes no system's tier: owners are asked to assert again against the new version.</p>
+{% if not t.confirmed %}<p class="note">This is the starting wording. It is not published until the governance function confirms it.</p>{% endif %}
+<div class="wrap"><table><tr><th>Tier</th><th>A system is in this tier if</th><th>Version</th><th>From</th></tr>
+{% for x in t.tiers %}<tr><td>{{ x.tier }}</td><td>{{ x.definition }}</td><td>{{ x.version or "" }}</td>
+<td>{{ x.effective_from or "" }}</td></tr>{% endfor %}</table></div>
+<ul>{% for r in t.tiers[0].rules %}<li>{{ r }}</li>{% endfor %}</ul>
+{% for x in t.pending %}<p class="muted">Confirmed to take effect on {{ x.effective_from }}: {{ x.tier }} version {{ x.version }}, "{{ x.definition }}"</p>{% endfor %}
+{% if governs %}<div class="card"><h2>{% if t.confirmed %}Change the wording{% else %}Confirm the wording{% endif %}</h2>
+<p class="muted">This needs a sign-in from the last {{ fresh_minutes }} minutes.</p>
+<form method="post" action="/tiers"><input type="hidden" name="csrf" value="{{ csrf }}">
+{% for x in t.tiers %}<p><label>{{ x.tier }}<br><textarea name="{{ x.tier }}" rows="3" cols="80">{{ x.definition }}</textarea></label></p>{% endfor %}
+<p><label>Rules across the tiers, one to a line<br><textarea name="rules" rows="3" cols="80">{{ t.tiers[0].rules|join("\n") }}</textarea></label></p>
+<p><label>In force from <input type="date" name="effective_from"></label> <span class="muted">(today if left empty)</span></p>
+<p><label>Why<br><input type="text" name="rationale" size="80" required></label></p>
+<p><button class="primary">{% if t.confirmed %}Change{% else %}Confirm{% endif %}</button></p></form></div>{% endif %}
+{% endblock %}""",
     "approvals.html": """{% extends "base.html" %}{% block main %}<h1>Approvals</h1>
 <p class="muted">These take effect only when you approve them here, yourself. Approving needs a
 sign-in from the last {{ fresh_minutes }} minutes; you will be asked to sign in again if yours is older.</p>
@@ -310,7 +328,7 @@ def create_app(
 
         return wrapped
 
-    def form_of_ours(handler, fresh: bool):
+    def form_of_ours(handler, fresh: bool, back: str = "/approvals"):
         """A form sent from this site by a signed-in person; for approving,
         one who signed in just now."""
 
@@ -326,7 +344,7 @@ def create_app(
                     403,
                 )
             if fresh and clock() - session["auth_time"] > FRESH_SECONDS:
-                return RedirectResponse("/login?fresh=1&next=/approvals", status_code=303)
+                return RedirectResponse(f"/login?fresh=1&next={back}", status_code=303)
             to, done = await handler(request, form)
             return RedirectResponse(f"{to}?done={urllib.parse.quote(done)}", status_code=303)
 
@@ -505,6 +523,37 @@ def create_app(
         service.decline_exception_decision(request.state.who, did)
         return "/approvals", "Declined. The exception is as it was."
 
+    @signed_in
+    async def tiers(request: Request):
+        with service.store.reader() as r:
+            governs = GOVERNANCE in roles(r, request.state.who.id)
+        t = service.list_criticality_tiers()
+        return page(request, "tiers.html", title="Criticality tiers", t=t, governs=governs)
+
+    async def set_tiers(request: Request, form):
+        now = service.list_criticality_tiers()
+        held, confirmed = {x["tier"]: x for x in now["tiers"]}, now["confirmed"]
+        definitions = {
+            t: text
+            for t in held
+            if (text := " ".join(str(form.get(t, "")).split()))
+            and (not confirmed or text != held[t]["definition"])
+        }
+        rules = [x.strip() for x in str(form.get("rules", "")).splitlines() if x.strip()]
+        if confirmed and rules == held["tier_1"]["rules"]:
+            rules = None
+        body = json.dumps([definitions, rules, form.get("effective_from")], sort_keys=True)
+        out = service.set_criticality_tiers(
+            request.state.who,
+            definitions=definitions,
+            rules=rules,
+            effective_from=str(form.get("effective_from") or "") or None,
+            rationale=str(form.get("rationale", "")),
+            idempotency_key="web:tiers:" + hashlib.sha256(body.encode()).hexdigest()[:16],
+        )
+        changed = ", ".join(f"{c['tier']} v{c['version']}" for c in out["changed"])
+        return "/tiers", f"Done: {changed}, in force from {out['effective_from']}."
+
     async def stylesheet(request: Request):
         return Response(CSS, media_type="text/css", headers={"Cache-Control": "max-age=3600"})
 
@@ -554,6 +603,8 @@ def create_app(
             if request.path_params["feed"] == "acknowledgements":
                 return ndjson(service.acknowledgement_feed())
             as_of, known_at = moment(request, "as_of"), moment(request, "known_at")
+            if request.path_params["feed"] == "criticality-tiers":
+                return ndjson(service.criticality_tiers_snapshot(as_of, known_at))
             return ndjson(service.expected_controls_snapshot(as_of, known_at))
         except PallasError as e:
             return Response(f"{e.field}: {e.message}\n", status_code=400)
@@ -562,12 +613,16 @@ def create_app(
         """A feed's changes after a cursor as JSON Lines (FEEDS 1.3)."""
         if refused := feed_reader(request):
             return refused
-        if request.path_params["feed"] != "expected-controls":
-            return Response(status_code=404)  # its change log is not built
+        changes = {
+            "expected-controls": service.expected_controls_changes,
+            "criticality-tiers": service.criticality_tiers_changes,
+        }.get(request.path_params["feed"])
+        if changes is None:
+            return Response(status_code=404)  # the acknowledgements' change log is not built
         try:
             limit = int(request.query_params.get("limit", 10_000))
             after = request.query_params.get("after")
-            return ndjson(service.expected_controls_changes(after, limit))
+            return ndjson(changes(after, limit))
         except ValueError:
             return Response("limit: a whole number\n", status_code=400)
         except PallasError as e:
@@ -621,6 +676,8 @@ def create_app(
                 form_of_ours(decide_exception, fresh=True),
                 methods=["POST"],
             ),
+            Route("/tiers", tiers),
+            Route("/tiers", form_of_ours(set_tiers, fresh=True, back="/tiers"), methods=["POST"]),
             Route("/feeds/{feed}/snapshot", feed_snapshot),
             Route("/feeds/{feed}/changes", feed_changes),
             Route("/feeds/{feed}/oscal", feed_oscal),

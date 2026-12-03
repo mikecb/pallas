@@ -411,3 +411,36 @@ def test_an_exception_is_granted_in_person_by_the_controls_owner(catalog, idp): 
     done = b.post(f"/exception-decisions/{d['decision_id']}", decision="approve")
     assert done.status_code == 303 and "granted" in done.headers["location"]
     assert service.list_exceptions(person("dana"))[0]["state"] == "granted"
+
+
+def test_the_tiers_are_confirmed_in_person_and_served_as_a_feed(browser, drafted, idp):
+    from pallas.tiersvc import STARTING
+
+    b = browser
+    b.sign_in("eve")  # anyone may read them; only governance sees the form
+    page = b.client.get("/tiers").text
+    assert "starting wording" in page and "Confirm the wording" not in page
+    b.sign_in("gia")
+    page = b.client.get("/tiers").text
+    assert "Confirm the wording" in page
+    form = {t: STARTING[t] for t in STARTING} | {"rules": "The highest tier wins."}
+    done = b.post("/tiers", rationale="As DESIGN 4.4 has them", **form)
+    assert done.status_code == 303 and "tier_1%20v1" in done.headers["location"]
+    assert "starting wording" not in b.client.get("/tiers").text
+    # Sending the form again unchanged but for one tier changes that tier alone.
+    done = b.post("/tiers", rationale="Plainer", **(form | {"tier_3": "Anything else."}))
+    assert "tier_3%20v2" in done.headers["location"] and "tier_1" not in done.headers["location"]
+    # Changing them needs a sign-in from the last few minutes.
+    b.now += 3600
+    stale = b.post("/tiers", rationale="Later", **(form | {"tier_3": "Anything at all."}))
+    assert stale.headers["location"].startswith("/login?fresh=1&next=/tiers")
+
+    nomos = {"Authorization": f"Bearer {idp.token(email='svc-nomos')}"}
+    snap = "/feeds/criticality-tiers/snapshot"
+    assert b.client.get(snap, headers=nomos).status_code == 403
+    drafted.grant_role(person("gia"), "svc-nomos", "reader:criticality-tiers", "Nomos", "g3")
+    lines = [json.loads(x) for x in b.client.get(snap, headers=nomos).text.splitlines()]
+    assert [x["tier"] for x in lines[1:-1]] == ["tier_1", "tier_2", "tier_3"]
+    assert lines[3]["definition"] == "Anything else." and lines[3]["version"] == 2
+    got = b.client.get("/feeds/criticality-tiers/changes?after=0", headers=nomos)
+    assert [json.loads(x)["type"] for x in got.text.splitlines()].count("change") == 4

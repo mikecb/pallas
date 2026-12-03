@@ -17,11 +17,10 @@ and [Aletheia](https://github.com/mikecb/aletheia) (risk).
 
 ## Status
 
-Phase 1 is built; phase 2 but for the feed of criticality tiers; most of
-phase 3 (documents); six of the eight platform agents of phase 4; and
-exceptions, from phase 6. Of phase 2, the catalog is read from Nomos, and
-scoping, derivation, the expected-controls feed and its OSCAL export are
-built.
+Phases 1 and 2 are built; most of phase 3 (documents); six of the eight
+platform agents of phase 4; and exceptions, from phase 6. Of phase 2, the
+catalog is read from Nomos, and scoping, derivation, the expected-controls
+feed and its OSCAL export, and the feed of criticality tiers are built.
 
 - **The ledger and versioned records.** An append-only ledger, and every
   record kept as versions with two time ranges: when it applies, and when
@@ -126,9 +125,14 @@ built.
   control's owner grants or refuses it in person, never the requester. An
   excepted control stays expected, marked excepted in the feed, and the
   exception lapses on its own after its end.
+- **Criticality tiers.** What each of the three tiers means, which owners
+  choose against when they assert a system's tier in Nomos. A person in the
+  governance function confirms DESIGN 4.4's starting wording or replaces
+  it, in person; each change raises the version of the tiers it touches,
+  and the wording is published as a feed.
 - **Roles.** A governance function, set up once by a person.
 
-Not built yet: the feed of criticality tiers, the connectors that read indexed documents and the directory,
+Not built yet: the connectors that read indexed documents and the directory,
 the Catalog and Audit agents (which need Nomos's catalog and audits),
 delivery of the outbox, and a worker to run jobs on a schedule.
 
@@ -444,6 +448,18 @@ common controls and a profile per system of what is expected of it.
 ```sh
 curl -H "Authorization: Bearer $TOKEN" -o expected.zip https://governance.example.com/feeds/expected-controls/oscal
 uv run pallas export-oscal expected/                     # or expected.zip
+```
+
+The criticality tiers are published once a person in the governance
+function confirms their wording, on the web view's Tiers page or here;
+Nomos reads them with `reader:criticality-tiers`.
+
+```sh
+uv run pallas tiers                                       # the wording, confirmed or not
+uv run pallas set-tiers --as alice --starting --rationale "As DESIGN 4.4 has them"
+uv run pallas set-tiers --as alice --tier-3 "Anything else." --effective-from 2027-01-01 \
+    --rationale "Plainer"
+curl -H "Authorization: Bearer $TOKEN" https://governance.example.com/feeds/criticality-tiers/snapshot
 ```
 
 What it looks like, with a small made-up example (`scripts/screenshots.py`

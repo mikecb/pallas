@@ -6,9 +6,9 @@ Status: draft v0.3 · 2026-12-03 · companion to [DESIGN.md](DESIGN.md),
 Pallas publishes three feeds. This document is what a reader is written
 against. Schema version 1 below is a draft until the first reader exists. Built so
 far: the expected-controls feed, snapshot and change log, over HTTP and by
-`pallas feed expected-controls`, with its OSCAL export (2.6); and the
-snapshot of the acknowledgements feed. The acknowledgements' change log and
-the criticality-tiers feed are not built.
+`pallas feed expected-controls`, with its OSCAL export (2.6); the
+criticality-tiers feed, snapshot and change log (4.1); and the snapshot of
+the acknowledgements feed. The acknowledgements' change log is not built.
 
 | Feed | Says | Readers |
 |---|---|---|
@@ -397,6 +397,28 @@ Changes are `changed` only: tiers are not opened or closed. A change of
 wording does not change any system's tier. Nomos should record which
 `version` an owner asserted against, and may ask owners to assert again when
 it rises.
+
+### 4.1 As built
+
+- Served by `pallas web` to a service granted `reader:criticality-tiers`,
+  snapshot and changes as in section 1, and by `pallas feed
+  criticality-tiers`.
+- The feed is empty until a person in the governance function confirms the
+  wording, on the web view's Tiers page or with `pallas set-tiers`. Until
+  then `list_criticality_tiers` and the page show DESIGN 4.4's starting
+  wording, marked unconfirmed, at version 0. The first confirmation sets all
+  three tiers at version 1.
+- After that, a change touches only the tiers whose definition it changes,
+  and raises each of their versions by one. A change to `rules` changes all
+  three, since each record carries them.
+- `effective_from` is today or a later date, and no earlier than the latest
+  version already confirmed. Wording confirmed for a later date is in the
+  change log when it is confirmed, and in snapshots `as_of` that date.
+- Every change line is `changed`, and carries the whole record. There is
+  no `cause`.
+- Changing the wording needs a sign-in from the last 15 minutes and a
+  person (never an agent) in the governance function. It is not a tool
+  (TOOLS 6).
 
 ## 5. Errors
 

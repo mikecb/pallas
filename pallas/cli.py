@@ -169,6 +169,16 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--evidence", required=True)
     p.add_argument("--rationale", required=True)
 
+    p = command("tiers", "the criticality tiers and the wording of each")
+    p.add_argument("--as-of", dest="as_of")
+    p = command("set-tiers", "confirm or change the tiers' wording, in person", who=True)
+    for t in ("1", "2", "3"):
+        p.add_argument(f"--tier-{t}", dest=f"tier_{t}", help=f"tier_{t}'s new definition")
+    p.add_argument("--starting", action="store_true", help="confirm the starting wording")
+    p.add_argument("--rule", action="append", help="a rule across the tiers; replaces them all")
+    p.add_argument("--effective-from", dest="effective_from")
+    p.add_argument("--rationale", required=True)
+
     p = command("sync-catalog", "read Nomos's catalog feed: a snapshot, then the changes", who=True)
     p.add_argument("--url", help="Nomos's address; default PALLAS_NOMOS_URL")
     p.add_argument("--snapshot", help="read a snapshot from this file instead")
@@ -269,9 +279,9 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--document")
     p.add_argument("--full", action="store_true", help="list every gap, not just the counts")
     p = command("feed", "print a feed's snapshot, or its changes, as JSON Lines")
-    p.add_argument("name", choices=["acknowledgements", "expected-controls"])
-    p.add_argument("--after", help="expected-controls: the changes after this cursor")
-    p.add_argument("--as-of", dest="as_of", help="expected-controls: the snapshot on a date")
+    p.add_argument("name", choices=["acknowledgements", "criticality-tiers", "expected-controls"])
+    p.add_argument("--after", help="the changes after this cursor (not acknowledgements)")
+    p.add_argument("--as-of", dest="as_of", help="the snapshot on a date (not acknowledgements)")
 
     p = command(
         "import-text", "read a source from a PDF or text file, for agents to split", who=True
@@ -619,6 +629,26 @@ def _run(args) -> None:
                     idempotency_key=key,
                 )
             )
+        case "tiers":
+            as_of = datetime.fromisoformat(args.as_of).replace(tzinfo=UTC) if args.as_of else None
+            _show(service.list_criticality_tiers(as_of))
+        case "set-tiers":
+            from .tiersvc import STARTING, STARTING_RULES
+
+            defs = dict(STARTING) if args.starting else {}
+            defs |= {f"tier_{t}": v for t in "123" if (v := getattr(args, f"tier_{t}"))}
+            rules = args.rule or (STARTING_RULES if args.starting else None)
+            body = json.dumps([defs, rules, args.effective_from], sort_keys=True)
+            _show(
+                service.set_criticality_tiers(
+                    _person(args),
+                    definitions=defs,
+                    rules=rules,
+                    effective_from=args.effective_from,
+                    rationale=args.rationale,
+                    idempotency_key=f"cli:tiers:{hashlib.sha256(body.encode()).hexdigest()[:16]}",
+                )
+            )
         case "entity-changes":
             _show(service.list_entity_changes(_person(args)))
         case "commit-entity-change":
@@ -798,15 +828,18 @@ def _run(args) -> None:
             gaps = service.list_gaps(args.source, args.document)
             _show(gaps if args.full else gaps["counts"])
         case "feed":
+            tiers = args.name == "criticality-tiers"
             if args.name == "acknowledgements":
                 lines = service.acknowledgement_feed()
             elif args.after is not None:
-                lines = service.expected_controls_changes(args.after)
+                changes = tiers and service.criticality_tiers_changes
+                lines = (changes or service.expected_controls_changes)(args.after)
             else:
                 as_of = (
                     datetime.fromisoformat(args.as_of).replace(tzinfo=UTC) if args.as_of else None
                 )
-                lines = service.expected_controls_snapshot(as_of)
+                snapshot = tiers and service.criticality_tiers_snapshot
+                lines = (snapshot or service.expected_controls_snapshot)(as_of)
             for line in lines:
                 print(json.dumps(line))
         case "export-oscal":
