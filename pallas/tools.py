@@ -61,6 +61,9 @@ TIERS = {
     "register_document": "write",
     "record_review": "decide",
     "draft_document_approval": "draft",
+    "list_entities": "read",
+    "propose_entity_link": "write",
+    "draft_entity_change": "draft",
 }
 
 AGENT_INSTRUCTIONS = """\
@@ -457,6 +460,73 @@ def build_server(
             document_id,
             effective_from=effective_from,
             retire=retire,
+            rationale=rationale,
+            idempotency_key=idempotency_key,
+        )
+
+    # --- legal entities ---
+
+    @server.tool()
+    def list_entities() -> dict:
+        """The company's legal entities: the facts held about each that
+        decide whether a law applies (listed, covered entity, financial
+        entity), the systems each is decided to operate, and the links still
+        proposed. Only for the governance function and audit."""
+        return call(lambda: {"items": service.list_entities(who())})
+
+    @server.tool()
+    def propose_entity_link(
+        system_id: str,
+        entity_id: str,
+        evidence: str,
+        rationale: str,
+        idempotency_key: str,
+        confidence: float | None = None,
+    ) -> dict:
+        """Say which legal entity operates a system. `evidence` is what the
+        catalog shows: the cloud organisation, billing account or tenant the
+        system's items sit in. Always goes to the governance function, and
+        nothing is scoped on it until they decide. Where a link is already
+        decided, this proposes replacing it; it does not change it."""
+        return call(
+            service.propose_entity_link,
+            ME,
+            system_id,
+            entity_id,
+            evidence=evidence,
+            rationale=rationale,
+            idempotency_key=idempotency_key,
+            confidence=confidence,
+        )
+
+    @server.tool()
+    def draft_entity_change(
+        rationale: str,
+        idempotency_key: str,
+        entity_id: str | None = None,
+        key: str | None = None,
+        name: str | None = None,
+        parent_id: str | None = None,
+        set_facts: dict[str, bool | str | list[str]] | None = None,
+        remove_facts: list[str] | None = None,
+    ) -> dict:
+        """As the governance function, prepare a new legal entity (`key` and
+        `name`) or a change to one (`entity_id`), for a person to commit. A
+        fact is a name and a value: true or false, a word, or a list of
+        words. The usual names are `listed`, `covered_entity`,
+        `business_associate`, `financial_entity`, `critical_ict_provider`
+        and `jurisdictions`. `rationale` is kept as the reasoning for each
+        fact set. Returns each fact before and after, and how to commit.
+        Nothing changes until a person does."""
+        return call(
+            service.draft_entity_change,
+            ME,
+            entity_id=entity_id,
+            key=key,
+            name=name,
+            parent_id=parent_id,
+            set_facts=set_facts,
+            remove_facts=remove_facts,
             rationale=rationale,
             idempotency_key=idempotency_key,
         )

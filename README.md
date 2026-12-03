@@ -94,6 +94,12 @@ derivation, waits for Nomos's catalog.
   read and search the record, map requirements, propose changes to controls
   and to document drafts, prepare an approval, and decide proposals on its
   person's instruction.
+- **Legal entities.** The company's legal entities, each with the facts
+  that decide whether a law applies to it: listed, a covered entity, a
+  financial entity. An agent of the governance function drafts a change;
+  only a person in it commits. Which entity operates a system is proposed
+  by whoever has the evidence and decided by the governance function, and
+  a proposed link counts for nothing until then.
 - **Roles.** A governance function, set up once by a person.
 
 Not built yet: scoping
@@ -215,6 +221,30 @@ uv run pallas gaps --source src_nist_csf_2.0 --full
 `approve` and `acknowledge` are the two things only a person does. In a
 shared deployment they are done in the web view, signed in; on the command
 line they are typed by the person named in `--as`.
+
+## Legal entities
+
+```sh
+uv run pallas draft-entity-change --as alice --key bank --name "Example Bank SA" \
+    --fact financial_entity=true --fact jurisdictions=FR,DE \
+    --rationale "Licensed as a credit institution by the ACPR."
+uv run pallas entity-changes --as alice
+uv run pallas commit-entity-change ech_... --as alice     # in person
+uv run pallas link-entity sys_payments ent_bank --as sam \
+    --evidence "Its workloads sit in AWS organisation o-bank." --rationale "From the catalog."
+uv run pallas decide prop_... accept --as alice --rationale "The evidence is clear."
+uv run pallas entities --as alice
+```
+
+A fact is a name and a value: true or false, a word, or a list of words.
+The usual names are `listed`, `covered_entity`, `business_associate`,
+`financial_entity`, `critical_ict_provider` and `jurisdictions`. Entities
+are shown only to the governance function and audit. With the web view
+running, a change waiting to be committed is under Approvals.
+
+Nothing reads these facts yet: scoping is not built. System identifiers will
+be Nomos's; until its catalog is read, a link names a system without Pallas
+being able to check that it exists.
 
 ## Platform agents
 

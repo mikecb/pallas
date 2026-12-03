@@ -142,6 +142,32 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--for", dest="for_")
     command("approve", "approve and publish, in person", who=True).add_argument("approval_id")
 
+    command("entities", "legal entities, their facts and the systems each operates", who=True)
+    p = command("draft-entity-change", "prepare a new legal entity or a change to one", who=True)
+    p.add_argument("--entity", help="the entity to change, ent_...")
+    p.add_argument("--key", help="for a new entity")
+    p.add_argument("--name")
+    p.add_argument("--parent")
+    p.add_argument(
+        "--fact",
+        action="append",
+        default=[],
+        metavar="NAME=VALUE",
+        help="true, false, a word, or words separated by commas; may be repeated",
+    )
+    p.add_argument("--remove-fact", action="append", default=[])
+    p.add_argument("--rationale", required=True)
+    command("entity-changes", "changes to legal entities waiting to be committed", who=True)
+    p = command("commit-entity-change", "make a drafted change true, in person", who=True)
+    p.add_argument("change_id")
+    p = command("decline-entity-change", "decline a drafted change, in person", who=True)
+    p.add_argument("change_id")
+    p = command("link-entity", "propose which legal entity operates a system", who=True)
+    p.add_argument("system_id")
+    p.add_argument("entity_id")
+    p.add_argument("--evidence", required=True)
+    p.add_argument("--rationale", required=True)
+
     p = command("review", "record the outcome of a document's review", who=True)
     p.add_argument("id")
     p.add_argument("outcome", choices=["no_change", "revision"])
@@ -478,6 +504,48 @@ def _run(args) -> None:
             _show(service.list_approvals(who))
         case "approve":
             _show(service.commit_approval(_person(args), args.approval_id))
+        case "entities":
+            _show(service.list_entities(_person(args)))
+        case "draft-entity-change":
+            facts = {}
+            for item in args.fact:
+                name, _, value = item.partition("=")
+                if value in ("true", "false"):
+                    facts[name] = value == "true"
+                else:
+                    facts[name] = value.split(",") if "," in value else value
+            key = f"cli:entity:{args.entity or args.key}:{args.rationale}"
+            _show(
+                service.draft_entity_change(
+                    Principal(id=args.as_, human=False),
+                    entity_id=args.entity,
+                    key=args.key,
+                    name=args.name,
+                    parent_id=args.parent,
+                    set_facts=facts,
+                    remove_facts=args.remove_fact,
+                    rationale=args.rationale,
+                    idempotency_key=key,
+                )
+            )
+        case "entity-changes":
+            _show(service.list_entity_changes(_person(args)))
+        case "commit-entity-change":
+            _show(service.commit_entity_change(_person(args), args.change_id))
+        case "decline-entity-change":
+            _show(service.decline_entity_change(_person(args), args.change_id))
+        case "link-entity":
+            key = f"cli:link:{args.system_id}:{args.entity_id}"
+            _show(
+                service.propose_entity_link(
+                    Principal(id=args.as_, human=False),
+                    args.system_id,
+                    args.entity_id,
+                    evidence=args.evidence,
+                    rationale=args.rationale,
+                    idempotency_key=key,
+                )
+            )
         case "review":
             key = f"cli:review:{args.id}:{args.outcome}:{args.rationale}"
             _show(service.record_review(_person(args), args.id, args.outcome, args.rationale, key))
