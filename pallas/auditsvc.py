@@ -711,11 +711,16 @@ class AuditAgentMixin:
             self._require_or_platform(r, principal, GOVERNANCE)
             asked = {j["context"]["item_ids"][0] for _, j in r.list("job", where={"role": "audit"})}
             open_audits = {aid for aid, _ in r.list(KIND, where={"state": "open"})}
-            todo = [
-                (rid, x)
-                for rid, x in r.list(REQUEST, where={"state": "open"})
-                if x["audit_id"] in open_audits and rid not in asked and not x.get("draft_answer")
-            ]
+            todo = sorted(
+                (
+                    (rid, x)
+                    for rid, x in r.list(REQUEST, where={"state": "open"})
+                    if x["audit_id"] in open_audits
+                    and rid not in asked
+                    and not x.get("draft_answer")
+                ),
+                key=lambda t: (t[1]["raised_on"], t[0]),
+            )
         jobs = [
             self.create_job(
                 principal,

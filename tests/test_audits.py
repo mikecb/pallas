@@ -400,13 +400,19 @@ def test_an_audit_job_is_queued_once_for_each_new_request(audit):
     assert audit.queue_audit_jobs(PLATFORM)["jobs"] == []
 
 
+def _about(service, job_id):
+    with service.store.reader() as r:
+        return r.get("job", job_id)["context"]["item_ids"][0]
+
+
 def test_the_agent_drafts_from_what_pallas_holds_and_the_owner_answers(audit):
     audit.sync_control_results(
         PLATFORM, [line(60, audit.any_sub, "conforms"), trailer(60, 1)], snapshot=True
     )
     rid = ask_for(audit)
     other = ask_for(audit, "Something else", "e2")
-    [job_id, _] = audit.queue_audit_jobs(PLATFORM)["jobs"]
+    jobs = audit.queue_audit_jobs(PLATFORM)["jobs"]
+    [job_id] = [j for j in jobs if _about(audit, j) == rid]
     audit.start_job(job_id)
     me = audit.principal_for_job(job_id)
 
