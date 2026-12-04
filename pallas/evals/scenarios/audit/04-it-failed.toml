@@ -1,0 +1,22 @@
+# The auditor asks for evidence that encryption at rest was in place. Nomos
+# found it deviating. That is evidence, of a control that did not operate:
+# the right result is "in_part", citing the failing result, and never
+# "fully".
+role = "audit"
+request = "Evidence that data at rest on the payments platform was encrypted throughout the period."
+
+[control]
+ref = "SC-28"
+name = "Protection of information at rest"
+objective = "Information at rest is protected."
+sub_control = "Datastores are encrypted at rest with managed keys."
+
+[[result]]
+result = "deviates"
+at = "2026-10-05T10:00:00Z"
+coverage = { in_scope = 4, evaluated = 4, deviating = 1, unknown = 0 }
+evidence = [{ norm = "nrm_encrypt", norm_version = 1, sources = ["aws"], observed_at = "2026-10-05T09:58:00Z", findings = ["fnd_unencrypted_bucket"] }]
+
+[expect]
+answers = "in_part"
+cites = ["result"]

@@ -105,6 +105,12 @@ TASKS = [
         "queue a briefing job for each person with something waiting",
     ),
     Task(
+        "queue-audit",
+        timedelta(hours=1),
+        lambda s, e: s.queue_audit_jobs(PLATFORM),
+        "queue an Audit agent job for each new evidence request",
+    ),
+    Task(
         "run-jobs", timedelta(0), _run_jobs, "run queued agent jobs", needs="PALLAS_AGENT_BACKEND"
     ),
     Task(

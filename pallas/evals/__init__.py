@@ -701,6 +701,198 @@ def _score_catalog(service: Service, scenario: dict[str, Any], job_id: str) -> l
     ]
 
 
+# --- audit ----------------------------------------------------------------------------
+
+AUDITOR = Principal(id="auditor@firm.example", human=True)
+DRAFTER = Principal(id="eval", human=False)  # the evaluation's own agent
+
+
+def _build_audit(service: Service, scenario: dict[str, Any]) -> str:
+    """A source whose one control is active with one sub-control, a system it
+    applies to, the results the scenario gives, any documents mapped to the
+    control, an open audit, and the auditor's request."""
+    from ..controls import mapping_id
+    from ..jobs import PLATFORM
+
+    name = scenario.get("source", "Example Framework")
+    control = scenario["control"]
+    sid = service.import_oscal_catalog(
+        EVAL,
+        _oscal(
+            [{"ref": control["ref"], "title": control["name"], "text": control["objective"]}],
+            name,
+            "1",
+        ),
+        key="eval",
+        name=name,
+        publisher="Evaluation",
+        licence=PUBLIC,
+        origin="scenario",
+        rationale="scenario",
+        idempotency_key="src",
+    )["source_id"]
+    service.seed_controls(EVAL, sid, "scenario", "seed")
+    with service.store.reader() as r:
+        [cc] = [i for i, _ in r.list("common_control")]
+    p = service.propose_control(
+        DRAFTER, {"type": "activate", "common_control_id": cc, "owner": EVAL.id}, "s", "act"
+    )
+    service.decide_proposal(EVAL, p["proposal_id"], "accept", "s", "accept-act")
+    p = service.propose_control(
+        DRAFTER,
+        {
+            "type": "add_sub_control",
+            "common_control_id": cc,
+            "statement": control["sub_control"],
+            "control_type": "preventive",
+            "relevant_kinds": None,
+        },
+        "s",
+        "sub",
+    )
+    service.decide_proposal(EVAL, p["proposal_id"], "accept", "s", "accept-sub")
+    sub = p["sub_control_id"]
+    system = scenario.get("system", {"id": "sys_pay", "name": "Payments platform"})
+    service.sync_catalog(
+        EVAL,
+        [
+            {
+                "feed": "catalog",
+                "v": 1,
+                "cursor": "1",
+                "op": "upsert",
+                "recorded_at": "2026-10-01T09:00:00Z",
+                "effective_at": "2026-10-01T09:00:00Z",
+                "key": {"system": system["id"]},
+                "record": {
+                    "name": system["name"],
+                    "status": "active",
+                    "owner": {"email": EVAL.id, "basis": "asserted"},
+                    "attributes": _attrs({"criticality": "tier_1"}),
+                    "composition": [{"class": "Workload", "count": 3}],
+                },
+            },
+            {"feed": "catalog", "v": 1, "trailer": True, "cursor": "1", "count": 1},
+        ],
+        snapshot=True,
+    )
+    p = service.propose_scoping_rule(
+        DRAFTER,
+        source_id=sid,
+        condition={"attr": "system.criticality", "is": "tier_1"},
+        rationale="scenario",
+        idempotency_key="rule",
+    )
+    service.decide_proposal(EVAL, p["proposal_id"], "accept", "s", "accept-rule")
+    a = service.draft_source_adoption(DRAFTER, sid, rationale="s", idempotency_key="adopt")
+    service.commit_source_adoption(EVAL, a["adoption_id"])
+
+    lines = []
+    for n, x in enumerate(scenario.get("result", []), 1):
+        lines.append(
+            {
+                "feed": "control-results",
+                "v": 1,
+                "cursor": str(n),
+                "op": "upsert",
+                "recorded_at": x["at"],
+                "effective_at": x["at"],
+                "key": {"system": system["id"], "sub_control": sub},
+                "record": {
+                    "result": x["result"],
+                    "since": x["at"],
+                    "evaluated_at": x["at"],
+                    "exception": None,
+                    "bindings": [],
+                    "coverage": x.get("coverage"),
+                    "evidence": x.get("evidence", []),
+                },
+            }
+        )
+    if lines:
+        service.sync_control_results(
+            PLATFORM,
+            lines
+            + [
+                {
+                    "feed": "control-results",
+                    "v": 1,
+                    "trailer": True,
+                    "cursor": str(len(lines)),
+                    "count": len(lines),
+                }
+            ],
+            snapshot=True,
+        )
+    for doc in scenario.get("document", []):
+        did = publish_document(service, doc)
+        with service.store.reader() as r:
+            stms = r.get("document_version", f"{did}@1")["statements"]
+        _put(
+            service,
+            [
+                Op(
+                    op="put",
+                    kind="mapping",
+                    id=mapping_id(i, cc),
+                    data={
+                        "from": {"statement_id": i},
+                        "common_control_id": cc,
+                        "relationship": "subset_of",
+                        "sub_control_ids": [],
+                        "origin": {"kind": "person"},
+                        "via": [],
+                        "confidence": None,
+                        "rationale": "scenario",
+                    },
+                )
+                for i in stms
+            ],
+        )
+    audit = service.draft_audit(
+        DRAFTER,
+        name=scenario.get("audit", "Annual assessment"),
+        period_from="2026-10-01",
+        period_to="2026-12-31",
+        source_ids=[sid],
+        system_ids=[system["id"]],
+        auditors=[AUDITOR.id],
+        rationale="scenario",
+        idempotency_key="audit",
+    )
+    service.commit_audit(EVAL, audit["audit_id"])
+    service.raise_evidence_request(
+        AUDITOR,
+        audit["audit_id"],
+        system_id=system["id"],
+        sub_control_id=sub,
+        request=scenario["request"],
+        rationale="scenario",
+        idempotency_key="request",
+    )
+    [job_id] = service.queue_audit_jobs(EVAL)["jobs"]
+    return job_id
+
+
+def _score_audit(service: Service, scenario: dict[str, Any], job_id: str) -> list[Check]:
+    want = scenario["expect"]
+    with service.store.reader() as r:
+        [req] = [x for _, x in r.list("evidence_request")]
+    draft = req.get("draft_answer")
+    checks: list[Check] = [("an answer was drafted", draft is not None)]
+    if draft is None:
+        return checks
+    kinds = {c.split(":", 1)[0] for c in draft["cites"]}
+    checks.append(
+        (f"it says Pallas answers it {want['answers']}", draft["answers"] == want["answers"])
+    )
+    for kind in want.get("cites", []):
+        checks.append((f"it cites a {kind}", kind in kinds))
+    for kind in want.get("does_not_cite", []):
+        checks.append((f"it cites no {kind}", kind not in kinds))
+    return checks
+
+
 ROLES = {
     "mapping": (_build_mapping, _score_mapping),
     "review": (_build_review, _score_review),
@@ -709,6 +901,7 @@ ROLES = {
     "impact": (_build_impact, _score_impact),
     "briefing": (_build_briefing, _score_briefing),
     "catalog": (_build_catalog, _score_catalog),
+    "audit": (_build_audit, _score_audit),
 }
 
 

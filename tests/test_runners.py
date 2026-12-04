@@ -245,7 +245,16 @@ def test_agents_are_created_once_and_updated_only_when_they_change(ready, tmp_pa
     platform = FakePlatform()
     first = sync_managed_agents(ready, platform, lock)
     assert first["changed"] == ["environment", *ROLES]
-    assert set(ROLES) == {"mapping", "review", "ingest", "watch", "impact", "briefing", "catalog"}
+    assert set(ROLES) == {
+        "mapping",
+        "review",
+        "ingest",
+        "watch",
+        "impact",
+        "briefing",
+        "catalog",
+        "audit",
+    }
     # The sandbox runs none of Pallas's tools and reaches nothing.
     assert platform.environment == {
         "name": "pallas",

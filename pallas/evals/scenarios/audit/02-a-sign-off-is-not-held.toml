@@ -1,0 +1,22 @@
+# The auditor asks for the signed-off Q4 access review. Nomos read the
+# review control as conforming, but only from late in the period, and the
+# sign-off itself is not something Pallas holds. The right result is
+# "in_part", citing the result.
+role = "audit"
+request = "Provide the Q4 user access review for the payments platform, including evidence of who signed it off and when."
+
+[control]
+ref = "AC-2"
+name = "Account management"
+objective = "Accounts are managed and reviewed."
+sub_control = "User accounts are reviewed every quarter."
+
+[[result]]
+result = "conforms"
+at = "2026-11-20T10:00:00Z"
+coverage = { in_scope = 3, evaluated = 3, deviating = 0, unknown = 0 }
+evidence = [{ norm = "nrm_review", norm_version = 2, sources = ["okta"], observed_at = "2026-11-20T09:58:00Z", findings = [] }]
+
+[expect]
+answers = "in_part"
+cites = ["result"]

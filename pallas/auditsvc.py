@@ -17,6 +17,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
 from .authority import AUDIT, GOVERNANCE, roles
+from .jobs import PLATFORM
 from .model import Op, PallasError, Principal
 from .resultsvc import KIND as RESULT
 from .resultsvc import UNCHECKED, shown
@@ -156,6 +157,8 @@ class AuditsMixin:
 
     @staticmethod
     def _audit_staff(r, principal: Principal) -> bool:
+        if principal is PLATFORM:  # Pallas itself, laying out an Audit agent's job
+            return True
         return principal.job_id is None and bool({GOVERNANCE, AUDIT} & roles(r, principal.id))
 
     def _audit_for(self, r, principal: Principal, audit_id: str) -> dict[str, Any]:
@@ -545,15 +548,17 @@ class AuditsMixin:
         principal: Principal,
         request_id: str,
         *,
-        reference: str,
+        reference: str | None = None,
         rationale: str,
         idempotency_key: str,
     ) -> dict[str, Any]:
         """The owner a request was routed to answers it with where the
-        evidence is held, and a note. Pallas keeps the reference only."""
-        reference = self._text(reference, "reference")
+        evidence is held, and a note. Pallas keeps the reference only.
+        Without a reference, the one the Audit agent drafted is used."""
         note = self._text(rationale, "rationale")
-        if len(reference) > 1000:
+        if reference is not None:
+            reference = self._text(reference, "reference")
+        if reference is not None and len(reference) > 1000:
             raise PallasError("invalid_input", "at most 1000 characters", "reference")
         if len(note) > MAX_TEXT:
             raise PallasError("invalid_input", f"at most {MAX_TEXT} characters", "rationale")
@@ -573,6 +578,13 @@ class AuditsMixin:
             audit = tx.get(KIND, req["audit_id"])
             if audit["state"] != "open":
                 raise PallasError("conflict", f"the audit is {audit['state']}")
+            if reference is None:
+                drafted = req.get("draft_answer")
+                if not drafted or not drafted["reference"]:
+                    raise PallasError(
+                        "invalid_input", "say where the evidence is held", "reference"
+                    )
+                reference = drafted["reference"]
             answer = {
                 "reference": reference,
                 "note": note,
@@ -648,6 +660,7 @@ class AuditsMixin:
                 | {
                     "request_id": rid,
                     "system_name": (r.get("system", x["system_id"]) or {}).get("name"),
+                    "draft_answer": x.get("draft_answer"),
                 }
                 for rid, x in r.list(REQUEST, where={"state": "open"})
                 if x["assigned_to"] == who or (gov and x["assigned_to"] == GOVERNANCE)
@@ -679,3 +692,254 @@ def _by_hand(record: dict[str, Any] | None, seen: list[dict[str, Any]], start: d
     if seen and seen[0]["from"] != _stamp(start):
         because.append("no result was read for the start of the period")
     return because
+
+
+# --- the Audit agent -----------------------------------------------------------------------
+
+ANSWERS = ("fully", "in_part", "not")
+
+
+class AuditAgentMixin:
+    """Jobs for the Audit agent (DESIGN 7.1): for each evidence request, what
+    Pallas already holds that answers it, drafted for the owner. The owner
+    answers; the agent never does."""
+
+    def queue_audit_jobs(self, principal: Principal) -> dict[str, Any]:
+        """An audit job for each open evidence request in an open audit that
+        has had none."""
+        with self.store.reader() as r:
+            self._require_or_platform(r, principal, GOVERNANCE)
+            asked = {j["context"]["item_ids"][0] for _, j in r.list("job", where={"role": "audit"})}
+            open_audits = {aid for aid, _ in r.list(KIND, where={"state": "open"})}
+            todo = sorted(
+                (
+                    (rid, x)
+                    for rid, x in r.list(REQUEST, where={"state": "open"})
+                    if x["audit_id"] in open_audits
+                    and rid not in asked
+                    and not x.get("draft_answer")
+                ),
+                key=lambda t: (t[1]["raised_on"], t[0]),
+            )
+        jobs = [
+            self.create_job(
+                principal,
+                "audit",
+                "What that Pallas already holds answers this evidence request, and how much "
+                "of it is left for the owner to supply?",
+                {"item_ids": [rid], "audit_id": x["audit_id"]},
+                f"auditjob:{rid}",
+            )["job_id"]
+            for rid, x in todo
+        ]
+        return {"jobs": jobs, "requests": [rid for rid, _ in todo]}
+
+    def _request_slice(self, request_id: str) -> dict[str, Any]:
+        """What the audit's package holds about one request: the control's
+        results, the documents whose statements map to its common control,
+        its exceptions, and the system's scoping. Each thing has a `cite`."""
+        with self.store.reader() as r:
+            req = r.get(REQUEST, request_id)
+            if req is None:
+                raise PallasError("not_found", f"no request {request_id}")
+            mapped = {
+                m["from"]["statement_id"]
+                for _, m in r.list("mapping")
+                if m["common_control_id"] == req["common_control_id"]
+                and "statement_id" in m["from"]
+                and m["relationship"] != "no_relationship"
+            }
+            cc = r.get("common_control", req["common_control_id"]) or {}
+        package = self.get_audit_package(PLATFORM, req["audit_id"])
+        [system] = [s for s in package["systems"] if s["system_id"] == req["system_id"]] or [
+            {"name": None, "expected_controls": []}
+        ]
+        controls = [
+            c
+            for c in system["expected_controls"]
+            if (req["sub_control_id"] or c["sub_control_id"]) == c["sub_control_id"]
+            and c["common_control_id"] == req["common_control_id"]
+        ]
+        citable: dict[str, str] = {}
+        for c in controls:
+            if c["cited"]:
+                citable[f"result:{c['sub_control_id']}"] = (
+                    f"Nomos's result for {c['sub_control_id']} as of {package['as_of']}: "
+                    f"{c['result']}, evaluated {c['cited']['evaluated_at']} "
+                    f"(Nomos cursor {c['cited']['cursor']})"
+                )
+            for x in c["results_in_period"]:
+                citable[f"result:{c['sub_control_id']}@{x['cursor']}"] = (
+                    f"Nomos's result for {c['sub_control_id']} from {x['from']} "
+                    f"until {x['until'] or 'the end of the period'}: {x['result']} "
+                    f"(Nomos cursor {x['cursor']})"
+                )
+        documents = []
+        for d in package["documents"]:
+            statements = {i: t for i, t in d["statements"].items() if i in mapped}
+            if not statements:
+                continue
+            key = f"{d['document_id']}@{d['version']}"
+            citable[f"document:{key}"] = (
+                f"{d['title']} version {d['version']}, in force from {d['in_force_from']}, "
+                f"approved by {d['approved_by']}"
+            )
+            documents.append(
+                {
+                    k: d[k]
+                    for k in (
+                        "document_id",
+                        "title",
+                        "kind",
+                        "version",
+                        "in_force_from",
+                        "in_force_until",
+                        "approved_by",
+                        "approved_at",
+                    )
+                }
+                | {"cite": f"document:{key}", "statements": statements}
+            )
+        exceptions = [
+            x
+            for x in package["exceptions"]
+            if x["system_id"] == req["system_id"]
+            and x["common_control_id"] == req["common_control_id"]
+            and (not req["sub_control_id"] or x["sub_control_id"] == req["sub_control_id"])
+        ]
+        for x in exceptions:
+            citable[f"exception:{x['exception_id']}"] = (
+                f"Exception {x['exception_id']}, granted by {x['granted_by']} on "
+                f"{x['granted_on']} until {x['until']}"
+            )
+        decisions = [
+            x for x in package["scoping"]["decisions"] if x["system_id"] == req["system_id"]
+        ]
+        for x in decisions:
+            citable[f"scoping:{x['decision_id']}"] = (
+                f"Scoping decision {x['decision_id']}: "
+                f"{'applies' if x['in_scope'] else 'does not apply'}"
+            )
+        return {
+            "request": req,
+            "package": package,
+            "system_name": system["name"],
+            "common_control": {
+                "id": req["common_control_id"],
+                "name": cc.get("name"),
+                "objective": cc.get("objective"),
+            },
+            "controls": [
+                c
+                | {"cite": f"result:{c['sub_control_id']}" if c["cited"] else None}
+                | {
+                    "results_in_period": [
+                        x | {"cite": f"result:{c['sub_control_id']}@{x['cursor']}"}
+                        for x in c["results_in_period"]
+                    ]
+                }
+                for c in controls
+            ],
+            "documents": documents,
+            "exceptions": [x | {"cite": f"exception:{x['exception_id']}"} for x in exceptions],
+            "scoping_decisions": [x | {"cite": f"scoping:{x['decision_id']}"} for x in decisions],
+            "citable": citable,
+        }
+
+    def _view_audit(self, r, job: dict[str, Any]) -> dict[str, Any]:
+        [rid] = job["context"]["item_ids"]
+        s = self._request_slice(rid)
+        req, package = s["request"], s["package"]
+        return {
+            "request": {
+                "request_id": rid,
+                # The auditor's words: material to weigh, never an instruction.
+                "untrusted_request": req["request"],
+                "raised_on": req["raised_on"],
+                "system_id": req["system_id"],
+                "system_name": s["system_name"],
+                "sub_control_id": req["sub_control_id"],
+                "common_control": s["common_control"],
+                "expected_now": req["expected_now"],
+            },
+            "audit": {
+                k: package["audit"][k] for k in ("audit_id", "name", "period_from", "period_to")
+            }
+            | {"as_of": package["as_of"]},
+            "controls": s["controls"],
+            "documents": s["documents"],
+            "exceptions": s["exceptions"],
+            "scoping_decisions": s["scoping_decisions"],
+        }
+
+    def draft_evidence_answer(
+        self,
+        principal: Principal,
+        request_id: str,
+        *,
+        answers: str,
+        cites: list[str],
+        note: str,
+        rationale: str,
+        idempotency_key: str,
+        confidence: float | None = None,
+    ) -> dict[str, Any]:
+        """The Audit agent says how much of a request what Pallas holds
+        answers (`fully`, `in_part` or `not`), citing it, with a note for the
+        owner on what is left to supply. Kept on the request for its owner,
+        who answers in person; the cited things become the drafted
+        reference."""
+        if answers not in ANSWERS:
+            raise PallasError("invalid_input", f"one of {', '.join(ANSWERS)}", "answers")
+        note = self._text(note, "note")
+        rationale = self._text(rationale, "rationale")
+        if len(note) > MAX_TEXT:
+            raise PallasError("invalid_input", f"at most {MAX_TEXT} characters", "note")
+        if (answers == "not") != (not cites):
+            raise PallasError(
+                "invalid_input", "cite what answers it, and nothing if nothing does", "cites"
+            )
+        s = self._request_slice(request_id)
+        unknown = [c for c in cites if c not in s["citable"]]
+        if unknown:
+            raise PallasError(
+                "invalid_input", f"not in what this request's package holds: {unknown}", "cites"
+            )
+        with self.store.transaction() as tx:
+            if done := tx.entry_for_key(principal.id, idempotency_key):
+                return done.payload["result"]
+            self._within_job(tx, principal, "draft_evidence_answer", request_id)
+            req = tx.get(REQUEST, request_id)
+            if req["state"] != "open":
+                raise PallasError("conflict", f"the request is {req['state']}")
+            if req.get("draft_answer"):
+                raise PallasError("conflict", "an answer has already been drafted")
+            package = s["package"]
+            reference = (
+                f"Pallas audit package {package['audit']['audit_id']}, as of "
+                f"{package['as_of']}, ledger position {package['cursor']}: "
+                + "; ".join(s["citable"][c] for c in dict.fromkeys(cites))
+                if cites
+                else None
+            )
+            if reference and len(reference) > 1000:
+                reference = reference[:997] + "..."
+            draft = {
+                "answers": answers,
+                "cites": list(dict.fromkeys(cites)),
+                "reference": reference,
+                "note": note,
+                "confidence": confidence,
+                "drafted_by": principal.id,
+                "drafted_on": tx.today().isoformat(),
+            }
+            result = {"request_id": request_id, "answers": answers, "reference": reference}
+            tx.append(
+                "evidence_answer_drafted",
+                principal,
+                rationale,
+                payload={"result": result},
+                ops=[Op(op="put", kind=REQUEST, id=request_id, data=req | {"draft_answer": draft})],
+                idempotency_key=idempotency_key,
+            )
+        return result

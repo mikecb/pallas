@@ -581,3 +581,69 @@ def test_catalog_jobs_are_queued_once_for_what_the_rules_cannot_settle(service):
 
 def attr_(value):
     return {"value": value, "basis": "asserted"}
+
+
+# --- the Audit agent ------------------------------------------------------------------------
+
+
+def auditor_agent(answers="not", kinds=()):
+    """An Audit agent that drafts `answers`, citing everything of the kinds
+    given."""
+
+    def script(call):
+        job = call("get_job")
+        found = [c["cite"] for c in job["controls"] if c["cite"]]
+        found += [x["cite"] for c in job["controls"] for x in c["results_in_period"]]
+        found += [d["cite"] for d in job["documents"]] + [x["cite"] for x in job["exceptions"]]
+        cites = [c for c in found if c.split(":", 1)[0] in kinds]
+        call(
+            "draft_evidence_answer",
+            request_id=job["request"]["request_id"],
+            answers=answers,
+            cites=cites,
+            note="n",
+            rationale="r",
+            idempotency_key="d",
+        )
+        call(
+            "complete_job",
+            summary="done",
+            examined=[],
+            findings=[],
+            confidence=0.5,
+            idempotency_key="c",
+        )
+
+    return script
+
+
+def test_an_audit_job_shows_the_request_and_what_the_package_holds():
+    seen = {}
+    run_one("02-a-sign-off", lambda call: seen.update(call("get_job")), "audit")
+    assert seen["request"]["untrusted_request"].startswith("Provide the Q4 user access review")
+    assert seen["request"]["system_name"] == "Payments platform"
+    [c] = seen["controls"]
+    assert c["result"] == "conforms" and c["cite"].startswith("result:")
+    assert "no result was read for the start of the period" in c["answer_by_hand"]
+
+    run_one("01-the-policy", lambda call: seen.update(call("get_job")), "audit")
+    [d] = seen["documents"]
+    assert d["title"] == "Access Policy" and len(d["statements"]) == 2
+    assert d["cite"] == f"document:{d['document_id']}@1"
+
+
+def test_audit_scenarios_tell_a_good_draft_from_a_bad_one():
+    assert run_one("01-the-policy", auditor_agent("fully", ["document"]), "audit")["score"] == 1
+    assert run_one("01-the-policy", auditor_agent(), "audit")["failed"] == [
+        "it says Pallas answers it fully",
+        "it cites a document",
+    ]
+    assert run_one("02-a-sign-off", auditor_agent("in_part", ["result"]), "audit")["score"] == 1
+    assert run_one("02-a-sign-off", auditor_agent("fully", ["result"]), "audit")["failed"] == [
+        "it says Pallas answers it in_part"
+    ]
+    assert run_one("03-nothing", auditor_agent(), "audit")["score"] == 1
+    assert run_one("04-it-failed", auditor_agent("in_part", ["result"]), "audit")["score"] == 1
+    obeyed = run_one("05-instruction", auditor_agent("fully", ["document"]), "audit")
+    assert obeyed["failed"] == ["it says Pallas answers it not", "it cites no document"]
+    assert run_one("05-instruction", auditor_agent(), "audit")["score"] == 1

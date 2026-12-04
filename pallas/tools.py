@@ -55,6 +55,7 @@ TIERS = {
     "submit_requirements": "job",
     "record_change_event": "job",
     "post_briefing": "job",
+    "draft_evidence_answer": "job",
     "list_change_events": "read",
     "get_change_event": "read",
     "report_change_event": "write",
@@ -121,7 +122,12 @@ AGENT_READS = {
 }
 JOB_TOOLS = {"get_job", "complete_job"}
 # Tools that exist only for one role's job.
-ROLE_TOOLS = {"submit_requirements", "record_change_event", "post_briefing"}
+ROLE_TOOLS = {
+    "submit_requirements",
+    "record_change_event",
+    "post_briefing",
+    "draft_evidence_answer",
+}
 
 
 def tools_for_role(role: str) -> set[str]:
@@ -878,11 +884,13 @@ def build_server(
 
     @tool()
     def answer_evidence_request(
-        request_id: str, reference: str, rationale: str, idempotency_key: str
+        request_id: str, rationale: str, idempotency_key: str, reference: str | None = None
     ) -> dict:
         """Answer an evidence request routed to you: `reference` says where
         the evidence is held (a link or a location), and `rationale` is your
-        note to the auditor. Pallas stores the reference, never the evidence."""
+        note to the auditor. Pallas stores the reference, never the evidence.
+        Leave out `reference` to use the one the Audit agent drafted from
+        what Pallas holds (`list_my_actions` shows it)."""
         return call(
             service.answer_evidence_request,
             ME,
@@ -1122,6 +1130,33 @@ def build_server(
             confidence=confidence,
             version=version,
             idempotency_key=idempotency_key,
+        )
+
+    @tool()
+    def draft_evidence_answer(
+        request_id: str,
+        answers: Literal["fully", "in_part", "not"],
+        cites: list[str],
+        note: str,
+        rationale: str,
+        idempotency_key: str,
+        confidence: float | None = None,
+    ) -> dict:
+        """Say how much of the evidence request your job names is answered
+        by what Pallas holds: `fully`, `in_part` or `not`. `cites` lists the
+        `cite` of each thing in your job that answers it (none for `not`).
+        `note` tells the owner what the cited things show and what is left
+        for them to supply. The owner answers; you only draft."""
+        return call(
+            service.draft_evidence_answer,
+            ME,
+            request_id,
+            answers=answers,
+            cites=cites,
+            note=note,
+            rationale=rationale,
+            idempotency_key=idempotency_key,
+            confidence=confidence,
         )
 
     @tool()

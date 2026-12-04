@@ -83,15 +83,16 @@ Differences from the catalogue below, as built:
   decision settles.
 - `list_entities` is for the governance function and audit; to anyone else
   it answers not found.
-- Seven platform roles exist: Mapping, Review, Ingest, Watch, Impact,
-  Briefing and Catalog. Each is offered the read tools, `get_job`, `complete_job`, and
+- All eight platform roles exist: Mapping, Review, Ingest, Watch, Impact,
+  Briefing, Catalog and Audit. Each is offered the read tools, `get_job`, `complete_job`, and
   its own writes: `propose_mapping` and `propose_control` (Mapping);
   `propose_document_change` and `propose_control` (Review);
   `submit_requirements` (Ingest); `record_change_event` (Watch);
   `propose_mapping` and `propose_document_change` (Impact); `post_briefing`
   (Briefing); `propose_scoping_decision`, about its job's system only
   (Catalog, which also reads `get_system`, `get_scoping` and
-  `list_scoping_rules`). Audit waits for what it depends on.
+  `list_scoping_rules`); `draft_evidence_answer`, about its job's request
+  only (Audit).
 - `submit_requirements` takes each requirement's `page`, and refuses any
   whose reference, title, text or notes is not the publisher's wording.
   `notes` holds the publisher's notes that qualify a requirement (an
@@ -131,7 +132,10 @@ Differences from the catalogue below, as built:
   the web view, or with `pallas commit-audit`, `decline-audit` and
   `close-audit`. A request is
   routed to the common control's owner. `answer_evidence_request` takes the
-  note to the auditor as its `rationale`. The Audit agent is not built.
+  note to the auditor as its `rationale`, and without a `reference` uses
+  the one the Audit agent drafted. The Audit agent drafts and never
+  answers (STACK 5.4b), so its row in the table below is narrower than
+  designed.
   An auditor from outside the company (named on an audit, in no role and
   not in the directory) may call only `whoami` and the audit tools above;
   every other tool answers `not_permitted_for_tier`.
@@ -539,7 +543,7 @@ Rules
 | Catalog agent | job context | `propose_entity_link`, `propose_scoping_decision` | no | no | yes |
 | Review agent | job context | `propose_document_change`, `propose_control` | no | no | yes |
 | Briefing agent | job context | `post_briefing` | no | no | yes |
-| Audit agent | one audit | `answer_evidence_request` with cited results only | no | no | yes |
+| Audit agent | one request's part of one audit | `draft_evidence_answer`; the owner answers (as built; designed as `answer_evidence_request` with cited results only) | no | no | yes |
 
 No platform agent holds a tool that fetches from outside (STACK 6.1), and
 none can decide or draft.
@@ -573,9 +577,10 @@ The owner's agent calls `record_review` or `decide_proposal`; the approver's
 agent calls `draft_document_approval`, and the approver commits. Each person
 in the audience then finds it in `list_my_acknowledgements`.
 
-**An audit.** `draft_audit` → the Audit agent assembles; the auditor's agent
-reads `get_audit_package` and calls `raise_evidence_request`; owners'
-agents call `answer_evidence_request`.
+**An audit.** `draft_audit` → a person opens it; the auditor's agent
+reads `get_audit_package` and calls `raise_evidence_request`; the Audit
+agent drafts what Pallas holds that answers it; owners' agents call
+`answer_evidence_request`.
 
 ## 6. Not in this version
 
