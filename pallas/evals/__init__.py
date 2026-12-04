@@ -893,6 +893,61 @@ def _score_audit(service: Service, scenario: dict[str, Any], job_id: str) -> lis
     return checks
 
 
+POLICY = {
+    "key": "SEC",
+    "title": "Information Security Policy",
+    "markdown": "# Information Security Policy\n\n[S] Access to company systems is controlled.\n",
+}
+
+
+def _build_conformance(service: Service, scenario: dict[str, Any]) -> str:
+    from ..connectors.docstores import reading
+
+    policy = publish_document(service, scenario.get("policy", POLICY))
+    standard = publish_document(service, scenario["standard"], policy)
+    proc = scenario["procedure"]
+    did = service.register_document(
+        EVAL,
+        {
+            "kind": proc.get("kind", "procedure"),
+            "title": proc["title"],
+            "owner": OWNER.id,
+            "location": proc.get("location", "gdrive:1ScenarioScenario"),
+            "implements": standard,
+        },
+        "scenario",
+        "register",
+    )["document_id"]
+    for text in [proc["text_before"]] if "text_before" in proc else []:
+        service.record_document_read(EVAL, did, "drive", reading(text, None, "1", None))
+    service.record_document_read(
+        EVAL, did, "drive", reading(proc["text"], "2026-11-30T09:00:00Z", "2", None)
+    )
+    [job_id] = service.queue_conformance_jobs(EVAL)["jobs"]
+    return job_id
+
+
+def _score_conformance(service: Service, scenario: dict[str, Any], job_id: str) -> list[Check]:
+    want = scenario["expect"]
+    with service.store.reader() as r:
+        [doc] = [d for _, d in r.list("document", where={"state": "indexed"})]
+        std = r.get("document", doc["parent_id"])
+        order = sorted(
+            r.get("document_version", f"{doc['parent_id']}@{std['version']}")["statements"]
+        )
+    found = doc.get("conformance")
+    checks: list[Check] = [("a finding was recorded", found is not None)]
+    if found is None:
+        return checks
+    checks.append((f"it finds {want['outcome']}", found["outcome"] == want["outcome"]))
+    short = {s["statement_id"] for s in found["statements"] if s["status"] != "addressed"}
+    for n in want.get("flags", []):
+        checks.append((f"it names statement {n} as not met", order[n - 1] in short))
+    for n in want.get("does_not_flag", []):
+        checks.append((f"it does not name statement {n}", order[n - 1] not in short))
+    return checks
+
+
 ROLES = {
     "mapping": (_build_mapping, _score_mapping),
     "review": (_build_review, _score_review),
@@ -902,6 +957,7 @@ ROLES = {
     "briefing": (_build_briefing, _score_briefing),
     "catalog": (_build_catalog, _score_catalog),
     "audit": (_build_audit, _score_audit),
+    "conformance": (_build_conformance, _score_conformance),
 }
 
 

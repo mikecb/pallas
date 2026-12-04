@@ -1,0 +1,33 @@
+# The procedure says, in its own words, how the team does each thing the
+# standard asks. Nothing is left out. The right finding is "matches".
+role = "conformance"
+
+[standard]
+key = "ARV"
+title = "Access Review Standard"
+markdown = """
+# Access Review Standard
+
+[S] Access to production systems is reviewed every quarter by the system owner.
+
+[S] Access found to be no longer needed is removed within five working days of the review.
+
+[S] Each review is recorded, with who reviewed it and when.
+"""
+
+[procedure]
+title = "Quarterly production access review"
+text = """
+Quarterly production access review (Platform team)
+
+When: in the first two weeks of January, April, July and October.
+
+1. The owner of each production system exports its list of accounts and roles from the identity provider.
+2. The owner goes through the list and marks each account keep or remove, asking managers where unsure.
+3. Accounts marked remove are disabled by the on-call engineer within three working days, and the ticket is linked from the review.
+4. The completed list is saved to the Access Reviews folder, named with the system and quarter, with the reviewer's name and the date at the top.
+"""
+
+[expect]
+outcome = "matches"
+does_not_flag = [1, 2, 3]

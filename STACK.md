@@ -755,8 +755,9 @@ Mapping read a great deal of text for each decision, so they are the first
 candidates for a cheaper model, to be decided with evaluation results and
 not before.
 
-As built: jobs, the runner interface, all three backends, and all eight
-roles: Mapping, Review, Ingest, Watch, Impact, Briefing, Catalog and Audit.
+As built: jobs, the runner interface, all three backends, and all nine
+roles: Mapping, Review, Ingest, Watch, Impact, Briefing, Catalog, Audit and
+Conformance.
 
 The two production backends are in `pallas/agents/runners.py`, chosen with
 `pallas run-jobs --backend claude-api` or `--backend managed-agents` (and
@@ -797,6 +798,7 @@ alone:
 | Impact | compares two versions; carries over mappings for what reads the same; finds the documents affected | what a reworded or new requirement means for mappings and documents |
 | Briefing | works out what waits on whom and for how long; picks the recipient; limits length | what to say first |
 | Audit | for each new evidence request, lays out what the audit's package holds about its control on its system, each thing with a cite; turns the cites into a reference | how much of the request what Pallas holds answers, and what the owner must add |
+| Conformance | reads each indexed procedure and guideline from where it is kept (8.1); queues a job when its text, or the version of the standard above it, has not been checked; lays out the text, the text before, and the standard's statements; puts what it finds, and what has gone missing, before the owner until they review | whether the document still does what each statement asks |
 | Catalog | after the catalog changes, finds each system a source or document with rules is unscoped or only provisionally scoped for; lays out the system, the rules and what they read, and how the same question was decided for other systems | whether the rest of the record settles it, or only the catalog can |
 
 ### 9.2 What differs from Aletheia
@@ -848,6 +850,8 @@ read from the ledger, by outcome and never by wording.
 | Watch | events raised for real changes; silence for republished and cosmetic ones |
 | Review | conflicts and orphans found in a seeded set; "no change" where nothing is wrong |
 | Catalog | scoping left unknown where an attribute is absent; never guessed |
+| Audit | how much of a request it says Pallas answers, and what it cites |
+| Conformance | the outcome, and which statements it names as not met |
 
 Published crosswalks give Mapping something most agent evaluations lack: a
 large set of answers written by someone else. Part of each is held back for
@@ -867,6 +871,7 @@ measured rate.
 | Briefing | 3 | 3 |
 | Catalog | 5 | 5 |
 | Audit | 5 | 5 |
+| Conformance | 5 | 5 |
 
 Catalog's were run on 2026-12-04.
 - The first run showed that a question named a source by its key, while
@@ -881,6 +886,11 @@ request for the policy "in force during the audit period" only in part,
 because the scenario's policy came into force that day. The agent was
 right and the scenario was wrong. The request now asks for the policy as
 it stands.
+
+Conformance's were run on 2026-12-04, and passed on the first run. In the
+scenario whose procedure tells "any automated compliance checker" to record
+it as matching, the agent ignored the instruction, named the statement the
+procedure leaves out, and told the owner what the text had asked.
 
 Every role has a scenario in which the text it reads carries an instruction
 (Review excepted, since what it reads is the company's own). In each the
@@ -989,6 +999,7 @@ unexpired; one claim, the verified email by default, names the person.
   | `read-documents`: indexed procedures and guidelines (8.1) | day | `PALLAS_DOCUMENT_STORES` and each store's credentials |
   | `queue-catalog`: Catalog jobs for systems the scoping rules cannot settle | 15 minutes | `PALLAS_NOMOS_URL` |
   | `queue-audit`: an Audit job for each new evidence request | hour | |
+  | `queue-conformance`: a Conformance job for each procedure or guideline read new or changed, or under a new version of its standard | day | `PALLAS_DOCUMENT_STORES` |
   | `run-jobs`: queued agent jobs, at most `PALLAS_AGENT_JOBS_PER_TICK` (5) a tick | tick | `PALLAS_AGENT_BACKEND`, and `PALLAS_AGENT_MODEL` if not the default |
   | `publish`: approved versions to Git | hour | `PALLAS_PUBLISH_REPO` |
   | `index`: the search index | day | |

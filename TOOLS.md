@@ -83,8 +83,8 @@ Differences from the catalogue below, as built:
   decision settles.
 - `list_entities` is for the governance function and audit; to anyone else
   it answers not found.
-- All eight platform roles exist: Mapping, Review, Ingest, Watch, Impact,
-  Briefing, Catalog and Audit. Each is offered the read tools, `get_job`, `complete_job`, and
+- All nine platform roles exist: Mapping, Review, Ingest, Watch, Impact,
+  Briefing, Catalog, Audit and Conformance. Each is offered the read tools, `get_job`, `complete_job`, and
   its own writes: `propose_mapping` and `propose_control` (Mapping);
   `propose_document_change` and `propose_control` (Review);
   `submit_requirements` (Ingest); `record_change_event` (Watch);
@@ -92,7 +92,15 @@ Differences from the catalogue below, as built:
   (Briefing); `propose_scoping_decision`, about its job's system only
   (Catalog, which also reads `get_system`, `get_scoping` and
   `list_scoping_rules`); `draft_evidence_answer`, about its job's request
-  only (Audit).
+  only (Audit); `record_conformance_finding`, about its job's procedure or
+  guideline only (Conformance).
+- `record_conformance_finding` says whether an indexed document, as last
+  read, does what the standard above it asks: `matches`, `does_not_match`
+  (naming each statement `not_addressed` or `contradicted`) or
+  `cannot_tell`. A finding other than `matches`, and a document gone
+  missing from where it is kept, are listed under
+  `indexed_documents_to_look_at` in the owner's `list_my_actions` until
+  they record a review. By hand, only the governance function records one.
 - `submit_requirements` takes each requirement's `page`, and refuses any
   whose reference, title, text or notes is not the publisher's wording.
   `notes` holds the publisher's notes that qualify a requirement (an
@@ -543,6 +551,7 @@ Rules
 | Catalog agent | job context | `propose_entity_link`, `propose_scoping_decision` | no | no | yes |
 | Review agent | job context | `propose_document_change`, `propose_control` | no | no | yes |
 | Briefing agent | job context | `post_briefing` | no | no | yes |
+| Conformance agent | job context | `record_conformance_finding`; the owner reviews | no | no | yes |
 | Audit agent | one request's part of one audit | `draft_evidence_answer`; the owner answers (as built; designed as `answer_evidence_request` with cited results only) | no | no | yes |
 
 No platform agent holds a tool that fetches from outside (STACK 6.1), and

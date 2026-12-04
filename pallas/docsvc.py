@@ -568,6 +568,13 @@ class DocumentsMixin:
             nxt = doc["next_review"]
             if outcome == "no_change":
                 nxt = (today + timedelta(days=doc["review_interval_days"])).isoformat()
+            reviewed = doc | {"next_review": nxt}
+            if (doc.get("conformance") or {}).get("open"):
+                # The owner has looked at what the Conformance agent found.
+                reviewed["conformance"] = doc["conformance"] | {
+                    "open": False,
+                    "closed_by_review": today.isoformat(),
+                }
             result = {
                 "document_id": document_id,
                 "outcome": outcome,
@@ -579,9 +586,7 @@ class DocumentsMixin:
                 principal,
                 rationale,
                 payload={"result": result},
-                ops=[
-                    Op(op="put", kind="document", id=document_id, data=doc | {"next_review": nxt})
-                ],
+                ops=[Op(op="put", kind="document", id=document_id, data=reviewed)],
                 idempotency_key=idempotency_key,
             )
         return result | {"ledger_ref": [entry.id]}

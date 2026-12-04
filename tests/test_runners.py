@@ -254,6 +254,7 @@ def test_agents_are_created_once_and_updated_only_when_they_change(ready, tmp_pa
         "briefing",
         "catalog",
         "audit",
+        "conformance",
     }
     # The sandbox runs none of Pallas's tools and reaches nothing.
     assert platform.environment == {
