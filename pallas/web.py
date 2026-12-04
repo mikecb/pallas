@@ -85,6 +85,13 @@ TEMPLATES = {
 </body></html>""",
     "message.html": """{% extends "base.html" %}{% block main %}<h1>{{ title }}</h1>
 <p>{{ message }}</p>{% endblock %}""",
+    "guest.html": """{% extends "base.html" %}{% block main %}<h1>Your audits</h1>
+<p>An audit is read through Pallas's tools, or downloaded here as one file. Nothing else on
+these pages is for an auditor.</p>
+{% if audits %}<ul class="plain">{% for a in audits %}<li>{{ a.name }}
+ <span class="muted">{{ a.period_from }} to {{ a.period_to }}</span>
+ <a href="/audits/{{ a.audit_id }}/package">Download the package</a></li>{% endfor %}</ul>
+{% else %}<p class="muted">No audit is open to you.</p>{% endif %}{% endblock %}""",
     "home.html": """{% extends "base.html" %}{% block main %}<h1>Waiting on you</h1>
 {% if not w.count %}<p class="muted">Nothing is waiting on you.</p>{% endif %}
 {% if w.documents_to_accept %}<h2>To read and accept</h2><ul class="plain">
@@ -159,11 +166,13 @@ changes no system's tier: owners are asked to assert again against the new versi
 {% for a in audits %}<tr><td>{{ a.name }}</td><td>{{ a.period_from }} to {{ a.period_to }}</td>
 <td>{{ a.auditors|join(", ") }}</td><td>{{ a.state }}{% if a.opened_on %}, opened {{ a.opened_on }}{% endif %}{% if a.closed_on %}, closed {{ a.closed_on }}{% endif %}</td>
 <td>{{ a.open_requests }} open, {{ a.answered_requests }} answered</td>
-<td>{% if governs and a.state == "open" %}<form class="inline" method="post" action="/audits/{{ a.audit_id }}">
+<td>{% if a.state in ("open", "closed") %}<a href="/audits/{{ a.audit_id }}/package">Download</a> {% endif %}
+{% if governs and a.state == "open" %}<form class="inline" method="post" action="/audits/{{ a.audit_id }}">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="close">
 <button>Close</button></form>{% endif %}</td></tr>{% else %}
 <tr><td colspan="6" class="muted">There are no audits you can read.</td></tr>{% endfor %}</table></div>
-<p class="muted">An audit's package is read through the tool interface. Closing an audit ends its
+<p class="muted">An audit's package is read through the tool interface, or downloaded as one zip
+file: each document in full, its lists as CSV, and the SHA-256 of every file. Closing an audit ends its
 auditors' access, and needs a sign-in from the last {{ fresh_minutes }} minutes.</p>{% endblock %}""",
     "approvals.html": """{% extends "base.html" %}{% block main %}<h1>Approvals</h1>
 <p class="muted">These take effect only when you approve them here, yourself. Approving needs a
@@ -343,7 +352,11 @@ def create_app(
         """Only ever send someone back to a page of ours."""
         return path if path and path.startswith("/") and not path.startswith("//") else "/"
 
-    def signed_in(handler):
+    def signed_in(handler, guests: bool = False):
+        """For a signed-in person. An auditor from outside the company is
+        let through only to what `guests` says is theirs: the download of
+        an audit they may read. Everything else shows them their audits."""
+
         async def wrapped(request: Request):
             session = unseal(request.cookies.get(SESSION_COOKIE))
             if session is None:
@@ -354,14 +367,16 @@ def create_app(
             request.state.who = Principal(id=session["sub"], human=True)
             if service.is_guest(request.state.who):
                 # An auditor from outside reads their audit through its tools,
-                # and is offered no page of ours.
+                # or downloads it; they are offered no other page of ours.
                 request.state.guest = True
-                return message(
-                    request,
-                    "Nothing here for an auditor",
-                    "Your audit is read through Pallas's tools, not these pages.",
-                    403,
-                )
+                if not guests:
+                    return page(
+                        request,
+                        "guest.html",
+                        403,
+                        title="Your audits",
+                        audits=service.list_audits(request.state.who),
+                    )
             try:
                 return await handler(request)
             except PallasError as e:
@@ -584,6 +599,20 @@ def create_app(
         ]
         return page(request, "audits.html", title="Audits", audits=listed, governs=governs)
 
+    async def audit_package(request: Request):
+        """The package as a zip, for staff and for the audit's own auditors."""
+        bundle = service.get_audit_bundle(
+            request.state.who,
+            request.path_params["audit_id"],
+            request.query_params.get("as_of") or None,
+        )
+        return Response(
+            bundle["content"],
+            media_type="application/zip",
+            headers=HEADERS
+            | {"Content-Disposition": f'attachment; filename="{bundle["filename"]}"'},
+        )
+
     async def decide_audit(request: Request, form):
         aid = request.path_params["audit_id"]
         decision = form.get("decision")
@@ -783,6 +812,7 @@ def create_app(
             ),
             Route("/audits", audits),
             Route("/audits/{audit_id}", form_of_ours(decide_audit, fresh=True), methods=["POST"]),
+            Route("/audits/{audit_id}/package", signed_in(audit_package, guests=True)),
             Route("/tiers", tiers),
             Route("/tiers", form_of_ours(set_tiers, fresh=True, back="/tiers"), methods=["POST"]),
             Route("/feeds/{feed}/snapshot", feed_snapshot),

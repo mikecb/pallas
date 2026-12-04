@@ -258,6 +258,24 @@ class AuditsMixin:
         }
         return package
 
+    def get_audit_bundle(
+        self, principal: Principal, audit_id: str, as_of: str | None = None
+    ) -> dict[str, Any]:
+        """The package as one zip file to download, with each document in
+        full, its lists as CSV, the evidence requests, and a manifest giving
+        the SHA-256 of every file. For whoever may read the package."""
+        from . import auditbundle
+
+        package = self.get_audit_package(principal, audit_id, as_of)
+        with self.store.reader() as r:
+            markdown = {
+                key: (r.get("document_version", key) or {}).get("markdown")
+                for key in (f"{d['document_id']}@{d['version']}" for d in package["documents"])
+            }
+        requests = self.list_evidence_requests(principal, audit_id)
+        name, content, manifest = auditbundle.build(package, markdown, requests)
+        return {"filename": name, "content": content, "manifest": manifest}
+
     @staticmethod
     def _audit_documents(r, first: date, last: date) -> list[dict[str, Any]]:
         """Each version of a policy or standard in force at some time in the
@@ -294,12 +312,13 @@ class AuditsMixin:
 
     @staticmethod
     def _audit_scoping(r, audit: dict[str, Any], at: datetime) -> dict[str, Any]:
-        sources = set(audit["source_ids"])
+        # A rule names a source by its key, whichever version is adopted.
+        keys = {(r.get("source", sid) or {}).get("key") for sid in audit["source_ids"]}
         systems = set(audit["system_ids"])
         rules = [
             {"rule_id": rid, **x}
             for rid, x in r.list("scoping_rule", as_of=at)
-            if x["applies"].get("source_id") in sources or x["applies"].get("document_id")
+            if x["applies"].get("source_key") in keys or x["applies"].get("document_id")
         ]
         decisions = [
             {"decision_id": did, **x}

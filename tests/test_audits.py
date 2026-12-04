@@ -213,8 +213,20 @@ def test_an_auditor_from_outside_is_shown_no_pages(audit):
     browser = Browser(audit, Idp())
     browser.sign_in(ANN)
     page = browser.client.get("/documents")
-    assert page.status_code == 403 and "Nothing here for an auditor" in page.text
+    assert page.status_code == 403 and "Nothing else on\nthese pages is for an auditor" in page.text
     assert 'href="/documents"' not in page.text  # and no way into the rest
+    # What they are shown is the way to download their audit.
+    link = f"/audits/{audit.audit_id}/package"
+    assert link in page.text and "PCI DSS assessment 2026" in page.text
+    got = browser.client.get(link)
+    assert got.status_code == 200 and got.headers["content-type"] == "application/zip"
+    assert f'filename="{audit.audit_id}-as-of-2026-12-01.zip"' in got.headers["content-disposition"]
+    assert "manifest.json" in unzip(got.content)
+    # Nothing else of ours, and not once the audit has closed.
+    assert browser.client.get("/audits").status_code == 403
+    audit.close_audit(person("gia"), audit.audit_id)
+    assert browser.client.get(link).status_code == 404
+    assert "No audit is open to you" in browser.client.get("/").text
     browser = Browser(audit, Idp())
     browser.sign_in("gia")
     assert browser.client.get("/documents").status_code == 200
@@ -250,3 +262,111 @@ def test_a_person_opens_and_closes_an_audit_in_the_web_view(held):  # noqa: F811
     assert browser.post(f"/audits/{aid}", decision="close").status_code == 303
     assert held.list_audits(agent(ANN)) == []
     assert "closed" in browser.client.get("/audits").text
+    # Staff still download a closed audit's package; others are not shown it.
+    got = browser.client.get(f"/audits/{aid}/package")
+    assert got.status_code == 200 and got.content.startswith(b"PK")
+    assert other.client.get(f"/audits/{aid}/package").status_code == 404
+
+
+def unzip(content: bytes) -> dict[str, bytes]:
+    import io
+    import zipfile
+
+    with zipfile.ZipFile(io.BytesIO(content)) as z:
+        return {n.split("/", 1)[1]: z.read(n) for n in z.namelist()}
+
+
+def test_the_package_names_the_scoping_rules_for_its_sources(audit):
+    [rule] = audit.get_audit_package(agent(ANN), audit.audit_id)["scoping"]["rules"]
+    assert rule["applies"] == {"source_key": "example"}
+
+
+def test_the_package_downloads_as_one_file_an_auditor_can_check(audit):
+    import csv
+    import hashlib
+    import io
+    import json
+
+    aid = audit.audit_id
+    audit.raise_evidence_request(
+        agent(ANN),
+        aid,
+        system_id="sys_pay",
+        sub_control_id=audit.any_sub,
+        request="The Q4 access review, with who signed it off.",
+        rationale="Sampling the quarterly review.",
+        idempotency_key="e1",
+    )
+    bundle = audit.get_audit_bundle(agent(ANN), aid)
+    assert bundle["filename"] == f"{aid}-as-of-2026-12-01.zip"
+    files = unzip(bundle["content"])
+    manifest = json.loads(files["manifest.json"])
+    assert manifest["audit_id"] == aid and manifest["as_of"] == "2026-12-01"
+    assert manifest["counts"]["evidence_requests"] == 1
+    # Every other file is listed with its hash, and nothing is left out.
+    assert {f["path"] for f in manifest["files"]} == set(files) - {"manifest.json"}
+    for f in manifest["files"]:
+        assert hashlib.sha256(files[f["path"]]).hexdigest() == f["sha256"]
+
+    package = json.loads(files["package.json"])
+    assert package["cursor"] == manifest["cursor"]
+    assert package["evidence_requests"][0]["request"].startswith("The Q4 access review")
+
+    def table(name):
+        return list(csv.DictReader(io.StringIO(files[f"tables/{name}"].decode())))
+
+    [row] = table("expected_controls.csv")
+    assert row["system_name"] == "Payments" and row["owner"] == "dana"
+    assert row["result"] == "absent" and row["answer_by_hand"] == "no result has been read"
+    assert row["requirements"].startswith(A)
+    [asked] = table("evidence_requests.csv")
+    assert asked["state"] == "open" and asked["assigned_to"] == "dana"
+    assert table("scoping_rules.csv")[0]["applies_to"] == "example"
+    assert "README.txt" in files and b"Pallas holds no evidence" in files["README.txt"]
+
+    # The same package gives the same bytes.
+    from pallas import auditbundle
+
+    package = audit.get_audit_package(agent(ANN), aid)
+    built = [auditbundle.build(package, {}, [])[1] for _ in range(2)]
+    assert built[0] == built[1]
+    with refused("not_found"):
+        audit.get_audit_bundle(agent("sam"), aid)
+
+
+def test_a_document_in_force_is_in_the_download_in_full(audit):
+    from pallas.model import Op
+
+    markdown = "# Access Policy\n\n[stm_ACC_001] Access is reviewed every quarter.\n"
+    with audit.store.transaction() as tx:
+        tx.append(
+            "test",
+            person("gia"),
+            "A published policy",
+            ops=[
+                Op(
+                    op="put",
+                    kind="document",
+                    id="doc_acc",
+                    data={"kind": "policy", "title": "Access Policy", "owner": "olga"},
+                ),
+                Op(
+                    op="put",
+                    kind="document_version",
+                    id="doc_acc@1",
+                    data={
+                        "document_id": "doc_acc",
+                        "version": 1,
+                        "effective_from": "2026-10-01",
+                        "approved_by": "anton",
+                        "approved_at": "2026-09-30",
+                        "statements": {"stm_ACC_001": "Access is reviewed every quarter."},
+                        "markdown": markdown,
+                    },
+                ),
+            ],
+        )
+    files = unzip(audit.get_audit_bundle(person("gia"), audit.audit_id)["content"])
+    text = files["documents/doc_acc-1.md"].decode()
+    assert "Access Policy, version 1 (policy)" in text and "Approved by anton" in text
+    assert text.endswith(markdown)
