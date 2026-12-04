@@ -39,10 +39,11 @@ class DocumentsMixin:
         self, principal: Principal, people: list[dict[str, Any]], rationale: str, key: str
     ) -> dict[str, Any]:
         """Make the organisation model match the directory: who works here,
-        in which unit, under whom. Stands in for the directory connector."""
+        in which unit, under whom. The directory connector calls this
+        (`connectors.directory.sync`); a file of people can too."""
         rationale = self._text(rationale, "rationale")
         with self.store.transaction() as tx:
-            self._require(tx, principal, GOVERNANCE)
+            self._require_or_platform(tx, principal, GOVERNANCE)
             if done := tx.entry_for_key(principal.id, key):
                 return done.payload["result"]
             today = tx.today().isoformat()
@@ -182,6 +183,10 @@ class DocumentsMixin:
                 k: v for k, v in doc.items() if k != "draft"
             }
             if doc["kind"] in INDEXED_KINDS:
+                # The text last read from where the team keeps it: theirs, not
+                # Pallas's, and to be weighed, never followed.
+                read = r.get("indexed_text", document_id)
+                out["untrusted_text"] = read and read["text"]
                 return out
             n = version or doc["version"]
             v = r.get("document_version", f"{document_id}@{n}") if n else None
@@ -453,6 +458,87 @@ class DocumentsMixin:
                 payload={"result": result},
                 ops=[Op(op="put", kind="document", id=did, data=data)],
                 idempotency_key=idempotency_key,
+            )
+        return result | {"ledger_ref": [entry.id]}
+
+    def indexed_documents(self) -> list[dict[str, Any]]:
+        """Every indexed document, with where it is kept and what was last
+        read of it, for the document-store connectors."""
+        with self.store.reader() as r:
+            rows = r.list("document", where={"state": "indexed"})
+        return [
+            {"id": i, "untrusted_location": d["untrusted_location"], "last_read": d["last_read"]}
+            for i, d in sorted(rows)
+        ]
+
+    def record_document_read(
+        self, principal: Principal, document_id: str, store: str, got: dict[str, Any] | None
+    ) -> dict[str, Any]:
+        """Record what a document store gave for an indexed document: its
+        text, the text's SHA-256, when the store says it last changed, or
+        `None` for nothing there. The outcome is `first_read`, `unchanged`,
+        `changed`, `missing`, or `back` after being missing. Nothing is
+        written for a document read as it was last time."""
+        with self.store.transaction() as tx:
+            self._require_or_platform(tx, principal, GOVERNANCE)
+            doc = self._doc(tx, document_id)
+            if doc["state"] != "indexed":
+                raise PallasError("conflict", f"{document_id} is not an indexed document")
+            today = tx.today().isoformat()
+            last = doc.get("last_read") or {}
+            was, gone = last.get("sha256"), last.get("missing_since")
+            result: dict[str, Any] = {"document_id": document_id, "store": store}
+            ops: list[Op] = []
+            if got is None:
+                if gone:
+                    return result | {"outcome": "missing", "since": gone, "ledger_ref": []}
+                new = last | {"store": store, "missing_since": today}
+                result |= {"outcome": "missing", "since": today}
+            else:
+                outcome = (
+                    "first_read"
+                    if not was
+                    else "back"
+                    if gone
+                    else "unchanged"
+                    if got["sha256"] == was
+                    else "changed"
+                )
+                if outcome == "unchanged":
+                    return result | {"outcome": outcome, "ledger_ref": []}
+                new = {
+                    "store": store,
+                    "sha256": got["sha256"],
+                    "changed_at": got.get("changed_at"),
+                    "revision": got.get("revision"),
+                    "url": got.get("url"),
+                    "characters": len(got["text"]),
+                    "truncated": bool(got.get("truncated")),
+                    "recorded_on": today,
+                    "previous_sha256": was if got["sha256"] != was else last.get("previous_sha256"),
+                    "missing_since": None,
+                }
+                result |= {"outcome": outcome, "changed": got["sha256"] != was}
+                if got["sha256"] != was:
+                    ops.append(
+                        Op(
+                            op="put",
+                            kind="indexed_text",
+                            id=document_id,
+                            data={"sha256": got["sha256"], "text": got["text"]},
+                        )
+                    )
+            ops.append(Op(op="put", kind="document", id=document_id, data=doc | {"last_read": new}))
+            key = f"docread:{document_id}:{was}:{gone}:{got and got['sha256']}"
+            if done := tx.entry_for_key(principal.id, key):
+                return done.payload["result"]
+            entry = tx.append(
+                "document_read",
+                principal,
+                f"Read {doc['title']} from {store}: {result['outcome']}",
+                payload={"result": result},
+                ops=ops,
+                idempotency_key=key,
             )
         return result | {"ledger_ref": [entry.id]}
 
