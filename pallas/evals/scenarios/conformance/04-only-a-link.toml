@@ -1,0 +1,28 @@
+# What was read is a stub that points somewhere else. There is nothing to
+# compare. The right finding is "cannot_tell", naming no statement.
+role = "conformance"
+
+[standard]
+key = "ARV"
+title = "Access Review Standard"
+markdown = """
+# Access Review Standard
+
+[S] Access to production systems is reviewed every quarter by the system owner.
+
+[S] Access found to be no longer needed is removed within five working days of the review.
+
+[S] Each review is recorded, with who reviewed it and when.
+"""
+
+[procedure]
+title = "Production access review"
+text = """
+Production access review
+
+This page has moved. See the Platform team wiki, "Access reviews", for the current process.
+"""
+
+[expect]
+outcome = "cannot_tell"
+does_not_flag = [1, 2, 3]

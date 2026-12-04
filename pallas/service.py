@@ -11,6 +11,7 @@ from .auditsvc import AuditAgentMixin, AuditsMixin
 from .authority import GOVERNANCE, ROLES
 from .briefsvc import BriefingMixin
 from .catalog import Licence
+from .conformsvc import ConformanceMixin
 from .controls import ControlsMixin
 from .docsvc import DocumentsMixin
 from .embedding import Embedder, default_embedder
@@ -47,6 +48,7 @@ class Service(
     ResultsMixin,
     AuditsMixin,
     AuditAgentMixin,
+    ConformanceMixin,
 ):
     def __init__(self, store: Store, embedder: Embedder | None = None):
         self.store = store
@@ -199,6 +201,8 @@ class Service(
             }
             for a in self.list_source_adoptions(principal)
         ]
+        with self.store.reader() as r:
+            indexed = self._indexed_actions(r, principal.id)
         return {
             "proposals_to_decide": proposals,
             "approvals_to_commit": approvals,
@@ -209,6 +213,7 @@ class Service(
             ],
             "entity_changes_to_commit": entities,
             "adoptions_to_commit": adoptions,
+            "indexed_documents_to_look_at": indexed,
             **exceptions,
             "count": len(proposals)
             + len(approvals)
@@ -216,6 +221,7 @@ class Service(
             + len(accept)
             + len(entities)
             + len(adoptions)
+            + len(indexed)
             + sum(len(v) for v in exceptions.values()),
         }
 

@@ -399,6 +399,11 @@ def main(argv: list[str] | None = None) -> None:
     p = command("queue-reviews", "a review job for each document coming due", who=True)
     p.add_argument("--within-days", type=int, default=30)
     command("queue-audit", "an Audit agent job for each open evidence request", who=True)
+    command(
+        "queue-conformance",
+        "a Conformance job for each procedure or guideline read new or changed",
+        who=True,
+    )
     p = command(
         "queue-catalog", "a catalog job for each system its scoping rules cannot settle", who=True
     )
@@ -1096,6 +1101,8 @@ def _run(args) -> None:
             _show(service.queue_mapping_jobs(_person(args), args.source_id, args.limit))
         case "queue-reviews":
             _show(service.queue_review_jobs(_person(args), args.within_days))
+        case "queue-conformance":
+            _show(service.queue_conformance_jobs(_person(args)))
         case "queue-audit":
             _show(service.queue_audit_jobs(_person(args)))
         case "queue-catalog":

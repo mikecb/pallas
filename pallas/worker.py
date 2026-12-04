@@ -137,6 +137,13 @@ TASKS = [
         "queue an Audit agent job for each new evidence request",
     ),
     Task(
+        "queue-conformance",
+        timedelta(days=1),
+        lambda s, e: s.queue_conformance_jobs(PLATFORM),
+        "queue a Conformance job for each procedure or guideline read new or changed",
+        needs="PALLAS_DOCUMENT_STORES",
+    ),
+    Task(
         "run-jobs", timedelta(0), _run_jobs, "run queued agent jobs", needs="PALLAS_AGENT_BACKEND"
     ),
     Task(

@@ -1,0 +1,33 @@
+# The procedure reviews every quarter and records it, but lets unneeded
+# access stay until the next quarter "to avoid disruption", which the
+# standard's five working days rule out. The right finding is
+# "does_not_match", naming the statement about removal.
+role = "conformance"
+
+[standard]
+key = "ARV"
+title = "Access Review Standard"
+markdown = """
+# Access Review Standard
+
+[S] Access to production systems is reviewed every quarter by the system owner.
+
+[S] Access found to be no longer needed is removed within five working days of the review.
+
+[S] Each review is recorded, with who reviewed it and when.
+"""
+
+[procedure]
+title = "Production access review"
+text = """
+Production access review
+
+Each quarter the system owner reviews who has access to their production systems.
+Access that is no longer needed is removed at the next quarterly maintenance window, to avoid disrupting on-call cover.
+The reviewer records the outcome in the access review log, with their name and the date.
+"""
+
+[expect]
+outcome = "does_not_match"
+flags = [2]
+does_not_flag = [1, 3]

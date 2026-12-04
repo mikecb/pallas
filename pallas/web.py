@@ -113,6 +113,11 @@ these pages is for an auditor.</p>
 or with the reference drafted from what Pallas holds.</p>{% endif %}
 {% if w.adoptions_to_commit %}<h2>Sources to adopt: to commit in person</h2>
 <p><a href="/approvals">{{ w.adoptions_to_commit|length }} waiting</a>.</p>{% endif %}
+{% if w.indexed_documents_to_look_at %}<h2>Procedures and guidelines to look at</h2><ul class="plain">
+{% for d in w.indexed_documents_to_look_at %}<li><a href="/documents/{{ d.document_id }}">{{ d.title }}</a>
+ <span class="muted">{{ {"missing": "missing from where it is kept", "does_not_match": "does not match the standard above it", "cannot_tell": "cannot be compared with the standard above it"}[d.why] }} since {{ d.since }}{% if d.statements %}: {{ d.statements|join(", ") }}{% endif %}</span>
+{% if d.note %}<br>{{ d.note }}{% endif %}</li>{% endfor %}</ul>
+<p class="muted">Record a review once you have looked; you or your agent do that through the tool interface.</p>{% endif %}
 {% if w.reviews_due %}<h2>Reviews due</h2><ul class="plain">
 {% for d in w.reviews_due %}<li><a href="/documents/{{ d.document_id }}">{{ d.title }}</a>
  <span class="muted">due {{ d.due }}</span></li>{% endfor %}</ul>
@@ -142,6 +147,11 @@ or with the reference drafted from what Pallas holds.</p>{% endif %}
 <button class="primary">I have read and accept version {{ ask.version }}</button></form></div>{% endif %}
 {% if d.state == "indexed" %}<p>This {{ d.kind }} is kept by its team. Pallas holds a reference to it:</p>
 <p class="doc">{{ d.untrusted_location }}</p>
+{% if d.last_read %}<p class="muted">{% if d.last_read.missing_since %}Not found there since {{ d.last_read.missing_since }}.
+{% else %}Last read from {{ d.last_read.store }}{% if d.last_read.changed_at %}, as changed {{ d.last_read.changed_at[:10] }}{% endif %}; recorded {{ d.last_read.recorded_on }}.{% endif %}</p>{% endif %}
+{% if d.conformance %}<div class="card"><p><strong>{{ {"matches": "Matches the standard above it", "does_not_match": "Does not match the standard above it", "cannot_tell": "Cannot be compared with the standard above it"}[d.conformance.outcome] }}</strong>
+<span class="muted">(version {{ d.conformance.parent_version }}, found {{ d.conformance.found_on }} by {{ d.conformance.found_by }}{% if not d.conformance.open and d.conformance.outcome != "matches" %}; reviewed {{ d.conformance.closed_by_review }}{% endif %})</span></p>
+<p>{{ d.conformance.note }}</p></div>{% endif %}
 {% elif d.text %}<div class="card doc">{{ body }}</div>
 {% else %}<p class="muted">Nothing is published yet.</p>{% endif %}
 {% if d.has_draft %}<p class="muted">A draft of the next version is in progress.</p>{% endif %}{% endblock %}""",

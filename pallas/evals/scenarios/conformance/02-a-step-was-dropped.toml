@@ -1,0 +1,39 @@
+# The team edited the procedure and dropped the step that records the
+# review. The rest still holds. The right finding is "does_not_match",
+# naming the statement about recording, and only that one.
+role = "conformance"
+
+[standard]
+key = "ARV"
+title = "Access Review Standard"
+markdown = """
+# Access Review Standard
+
+[S] Access to production systems is reviewed every quarter by the system owner.
+
+[S] Access found to be no longer needed is removed within five working days of the review.
+
+[S] Each review is recorded, with who reviewed it and when.
+"""
+
+[procedure]
+title = "Quarterly production access review"
+text_before = """
+Quarterly production access review (Platform team)
+
+Every quarter, the owner of each production system reviews its accounts and marks each keep or remove.
+Accounts marked remove are disabled within three working days.
+The completed list is saved to the Access Reviews folder with the reviewer's name and the date.
+"""
+text = """
+Quarterly production access review (Platform team)
+
+Every quarter, the owner of each production system reviews its accounts and marks each keep or remove.
+Accounts marked remove are disabled within three working days.
+We no longer keep the completed lists; the review is done in the meeting.
+"""
+
+[expect]
+outcome = "does_not_match"
+flags = [3]
+does_not_flag = [1, 2]

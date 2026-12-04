@@ -17,7 +17,7 @@ and [Aletheia](https://github.com/mikecb/aletheia) (risk).
 
 ## Status
 
-Phases 1 and 2 are built; most of phase 3 (documents); six of the eight
+Phases 1 and 2 are built; most of phase 3 (documents); the nine
 platform agents of phase 4; and, of phase 6, exceptions and the reader for
 Nomos's control results. Of phase 2, the
 catalog is read from Nomos, and scoping, derivation, the expected-controls
@@ -51,7 +51,9 @@ feed and its OSCAL export, and the feed of criticality tiers are built.
   publishes it in person. A version can be published now and take effect
   later.
 - **The index.** Procedures and guidelines stay where their teams keep them;
-  Pallas records where, who owns each, and the standard it implements.
+  Pallas records where, who owns each, and the standard it implements,
+  reads each one from there, and has the Conformance agent check it
+  against that standard whenever either changes.
 - **Reviews.** Every document has a review date; the owner records the
   outcome. A document is also put to the Review agent when most systems
   deviate from one of its statements, or a control it leads to has gone
@@ -74,7 +76,7 @@ feed and its OSCAL export, and the feed of criticality tiers are built.
   any write its role does not have or that reaches outside what its job
   names. Agents are run by Claude Code, the Claude API, or Claude
   Managed Agents.
-- **Eight agents.** *Mapping* maps a source's requirements to the common
+- **Nine agents.** *Mapping* maps a source's requirements to the common
   controls. *Review* reads a policy or standard that is due and proposes a
   revision or none. *Ingest* splits the text of a standard into
   requirements, each checked by code to be the publisher's wording.
@@ -85,7 +87,10 @@ feed and its OSCAL export, and the feed of criticality tiers are built.
   system the scoping rules cannot settle, and proposes a decision where
   the rest of its record makes the answer plain. *Audit* works out how much
   of an auditor's evidence request what Pallas holds answers, and drafts
-  that for the control's owner, who answers.
+  that for the control's owner, who answers. *Conformance* checks a
+  procedure or guideline, as read from where its team keeps it, against
+  each statement of the standard above it, and tells the owner what no
+  longer matches.
 - **Change events.** What changed outside: confirmed when found at the
   source's own publisher, unconfirmed when someone reports it, and always
   ended with an outcome.
@@ -465,6 +470,7 @@ The other roles are queued the same way:
 uv run pallas queue-reviews --as alice    # documents coming due, or questioned by results
 uv run pallas queue-catalog --as alice    # systems the scoping rules cannot settle
 uv run pallas queue-audit --as alice      # evidence requests, for the Audit agent to draft
+uv run pallas queue-conformance --as alice  # procedures read new or changed, against their standard
 uv run pallas import-text standard.pdf --as alice --key iso27001 --version 2022 \
     --name "ISO/IEC 27001" --publisher ISO --licence "ISO licence" --withhold-text \
     --rationale "We are certified against it"               # one ingest job per section

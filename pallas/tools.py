@@ -56,6 +56,7 @@ TIERS = {
     "record_change_event": "job",
     "post_briefing": "job",
     "draft_evidence_answer": "job",
+    "record_conformance_finding": "job",
     "list_change_events": "read",
     "get_change_event": "read",
     "report_change_event": "write",
@@ -127,6 +128,7 @@ ROLE_TOOLS = {
     "record_change_event",
     "post_briefing",
     "draft_evidence_answer",
+    "record_conformance_finding",
 }
 
 
@@ -1153,6 +1155,34 @@ def build_server(
             request_id,
             answers=answers,
             cites=cites,
+            note=note,
+            rationale=rationale,
+            idempotency_key=idempotency_key,
+            confidence=confidence,
+        )
+
+    @tool()
+    def record_conformance_finding(
+        document_id: str,
+        outcome: Literal["matches", "does_not_match", "cannot_tell"],
+        statements: list[dict],
+        note: str,
+        rationale: str,
+        idempotency_key: str,
+        confidence: float | None = None,
+    ) -> dict:
+        """Record whether the procedure or guideline your job names, as last
+        read, does what the standard above it asks. Each entry of
+        `statements` is `{"statement_id", "status", "note"}`, status one of
+        `addressed`, `not_addressed`, `contradicted`. `does_not_match` names
+        at least one statement not addressed or contradicted; `matches`
+        names none. `note` tells the owner what you found, briefly."""
+        return call(
+            service.record_conformance_finding,
+            ME,
+            document_id,
+            outcome=outcome,
+            statements=statements,
             note=note,
             rationale=rationale,
             idempotency_key=idempotency_key,
