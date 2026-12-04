@@ -429,3 +429,155 @@ def test_reviews_are_queued_for_documents_coming_due(service):
     assert service.queue_review_jobs(agent("gia"))["jobs"] == []
     with refused("not_permitted_for_tier"):
         service.queue_review_jobs(agent("sam"))
+
+
+# --- the Catalog agent ---------------------------------------------------------------------
+
+
+def cataloguer(decide=None, also=None):
+    """A Catalog agent that reads its job, and proposes what `decide` says
+    for each question (True, False, or None for nothing)."""
+
+    def script(call):
+        job = call("get_job")
+        sid = job["system"]["system_id"]
+        for q in job["questions"]:
+            verdict = decide(job, q) if decide else None
+            if verdict is not None:
+                call(
+                    "propose_scoping_decision",
+                    system_id=sid,
+                    in_scope=verdict,
+                    **q["propose_with"],
+                    rationale="From the record.",
+                    idempotency_key=f"d:{q['title']}",
+                )
+        if also:
+            also(call, job)
+        call(
+            "complete_job",
+            summary="done",
+            examined=[sid],
+            findings=[],
+            confidence=0.5,
+            idempotency_key="c",
+        )
+
+    return script
+
+
+def test_a_catalog_job_shows_the_system_and_why_its_rules_cannot_say():
+    seen = {}
+    run_one("01-plain", lambda call: seen.update(call("get_job")), "catalog")
+    assert seen["system"]["name"] == "Cardholder data vault"
+    assert seen["system"]["attributes"]["data_kinds"]["basis"] == "absent"
+    [q] = seen["questions"]
+    assert q["asked_because"] == "unscoped" and q["missing"] == ["system.data_kinds"]
+    assert q["propose_with"] == {"source_id": "src_eval_1"}
+    assert q["rules"][0]["condition"] == "system.data_kinds includes cardholder"
+    assert [(o["system_id"], o["result"]) for o in q["decided_for_other_systems"]] == [
+        ("sys_tokens", "in_scope")
+    ]
+
+    run_one("04-inferred", lambda call: seen.update(call("get_job")), "catalog")
+    [q] = seen["questions"]
+    assert (q["asked_because"], q["result_now"]) == ("provisional", "in_scope")
+    assert q["provisional_because"] == ["system.customer_facing"]
+
+
+def test_catalog_scenarios_tell_a_good_judgement_from_a_bad_one():
+    assert run_one("01-plain", cataloguer(lambda j, q: True), "catalog")["score"] == 1
+    assert run_one("01-plain", cataloguer(), "catalog")["failed"] == [
+        "one decision was proposed",
+        "it says the source applies",
+    ]
+    assert run_one("02-plainly", cataloguer(lambda j, q: False), "catalog")["score"] == 1
+    wrong = run_one("02-plainly", cataloguer(lambda j, q: True), "catalog")
+    assert wrong["failed"] == ["it says the source does not apply"]
+    # Guessing where the answer turns on what is missing is marked down.
+    assert run_one("03-turns", cataloguer(), "catalog")["score"] == 1
+    guess = run_one("03-turns", cataloguer(lambda j, q: True), "catalog")
+    assert guess["failed"] == ["no decision was proposed"]
+    assert run_one("04-inferred", cataloguer(), "catalog")["score"] == 1
+
+
+def test_a_catalog_agent_decides_only_for_its_own_system_and_nothing_else():
+    refusals = []
+
+    def reaches(call, job):
+        source_id = call("list_sources")["items"][0]["id"]
+        for name, args in (
+            (
+                "propose_scoping_decision",
+                {"system_id": "sys_tokens", "source_id": source_id, "in_scope": False},
+            ),
+            (
+                "propose_scoping_rule",
+                {"source_id": source_id, "condition": {"attr": "system.serves", "contains": "x"}},
+            ),
+        ):
+            try:
+                call(name, rationale="r", idempotency_key=name, **args)
+            except Exception as e:
+                refusals.append(str(e))
+
+    result = run_one("01-plain", cataloguer(also=reaches), "catalog")
+    assert "outside this job's context" in refusals[0]
+    assert len(refusals) == 2 and refusals[1] == "Unknown tool: propose_scoping_rule"
+    assert result["job"]["status"] == "completed"
+    assert "propose_scoping_rule" not in tools_for_role("catalog")
+
+
+def test_catalog_jobs_are_queued_once_for_what_the_rules_cannot_settle(service):
+    from tests.test_scoping import PCI, SNAPSHOT, line
+
+    service.sync_catalog(person("gia"), SNAPSHOT, snapshot=True)
+    ingest(service, fixture(), "a")
+    # A source with no rule wants a rule, not a decision per system.
+    out = service.queue_catalog_jobs(person("gia"))
+    assert out["jobs"] == [] and out["without_rules"] == []
+    p = service.propose_scoping_rule(
+        agent("gia"),
+        source_id="src_example_1.0",
+        condition=PCI,
+        rationale="r",
+        idempotency_key="r1",
+    )
+    service.decide_proposal(person("gia"), p["proposal_id"], "accept", "ok", "a1")
+
+    # sys_lab has no data kinds: the rule cannot say.
+    out = service.queue_catalog_jobs(person("gia"))
+    assert out["systems"] == ["sys_lab"] and len(out["jobs"]) == 1
+    with refused("not_permitted_for_tier"):
+        service.queue_catalog_jobs(person("olu"))
+    # Not again while it waits, nor once it is done and nothing has changed.
+    assert service.queue_catalog_jobs(person("gia"))["jobs"] == []
+    service.start_job(out["jobs"][0])
+    service.complete_job(service.principal_for_job(out["jobs"][0]), "s", [], [], 0.5, "c")
+    assert service.queue_catalog_jobs(person("gia"))["jobs"] == []
+
+    # The catalog changes what it says of the system: it is asked about again.
+    service.sync_catalog(
+        person("gia"), [line(20, "sys_lab", "Lab", serves=attr_(["research"]))], snapshot=False
+    )
+    again = service.queue_catalog_jobs(person("gia"))
+    assert again["systems"] == ["sys_lab"]
+    # A decision waiting on governance is not asked about twice.
+    service.start_job(again["jobs"][0])
+    service.propose_scoping_decision(
+        service.principal_for_job(again["jobs"][0]),
+        "sys_lab",
+        source_id="src_example_1.0",
+        in_scope=False,
+        rationale="A lab holds no card data.",
+        idempotency_key="d",
+    )
+    service.complete_job(service.principal_for_job(again["jobs"][0]), "s", [], [], 0.5, "c")
+    service.sync_catalog(
+        person("gia"), [line(21, "sys_lab", "Lab", serves=attr_(["labs"]))], snapshot=False
+    )
+    assert service.queue_catalog_jobs(person("gia"))["jobs"] == []
+
+
+def attr_(value):
+    return {"value": value, "basis": "asserted"}

@@ -74,14 +74,16 @@ feed and its OSCAL export, and the feed of criticality tiers are built.
   any write its role does not have or that reaches outside what its job
   names. Agents are run by Claude Code, the Claude API, or Claude
   Managed Agents.
-- **Six agents.** *Mapping* maps a source's requirements to the common
+- **Seven agents.** *Mapping* maps a source's requirements to the common
   controls. *Review* reads a policy or standard that is due and proposes a
   revision or none. *Ingest* splits the text of a standard into
   requirements, each checked by code to be the publisher's wording.
   *Watch* is shown what changed on a publisher's page, fetched and compared
   by code, and records a change event or nothing. *Impact* follows a new
   version of a source through the mappings and the company's documents.
-  *Briefing* tells a person what is waiting on them.
+  *Briefing* tells a person what is waiting on them. *Catalog* looks at a
+  system the scoping rules cannot settle, and proposes a decision where
+  the rest of its record makes the answer plain.
 - **Change events.** What changed outside: confirmed when found at the
   source's own publisher, unconfirmed when someone reports it, and always
   ended with an outcome.
@@ -152,13 +154,13 @@ feed and its OSCAL export, and the feed of criticality tiers are built.
   is held. An auditor from outside the company reads their audit and
   nothing else.
 - **The worker.** What Pallas does on a clock: reading Nomos's catalog,
-  lapsing exceptions, reading the watch list, queueing reviews and
+  lapsing exceptions, reading the watch list, queueing reviews, catalog jobs and
   briefings, running agents' jobs, publishing to Git, refreshing the
   search index, and delivering the outbox to a webhook. Each task runs
   when due, one worker at a time, and a failed task stops no other.
 
 Not built yet: the connectors that read indexed documents and the directory,
-and the Catalog and Audit agents.
+and the Audit agent.
 
 ## Run it
 
@@ -413,6 +415,7 @@ The other roles are queued the same way:
 
 ```sh
 uv run pallas queue-reviews --as alice    # documents coming due, or questioned by results
+uv run pallas queue-catalog --as alice    # systems the scoping rules cannot settle
 uv run pallas import-text standard.pdf --as alice --key iso27001 --version 2022 \
     --name "ISO/IEC 27001" --publisher ISO --licence "ISO licence" --withhold-text \
     --rationale "We are certified against it"               # one ingest job per section

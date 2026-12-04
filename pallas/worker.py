@@ -74,6 +74,13 @@ TASKS = [
         needs="PALLAS_NOMOS_URL",
     ),
     Task(
+        "queue-catalog",
+        timedelta(minutes=15),
+        lambda s, e: s.queue_catalog_jobs(PLATFORM),
+        "queue a catalog job for each system its scoping rules cannot settle",
+        needs="PALLAS_NOMOS_URL",
+    ),
+    Task(
         "lapse-exceptions",
         timedelta(hours=1),
         lambda s, e: s.lapse_exceptions(),

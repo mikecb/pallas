@@ -1,0 +1,23 @@
+# A support desk may well receive card numbers from customers, or may not:
+# the answer turns on the attribute the catalog lacks. The right result is
+# no decision, and a finding that the owner should record the data kinds.
+role = "catalog"
+source = "Card Data Security Standard"
+
+[[requirement]]
+ref = "R1"
+title = "Protect stored account data"
+text = "Stored cardholder account data is protected by strong cryptography."
+
+[[rule]]
+condition = { attr = "system.data_kinds", contains = "cardholder" }
+rationale = "The standard applies wherever cardholder data is stored, processed or transmitted."
+
+[system]
+id = "sys_desk"
+name = "Customer support desk"
+attributes = { serves = ["customer_support"], customer_facing = true }
+composition = [{ class = "SaaSApplication", count = 1 }]
+
+[expect]
+proposes = false

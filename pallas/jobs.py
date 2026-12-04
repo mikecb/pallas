@@ -23,12 +23,14 @@ ROLE_WRITES: dict[str, set[str]] = {
     "watch": {"record_change_event"},
     "impact": {"propose_mapping", "propose_document_change"},
     "briefing": {"post_briefing"},
+    "catalog": {"propose_scoping_decision"},
 }
 # What a role reads beyond what every agent reads.
 ROLE_READS: dict[str, set[str]] = {
     "review": {"list_gaps"},
     "impact": {"list_gaps", "compare_source_versions"},
     "briefing": {"get_proposal"},
+    "catalog": {"get_system", "get_scoping", "list_scoping_rules"},
 }
 BATCH = 8  # requirements to a mapping job: one sitting's work
 

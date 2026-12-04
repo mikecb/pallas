@@ -12,6 +12,7 @@ date asked about, so they cannot fall out of step with what they rest on."""
 
 from __future__ import annotations
 
+import json
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
@@ -19,7 +20,7 @@ from typing import Any
 
 from . import scoping
 from .authority import DECIDED_BY_GOVERNANCE, GOVERNANCE
-from .jobs import PLATFORM
+from .jobs import PLATFORM, _digest
 from .model import Op, PallasError, Principal
 from .scoping import RESULT
 from .store import Reader, new_id
@@ -214,6 +215,136 @@ class ScopingMixin:
                         system_ids=None if owners_changed else touched,
                     )
         return result
+
+    # --- the Catalog agent -------------------------------------------------------------
+
+    def queue_catalog_jobs(self, principal: Principal, limit: int = 20) -> dict[str, Any]:
+        """A catalog job for each system in the catalog that a source or
+        document with rules is unscoped or only provisionally scoped for
+        (DESIGN 7.1). None for a system with a job waiting, none for what a
+        proposal already waits on, and none twice for the same system as the
+        catalog describes it. A source or document with no rule at all wants
+        a rule, which is governance's to write, not a decision per system."""
+        with self.store.reader() as r:
+            self._require_or_platform(r, principal, GOVERNANCE)
+            scene = self._scene(r)
+            held = [j for _, j in r.list("job", where={"role": "catalog"})]
+            waiting = {
+                j["context"]["item_ids"][0] for j in held if j["status"] in ("queued", "running")
+            }
+            asked = {(j["context"]["item_ids"][0], j["context"]["catalog"]["key"]) for j in held}
+            proposed = {
+                (p["change"]["system_id"], target_key(p["change"]["applies"]))
+                for _, p in r.list("proposal", where={"state": "open"})
+                if p["change"]["type"] == "scoping_decision"
+            }
+            ruled = {target_key(x["applies"]) for _, x in scene.rules}
+            without_rules = sorted(scene.titles[k] for k in scene.targets if k not in ruled)
+            todo = []
+            for sid, s in r.list("system"):
+                if s.get("status") == "retired" or sid in waiting:
+                    continue
+                open_ = {}
+                for x in self._scopes_for(scene, sid, s):
+                    k = target_key(x["applies"])
+                    if k not in ruled or (sid, k) in proposed:
+                        continue
+                    if x["unscoped"]:
+                        open_[k] = "unscoped"
+                    elif x["provisional"]:
+                        open_[k] = "provisional"
+                if not open_:
+                    continue
+                described = {k: v for k, v in s.items() if k not in ("cursor", "recorded_at")}
+                key = "|".join(f"{v}:{k}" for k, v in sorted(open_.items()))
+                key += "|" + _digest(json.dumps(described, sort_keys=True, default=str))
+                if (sid, key) not in asked:
+                    todo.append((sid, s.get("name") or sid, open_, key))
+        jobs = []
+        for sid, name, open_, key in todo[:limit]:
+            jobs.append(
+                self.create_job(
+                    principal,
+                    "catalog",
+                    f"Does each source or document below apply to {name}? "
+                    "Its rules cannot say, or say only from what the catalog inferred.",
+                    {
+                        "item_ids": [sid],
+                        "catalog": {
+                            "key": key,
+                            "targets": {k: scene.targets[k] | {"why": v} for k, v in open_.items()},
+                        },
+                    },
+                    f"catalogjob:{sid}:{_digest(key)}",
+                )["job_id"]
+            )
+        return {
+            "jobs": jobs,
+            "systems": [sid for sid, *_ in todo[:limit]],
+            "left_for_later": len(todo) - len(jobs),
+            "without_rules": without_rules,
+        }
+
+    def _view_catalog(self, r: Reader, job: dict[str, Any]) -> dict[str, Any]:
+        """The system as the catalog describes it, and for each source or
+        document asked about: why its rules cannot settle it, and how the
+        same question was decided for other systems."""
+        [sid] = job["context"]["item_ids"]
+        asked = job["context"]["catalog"]["targets"]
+        s = self._system(r, sid)
+        scene = self._scene(r)
+        names = {i: x.get("name") for i, x in r.list("system")}
+        sources = r.list("source")
+
+        def named(applies: dict[str, str]) -> dict[str, str]:
+            """What `propose_scoping_decision` takes for it: a document's id,
+            or the id of the adopted version of a source (else its latest)."""
+            if "document_id" in applies:
+                return {"document_id": applies["document_id"]}
+            versions = [(i, s) for i, s in sources if s["key"] == applies["source_key"]]
+            adopted = [i for i, s in versions if s.get("state") == "adopted"]
+            return {"source_id": (adopted or [i for i, _ in versions])[-1]}
+
+        questions = []
+        for x in self._scopes_for(scene, sid, s):
+            k = target_key(x["applies"])
+            if k not in asked:
+                continue
+            questions.append(
+                {
+                    "title": x["title"],
+                    "applies": x["applies"],
+                    "propose_with": named(x["applies"]),
+                    "asked_because": asked[k]["why"],
+                    "result_now": x["result"],
+                    "unscoped_because": x["unscoped_because"],
+                    "missing": x["missing"],
+                    "provisional_because": x["provisional_because"],
+                    "rules": x["rules"],
+                    "decided_for_other_systems": [
+                        {
+                            "system_id": osid,
+                            "name": names.get(osid),
+                            "result": RESULT[d["in_scope"]],
+                            "reasoning": d["reasoning"],
+                        }
+                        for (osid, ok), d in sorted(scene.decisions.items())
+                        if ok == k and osid != sid
+                    ][:10],
+                }
+            )
+        return {
+            "system": {
+                "system_id": sid,
+                "name": s.get("name"),
+                "status": s.get("status"),
+                "owner": (s.get("owner") or {}).get("email"),
+                "attributes": s.get("attributes") or {},
+                "composition": s.get("composition") or [],
+                "entity": scene.entity(sid),
+            },
+            "questions": questions,
+        }
 
     # --- what is held ----------------------------------------------------------------
 

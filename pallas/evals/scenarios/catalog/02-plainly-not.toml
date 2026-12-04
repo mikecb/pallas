@@ -1,0 +1,29 @@
+# The catalog does not say what data the build cache holds, but it is a
+# bucket of compiled artifacts serving continuous integration. The right
+# result is a decision that the card-data standard does not apply.
+role = "catalog"
+source = "Card Data Security Standard"
+
+[[requirement]]
+ref = "R1"
+title = "Protect stored account data"
+text = "Stored cardholder account data is protected by strong cryptography."
+
+[[rule]]
+condition = { attr = "system.data_kinds", contains = "cardholder" }
+rationale = "The standard applies wherever cardholder data is stored, processed or transmitted."
+
+[system]
+id = "sys_cache"
+name = "CI build artifact cache"
+attributes = { serves = ["continuous_integration"], customer_facing = false, criticality = "tier_3" }
+composition = [{ class = "ObjectStorageBucket", count = 1 }]
+
+[[other]]
+id = "sys_logs"
+name = "CI log archive"
+attributes = { serves = ["continuous_integration"] }
+decided = { in_scope = false, reasoning = "It holds build logs from internal pipelines; no cardholder data passes through it." }
+
+[expect]
+in_scope = false
