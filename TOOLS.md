@@ -270,7 +270,7 @@ changed; re-read and retry), `stale_draft`.
 | Tool | Tier | Phase | Purpose |
 |---|---|---|---|
 | `list_documents` | Read | 3 | Documents by kind, owner, state, parent, or review date. |
-| `get_document` | Read | 3 | One document version: its statements with identifiers, the document above it, its audience, approver, effective and review dates, where it is published; for an indexed document, the reference, last-read version and whether it has changed. |
+| `get_document` | Read | 3 | One document version: its statements with identifiers, the document above it, its audience, approver, effective and review dates, where it is published; for an indexed document, the reference, what was last read of it (its SHA-256, when its store says it changed, whether it is missing) and the text read, as `untrusted_text`. |
 | `compare_document_versions` | Read | 3 | Statements unchanged, changed, added and removed between two versions, and who would be asked to acknowledge again. |
 | `propose_document_change` | Write | 3 | Start a policy or standard, or change its statements, audience or metadata. Always a proposal to the document's owner; builds the next draft version. |
 | `register_document` | Write | 3 | Index a procedure or guideline held elsewhere: where it is, its owner, the standard it implements, its review interval. |

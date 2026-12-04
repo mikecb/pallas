@@ -162,7 +162,11 @@ feed and its OSCAL export, and the feed of criticality tiers are built.
   search index, and delivering the outbox to a webhook. Each task runs
   when due, one worker at a time, and a failed task stops no other.
 
-Not built yet: the connectors that read indexed documents and the directory.
+- **Connectors.** The directory (Microsoft Entra ID, Google Workspace or
+  Okta) gives the organisation: who works here, in which unit, under whom.
+  The document stores (Google Drive and GitHub) give the text of the
+  procedures and guidelines Pallas indexes, and say when one has changed or
+  gone missing. Both only read.
 
 ## Run it
 
@@ -228,7 +232,26 @@ uv run pallas decide <proposal_id> accept --as alice --rationale "Agreed"
 
 ## Documents
 
-People first, from a JSON list (this stands in for the directory):
+People first, from the company's directory: Microsoft Entra ID, Google
+Workspace or Okta. Each person's unit is their department; someone with no
+department is put in `(no unit)` and listed, so it can be fixed in the
+directory. Disabled, suspended and guest accounts are left out, and someone
+no longer listed has left.
+
+```sh
+export PALLAS_DIRECTORY=entra   # or google, or okta
+export PALLAS_ENTRA_TENANT=acme.onmicrosoft.com PALLAS_ENTRA_CLIENT_ID=... PALLAS_ENTRA_CLIENT_SECRET=...
+# google: PALLAS_GOOGLE_CREDENTIALS=key.json PALLAS_GOOGLE_ADMIN=admin@acme.com
+# okta:   PALLAS_OKTA_URL=https://acme.okta.com PALLAS_OKTA_TOKEN=...
+uv run pallas sync-directory --dry-run              # who would be read; writes nothing
+uv run pallas sync-directory --as alice
+```
+
+Entra needs an app registration with the `User.Read.All` application
+permission. Google needs a service account with domain-wide delegation for
+`admin.directory.user.readonly`, acting as an administrator. Okta needs an
+API token, or an OAuth token with `okta.users.read`. Without a directory, a
+JSON list does the same:
 
 ```sh
 echo '[{"email": "dana", "unit": "Engineering", "manager": "olga"}]' > people.json
@@ -274,6 +297,28 @@ uv run pallas map stm_ACC_001 cc_ac-2 --relationship subset_of --as olga \
 uv run pallas gaps
 uv run pallas gaps --source src_nist_csf_2.0 --full
 ```
+
+Procedures and guidelines stay where their teams keep them. Pallas indexes
+each one under the standard it implements, then reads it from Google Drive
+or GitHub, and records the SHA-256 of its text, when the store says it last
+changed, and the text, saying whether it is new, unchanged, changed, missing,
+or back:
+
+```sh
+uv run pallas register-document --as dana --rationale "Ours" \
+    '{"kind": "procedure", "title": "Access review", "owner": "dana",
+      "implements": "doc_std_access", "location": "https://github.com/acme/ops/blob/main/access.md"}'
+export PALLAS_DOCUMENT_STORES=drive,github PALLAS_GITHUB_TOKEN=...
+export PALLAS_GOOGLE_CREDENTIALS=key.json   # a service account the documents are shared with
+uv run pallas read-documents --as alice
+```
+
+A location is a `docs.google.com` or `drive.google.com` link or
+`gdrive:<file id>`, or a `github.com/<owner>/<repo>/blob/<ref>/<path>` link
+or `github:<owner>/<repo>/<path>[@<ref>]`. A Google Doc is read as plain
+text, a Sheet as CSV, a PDF by its text. For GitHub Enterprise, set
+`PALLAS_GITHUB_API`; for Drive files only a user can read, set
+`PALLAS_GOOGLE_DRIVE_AS` to that user, with domain-wide delegation.
 
 `approve` and `acknowledge` are the two things only a person does. In a
 shared deployment they are done in the web view, signed in; on the command
@@ -515,6 +560,8 @@ export PALLAS_NOMOS_URL=https://inventory.example.com    # catalog and results, 
 export PALLAS_AGENT_BACKEND=claude-api                   # run agents' jobs
 export PALLAS_PUBLISH_REPO=/srv/policies                 # publish approved versions
 export PALLAS_WEBHOOK_URL=https://hooks.slack.com/...    # deliver notifications
+export PALLAS_DIRECTORY=okta                             # people, every 6 hours
+export PALLAS_DOCUMENT_STORES=drive,github              # indexed documents, daily
 uv run pallas worker                                     # ticks every minute
 uv run pallas worker-status                              # what runs, how often, how it went
 uv run pallas worker --once --only deliver               # one task, now

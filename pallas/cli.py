@@ -115,6 +115,21 @@ def main(argv: list[str] | None = None) -> None:
     p = command("import-people", "make the organisation match a JSON list of people", who=True)
     p.add_argument("file", type=Path)
     p.add_argument("--rationale", default="Directory sync")
+    p = command("sync-directory", "make the organisation match the directory", who=True)
+    p.add_argument(
+        "--directory",
+        choices=["entra", "google", "okta"],
+        help="which directory; default PALLAS_DIRECTORY",
+    )
+    p.add_argument("--dry-run", action="store_true", help="show who would be read; write nothing")
+    p = command("read-documents", "read indexed documents from where they are kept", who=True)
+    p.add_argument("--document", help="only this document")
+    p.add_argument(
+        "--store",
+        action="append",
+        choices=["drive", "github"],
+        help="a document store to read from; default PALLAS_DOCUMENT_STORES",
+    )
 
     p = command("documents", "list documents")
     p.add_argument("--kind")
@@ -607,6 +622,27 @@ def _run(args) -> None:
             people = json.loads(args.file.read_text())
             key = "cli:people:" + hashlib.sha256(args.file.read_bytes()).hexdigest()[:16]
             _show(service.import_people(_person(args), people, args.rationale, key))
+        case "sync-directory":
+            from .connectors import directory
+
+            env = dict(os.environ) | (
+                {"PALLAS_DIRECTORY": args.directory} if args.directory else {}
+            )
+            source = directory.from_env(env)
+            if args.dry_run:
+                _show(source.read())
+            else:
+                _show(directory.sync(service, _person(args), source))
+        case "read-documents":
+            from .connectors import docstores
+
+            env = dict(os.environ)
+            if args.store:
+                env["PALLAS_DOCUMENT_STORES"] = ",".join(args.store)
+            stores = docstores.from_env(env)
+            if not stores:
+                sys.exit("Give --store or set PALLAS_DOCUMENT_STORES.")
+            _show(docstores.read_all(service, _person(args), stores, only=args.document))
         case "documents":
             for d in service.list_documents(kind=args.kind):
                 draft = ", draft in progress" if d["has_draft"] else ""

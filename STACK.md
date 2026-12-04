@@ -675,6 +675,55 @@ published copy, the next publish overwrites it.
 
 Which directory product is used follows the company's identity provider.
 
+### 8.1 Directory and document stores, as built
+
+`pallas/connectors/` holds them. Each reaches its service through a
+transport, a function from a request to a response; the default uses
+urllib, and the tests use one that answers as each API's documentation
+says it does, so none of them needs the network to be tested.
+
+- **Directory** (`connectors/directory.py`; `PALLAS_DIRECTORY`):
+  - Microsoft Entra ID through Graph, `GET /v1.0/users` with the manager
+    expanded, following `@odata.nextLink`; an app-only token by the client
+    credentials grant (`User.Read.All`).
+  - Google Workspace through the Admin SDK, `GET
+    /admin/directory/v1/users?customer=my_customer`, following
+    `nextPageToken`; a service account's signed JWT, acting by domain-wide
+    delegation as an administrator (`admin.directory.user.readonly`).
+  - Okta through `GET /api/v1/users`, following the `Link` header, with an
+    `SSWS` API token.
+
+  Each gives the active people, as `import_people` takes them: email,
+  name, the department as unit (Google falls back to the organisational
+  unit), and the manager's email. Disabled, suspended, staged and guest
+  accounts are left out, and counted. Someone with no department is put in
+  `(no unit)`, which no audience names, and listed. `sync` hands the list
+  to `import_people`, which ends whoever is no longer in it; a directory
+  that lists nobody is taken as a fault, not as everyone leaving. Nothing
+  is written when nothing changed.
+- **Document stores** (`connectors/docstores.py`;
+  `PALLAS_DOCUMENT_STORES`): for each indexed procedure or guideline, the
+  store its location names is asked what is there now.
+  - Google Drive, API v3: the file's metadata, then a Google Doc exported
+    as plain text, a Sheet as CSV, a PDF's text extracted, any other file
+    read as UTF-8; a trashed or unreadable file is missing.
+  - GitHub: the contents endpoint, and the commits endpoint for the commit
+    that last changed the file. GitHub answers a private repository the
+    token cannot read as it does a file that is not there, so both are
+    missing.
+
+  `record_document_read` keeps the SHA-256 of the text, when the store
+  says it last changed, its revision and link on the document's
+  `last_read`, and the text as an `indexed_text` record, which
+  `get_document` returns as `untrusted_text`. The outcome is
+  `first_read`, `unchanged`, `changed`, `missing` or `back`. Nothing is
+  written for a document read as it was, or still missing. A store that
+  fails on one document stops no other.
+
+Both act as the platform from the worker and need the governance function
+from anyone else. Credentials come from the environment, as Nomos's token
+does.
+
 ## 9. Agents
 
 ### 9.1 Runtime
@@ -936,6 +985,8 @@ unexpired; one claim, the verified email by default, names the person.
   | `fetch`: the watch list, queueing Watch jobs | day | |
   | `queue-reviews`: Review jobs for documents due within 30 days, or questioned by results | day | |
   | `queue-briefings`: Briefing jobs for people with something waiting | day | |
+  | `sync-directory`: people, units and managers (8.1) | 6 hours | `PALLAS_DIRECTORY` and that directory's credentials |
+  | `read-documents`: indexed procedures and guidelines (8.1) | day | `PALLAS_DOCUMENT_STORES` and each store's credentials |
   | `queue-catalog`: Catalog jobs for systems the scoping rules cannot settle | 15 minutes | `PALLAS_NOMOS_URL` |
   | `queue-audit`: an Audit job for each new evidence request | hour | |
   | `run-jobs`: queued agent jobs, at most `PALLAS_AGENT_JOBS_PER_TICK` (5) a tick | tick | `PALLAS_AGENT_BACKEND`, and `PALLAS_AGENT_MODEL` if not the default |

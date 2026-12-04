@@ -48,6 +48,18 @@ def _sync_results(service: Service, env: Env) -> Any:
     return pull_results(service, PLATFORM, feed)
 
 
+def _sync_directory(service: Service, env: Env) -> Any:
+    from .connectors import directory
+
+    return directory.sync(service, PLATFORM, directory.from_env(env))
+
+
+def _read_documents(service: Service, env: Env) -> Any:
+    from .connectors import docstores
+
+    return docstores.read_all(service, PLATFORM, docstores.from_env(env))
+
+
 def _run_jobs(service: Service, env: Env) -> Any:
     from .agents import make_runner, run_queued
 
@@ -72,6 +84,20 @@ TASKS = [
         _sync_results,
         "read Nomos's control results",
         needs="PALLAS_NOMOS_URL",
+    ),
+    Task(
+        "sync-directory",
+        timedelta(hours=6),
+        _sync_directory,
+        "read people, units and managers from the directory",
+        needs="PALLAS_DIRECTORY",
+    ),
+    Task(
+        "read-documents",
+        timedelta(days=1),
+        _read_documents,
+        "read each indexed procedure and guideline from where its team keeps it",
+        needs="PALLAS_DOCUMENT_STORES",
     ),
     Task(
         "queue-catalog",
