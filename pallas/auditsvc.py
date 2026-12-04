@@ -616,8 +616,20 @@ class AuditsMixin:
         with self.store.reader() as r:
             gov = GOVERNANCE in roles(r, principal.id) and principal.job_id is None
             answer = [
-                {k: x[k] for k in ("audit_id", "system_id", "sub_control_id", "request")}
-                | {"request_id": rid}
+                {
+                    k: x[k]
+                    for k in (
+                        "audit_id",
+                        "system_id",
+                        "sub_control_id",
+                        "common_control_id",
+                        "request",
+                    )
+                }
+                | {
+                    "request_id": rid,
+                    "system_name": (r.get("system", x["system_id"]) or {}).get("name"),
+                }
                 for rid, x in r.list(REQUEST, where={"state": "open"})
                 if x["assigned_to"] == who or (gov and x["assigned_to"] == GOVERNANCE)
             ]

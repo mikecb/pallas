@@ -142,7 +142,7 @@ def test_an_evidence_request_goes_to_the_controls_owner(audit):
     rid = asked["request_id"]
 
     [todo] = audit.list_my_actions(person("dana"))["evidence_requests_to_answer"]
-    assert todo["request_id"] == rid
+    assert todo["request_id"] == rid and todo["system_name"] == "Payments"
     assert [x["request_id"] for x in audit.list_evidence_requests(agent("dana"))] == [rid]
     assert audit.list_evidence_requests(agent("sam")) == []
 
@@ -214,6 +214,7 @@ def test_an_auditor_from_outside_is_shown_no_pages(audit):
     browser.sign_in(ANN)
     page = browser.client.get("/documents")
     assert page.status_code == 403 and "Nothing here for an auditor" in page.text
+    assert 'href="/documents"' not in page.text  # and no way into the rest
     browser = Browser(audit, Idp())
     browser.sign_in("gia")
     assert browser.client.get("/documents").status_code == 200

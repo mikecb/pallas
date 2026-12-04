@@ -78,8 +78,8 @@ TEMPLATES = {
     "base.html": """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ title }} · Pallas</title><link rel="stylesheet" href="/static/app.css"></head><body>
-<header><a href="/"><strong>Pallas</strong></a><a href="/documents">Documents</a>
-<a href="/approvals">Approvals</a><a href="/tiers">Tiers</a><a href="/audits">Audits</a>
+<header><a href="/"><strong>Pallas</strong></a>{% if not guest %}<a href="/documents">Documents</a>
+<a href="/approvals">Approvals</a><a href="/tiers">Tiers</a><a href="/audits">Audits</a>{% endif %}
 {% if who %}<span class="who">{{ who }} · <a href="/logout">Sign out</a></span>{% endif %}</header>
 <main>{% if flash %}<p class="note">{{ flash }}</p>{% endif %}{% block main %}{% endblock %}</main>
 </body></html>""",
@@ -100,7 +100,7 @@ TEMPLATES = {
 <p><a href="/approvals">{{ w.audits_to_open|length }} waiting</a>.</p>{% endif %}
 {% if w.evidence_requests_to_answer %}<h2>Evidence an auditor asked for</h2><ul class="plain">
 {% for e in w.evidence_requests_to_answer %}<li>{{ e.request }}
- <span class="muted">{{ e.system_id }}{% if e.sub_control_id %}, {{ e.sub_control_id }}{% endif %}</span></li>{% endfor %}</ul>
+ <span class="muted">{{ e.system_name or e.system_id }}{% if e.sub_control_id %}, {{ e.sub_control_id }}{% else %}, {{ e.common_control_id }}{% endif %}</span></li>{% endfor %}</ul>
 <p class="muted">You or your agent answer these through the tool interface, with where the evidence is held.</p>{% endif %}
 {% if w.adoptions_to_commit %}<h2>Sources to adopt: to commit in person</h2>
 <p><a href="/approvals">{{ w.adoptions_to_commit|length }} waiting</a>.</p>{% endif %}
@@ -331,6 +331,7 @@ def create_app(
             flash=request.query_params.get("done"),
             csrf=session["csrf"] if session else "",
             fresh_minutes=FRESH_SECONDS // 60,
+            guest=getattr(request.state, "guest", False),
             **context,
         )
         return HTMLResponse(html, status_code=status, headers=HEADERS)
@@ -352,7 +353,9 @@ def create_app(
             # Signed in themselves, in this browser: a person, not an agent.
             request.state.who = Principal(id=session["sub"], human=True)
             if service.is_guest(request.state.who):
-                # An auditor from outside reads their audit through its tools.
+                # An auditor from outside reads their audit through its tools,
+                # and is offered no page of ours.
+                request.state.guest = True
                 return message(
                     request,
                     "Nothing here for an auditor",
