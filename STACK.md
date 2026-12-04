@@ -516,11 +516,23 @@ unknown, partial, conforms (DESIGN 8.3).
   of some audit who holds no role in Pallas and is not in the company's
   directory. A guest may call `whoami`, `list_audits`,
   `get_audit_package`, `list_evidence_requests` and
-  `raise_evidence_request`, and every other tool refuses them; the web view
-  shows them no page. Once their audits close they read nothing. Someone
+  `raise_evidence_request`, and every other tool refuses them. The web view
+  shows them only the audits open to them, each with a link to download its
+  package. Once their audits close they read nothing. Someone
   in the directory, or with a role, who is named as an auditor stays
   staff, and reads what staff read.
-- **Not yet:** the Audit agent, and the package as a downloadable bundle.
+- **The package as one file.** `pallas audit-bundle`, or Download on the
+  Audits page (and on a guest's page), gives the package as a zip:
+  - `package.json`, the package with the audit's evidence requests;
+  - `documents/`, each version in force in the period, in full;
+  - `tables/`, the package's lists as CSV, one row to a thing;
+  - `manifest.json`, with the audit, the date, the ledger position, and
+    the SHA-256 of every other file.
+
+  It is built from the package alone, so the same package gives the same
+  bytes. Staff download a closed audit's package too; an auditor only
+  while the audit is open.
+- **Not yet:** the Audit agent.
 
 ## 6. Reading the outside world
 

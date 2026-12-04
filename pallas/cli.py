@@ -273,6 +273,10 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("audit_id")
     p.add_argument("--as-of", dest="as_of", help="a date in the audit's period")
     p.add_argument("--out", type=Path, help="write it to this file")
+    p = command("audit-bundle", "an audit's package as one zip file to download", who=True)
+    p.add_argument("audit_id")
+    p.add_argument("--as-of", dest="as_of", help="a date in the audit's period")
+    p.add_argument("--out", type=Path, help="write it here (default: its own name)")
     p = command("evidence-requests", "evidence requests you can see", who=True)
     p.add_argument("--audit")
     p.add_argument("--state", choices=["open", "answered"])
@@ -877,6 +881,11 @@ def _run(args) -> None:
                 _show(package["counts"])
             else:
                 _show(package)
+        case "audit-bundle":
+            bundle = service.get_audit_bundle(_person(args), args.audit_id, args.as_of)
+            out = args.out or Path(bundle["filename"])
+            out.write_bytes(bundle["content"])
+            _show({"written": str(out), "bytes": len(bundle["content"])} | bundle["manifest"])
         case "evidence-requests":
             _show(
                 service.list_evidence_requests(

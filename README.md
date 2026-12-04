@@ -151,8 +151,9 @@ feed and its OSCAL export, and the feed of criticality tiers are built.
   cited across the period, exceptions, acknowledgements and what changed,
   and lists what the results cannot answer for. An auditor's evidence
   requests go to the control's owner, who answers with where the evidence
-  is held. An auditor from outside the company reads their audit and
-  nothing else.
+  is held. The package downloads as one zip of JSON, Markdown and CSV, with
+  the SHA-256 of every file. An auditor from outside the company reads their
+  audit and nothing else.
 - **The worker.** What Pallas does on a clock: reading Nomos's catalog,
   lapsing exceptions, reading the watch list, queueing reviews, catalog jobs and
   briefings, running agents' jobs, publishing to Git, refreshing the
@@ -378,6 +379,7 @@ uv run pallas draft-audit --as alice --name "PCI DSS 2026" --from 2026-01-01 --t
     --source src_... --system sys_... --auditor ann@audit.example --rationale "Annual"
 uv run pallas commit-audit aud_... --as alice        # or under Approvals in the web view
 uv run pallas audit-package aud_... --as ann@audit.example --out package.json
+uv run pallas audit-bundle aud_... --as ann@audit.example   # the same, as a zip to hand over
 uv run pallas raise-evidence-request aud_... sys_... --sub-control sc_... \
     --as ann@audit.example --request "The Q4 access review" --rationale "Sampled"
 uv run pallas answer-evidence-request evr_... --as dana \
