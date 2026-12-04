@@ -78,8 +78,8 @@ TEMPLATES = {
     "base.html": """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ title }} · Pallas</title><link rel="stylesheet" href="/static/app.css"></head><body>
-<header><a href="/"><strong>Pallas</strong></a><a href="/documents">Documents</a>
-<a href="/approvals">Approvals</a><a href="/tiers">Tiers</a>
+<header><a href="/"><strong>Pallas</strong></a>{% if not guest %}<a href="/documents">Documents</a>
+<a href="/approvals">Approvals</a><a href="/tiers">Tiers</a><a href="/audits">Audits</a>{% endif %}
 {% if who %}<span class="who">{{ who }} · <a href="/logout">Sign out</a></span>{% endif %}</header>
 <main>{% if flash %}<p class="note">{{ flash }}</p>{% endif %}{% block main %}{% endblock %}</main>
 </body></html>""",
@@ -96,6 +96,12 @@ TEMPLATES = {
 <p><a href="/approvals">{{ w.entity_changes_to_commit|length }} waiting</a>.</p>{% endif %}
 {% if w.exception_decisions_to_commit %}<h2>Exceptions: to commit in person</h2>
 <p><a href="/approvals">{{ w.exception_decisions_to_commit|length }} waiting</a>.</p>{% endif %}
+{% if w.audits_to_open %}<h2>Audits: to open in person</h2>
+<p><a href="/approvals">{{ w.audits_to_open|length }} waiting</a>.</p>{% endif %}
+{% if w.evidence_requests_to_answer %}<h2>Evidence an auditor asked for</h2><ul class="plain">
+{% for e in w.evidence_requests_to_answer %}<li>{{ e.request }}
+ <span class="muted">{{ e.system_name or e.system_id }}{% if e.sub_control_id %}, {{ e.sub_control_id }}{% else %}, {{ e.common_control_id }}{% endif %}</span></li>{% endfor %}</ul>
+<p class="muted">You or your agent answer these through the tool interface, with where the evidence is held.</p>{% endif %}
 {% if w.adoptions_to_commit %}<h2>Sources to adopt: to commit in person</h2>
 <p><a href="/approvals">{{ w.adoptions_to_commit|length }} waiting</a>.</p>{% endif %}
 {% if w.reviews_due %}<h2>Reviews due</h2><ul class="plain">
@@ -148,10 +154,35 @@ changes no system's tier: owners are asked to assert again against the new versi
 <p><label>Why<br><input type="text" name="rationale" size="80" required></label></p>
 <p><button class="primary">{% if t.confirmed %}Change{% else %}Confirm{% endif %}</button></p></form></div>{% endif %}
 {% endblock %}""",
+    "audits.html": """{% extends "base.html" %}{% block main %}<h1>Audits</h1>
+<div class="wrap"><table><tr><th>Audit</th><th>Period</th><th>Auditors</th><th>State</th><th>Evidence requests</th><th></th></tr>
+{% for a in audits %}<tr><td>{{ a.name }}</td><td>{{ a.period_from }} to {{ a.period_to }}</td>
+<td>{{ a.auditors|join(", ") }}</td><td>{{ a.state }}{% if a.opened_on %}, opened {{ a.opened_on }}{% endif %}{% if a.closed_on %}, closed {{ a.closed_on }}{% endif %}</td>
+<td>{{ a.open_requests }} open, {{ a.answered_requests }} answered</td>
+<td>{% if governs and a.state == "open" %}<form class="inline" method="post" action="/audits/{{ a.audit_id }}">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="close">
+<button>Close</button></form>{% endif %}</td></tr>{% else %}
+<tr><td colspan="6" class="muted">There are no audits you can read.</td></tr>{% endfor %}</table></div>
+<p class="muted">An audit's package is read through the tool interface. Closing an audit ends its
+auditors' access, and needs a sign-in from the last {{ fresh_minutes }} minutes.</p>{% endblock %}""",
     "approvals.html": """{% extends "base.html" %}{% block main %}<h1>Approvals</h1>
 <p class="muted">These take effect only when you approve them here, yourself. Approving needs a
 sign-in from the last {{ fresh_minutes }} minutes; you will be asked to sign in again if yours is older.</p>
-{% if not approvals and not entity_changes and not adoptions and not exception_decisions %}<p>Nothing is waiting for you.</p>{% endif %}
+{% if not approvals and not entity_changes and not adoptions and not exception_decisions and not audits %}<p>Nothing is waiting for you.</p>{% endif %}
+{% for a in audits %}<div class="card"><h2>Open an audit: {{ a.name }}</h2>
+<p class="muted">Prepared by {{ a.drafted_by }}. {{ a.rationale }}</p>
+<p><strong>Opening this gives {{ a.auditors|join(", ") }} read access, until it is closed,</strong> to the
+documents in force from {{ a.period_from }} to {{ a.period_to }}, the scoping and expected controls of the systems below
+under the sources below, the results read from Nomos for them, their exceptions, and acknowledgements.
+They can ask the controls' owners for evidence.</p>
+<p>Sources: {% for s in a.sources %}{{ s }}{% if not loop.last %}; {% endif %}{% endfor %}</p>
+<p>Systems: {% for s in a.systems %}{{ s }}{% if not loop.last %}; {% endif %}{% endfor %}</p>
+<p><form class="inline" method="post" action="/audits/{{ a.audit_id }}">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="approve">
+<button class="primary">Open the audit</button></form>
+<form class="inline" method="post" action="/audits/{{ a.audit_id }}">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="decline">
+<button>Decline</button></form></p></div>{% endfor %}
 {% for d in exception_decisions %}<div class="card">
 <h2>{% if d.decision == "grant" %}Grant an exception{% elif d.decision == "shorten" %}Shorten an exception{% else %}Refuse an exception{% endif %} for {{ d.shows.system_id }}</h2>
 <p class="muted">Asked by {{ d.shows.requested_by }}, for sub-control {{ d.shows.sub_control_id }}, until {{ d.shows.asked_until }}. Prepared by {{ d.drafted_by }}. {{ d.rationale }}</p>
@@ -300,6 +331,7 @@ def create_app(
             flash=request.query_params.get("done"),
             csrf=session["csrf"] if session else "",
             fresh_minutes=FRESH_SECONDS // 60,
+            guest=getattr(request.state, "guest", False),
             **context,
         )
         return HTMLResponse(html, status_code=status, headers=HEADERS)
@@ -321,7 +353,9 @@ def create_app(
             # Signed in themselves, in this browser: a person, not an agent.
             request.state.who = Principal(id=session["sub"], human=True)
             if service.is_guest(request.state.who):
-                # An auditor from outside reads their audit through its tools.
+                # An auditor from outside reads their audit through its tools,
+                # and is offered no page of ours.
+                request.state.guest = True
                 return message(
                     request,
                     "Nothing here for an auditor",
@@ -497,7 +531,70 @@ def create_app(
             entity_changes=service.list_entity_changes(request.state.who),
             adoptions=service.list_source_adoptions(request.state.who),
             exception_decisions=service.list_exception_decisions(request.state.who),
+            audits=audits_to_open(request.state.who),
         )
+
+    def audits_to_open(who: Principal) -> list[dict]:
+        """Drafted audits, as a person in the governance function opens them:
+        with the names of what they give access to."""
+        with service.store.reader() as r:
+            if GOVERNANCE not in roles(r, who.id):
+                return []
+            out = []
+            for a in service.list_audits(who):
+                if a["state"] != "draft":
+                    continue
+                sources = [r.get("source", s) or {} for s in a["source_ids"]]
+                systems = [r.get("system", s) or {} for s in a["system_ids"]]
+                out.append(
+                    a
+                    | {
+                        "sources": [
+                            " ".join(x for x in (s.get("name"), s.get("version")) if x) or sid
+                            for s, sid in zip(sources, a["source_ids"], strict=True)
+                        ],
+                        "systems": [
+                            s.get("name") or sid
+                            for s, sid in zip(systems, a["system_ids"], strict=True)
+                        ],
+                    }
+                )
+        return out
+
+    @signed_in
+    async def audits(request: Request):
+        who = request.state.who
+        with service.store.reader() as r:
+            governs = GOVERNANCE in roles(r, who.id)
+        requests = service.list_evidence_requests(who)
+        listed = [
+            a
+            | {
+                "open_requests": sum(
+                    1 for x in requests if x["audit_id"] == a["audit_id"] and x["state"] == "open"
+                ),
+                "answered_requests": sum(
+                    1
+                    for x in requests
+                    if x["audit_id"] == a["audit_id"] and x["state"] == "answered"
+                ),
+            }
+            for a in service.list_audits(who)
+            if a["state"] != "declined"
+        ]
+        return page(request, "audits.html", title="Audits", audits=listed, governs=governs)
+
+    async def decide_audit(request: Request, form):
+        aid = request.path_params["audit_id"]
+        decision = form.get("decision")
+        if decision == "approve":
+            service.commit_audit(request.state.who, aid)
+            return "/audits", "Done: the audit is open to its auditors."
+        if decision == "close":
+            service.close_audit(request.state.who, aid)
+            return "/audits", "Done: the audit is closed. Its auditors read nothing more of it."
+        service.decline_audit(request.state.who, aid)
+        return "/approvals", "Declined. The audit was not opened."
 
     async def decide(request: Request, form):
         aid = request.path_params["approval_id"]
@@ -684,6 +781,8 @@ def create_app(
                 form_of_ours(decide_exception, fresh=True),
                 methods=["POST"],
             ),
+            Route("/audits", audits),
+            Route("/audits/{audit_id}", form_of_ours(decide_audit, fresh=True), methods=["POST"]),
             Route("/tiers", tiers),
             Route("/tiers", form_of_ours(set_tiers, fresh=True, back="/tiers"), methods=["POST"]),
             Route("/feeds/{feed}/snapshot", feed_snapshot),

@@ -125,8 +125,9 @@ Differences from the catalogue below, as built:
   `controls_long_unchecked`, the reasons it was asked for.
 - `draft_audit`, `get_audit_package`, `list_evidence_requests`,
   `raise_evidence_request` and `answer_evidence_request` are built as STACK
-  5.4b, with `list_audits`. A person opens, declines or closes an audit with
-  `pallas commit-audit`, `decline-audit` and `close-audit`. A request is
+  5.4b, with `list_audits`. A person opens, declines or closes an audit in
+  the web view, or with `pallas commit-audit`, `decline-audit` and
+  `close-audit`. A request is
   routed to the common control's owner. `answer_evidence_request` takes the
   note to the auditor as its `rationale`. The Audit agent is not built.
   An auditor from outside the company (named on an audit, in no role and

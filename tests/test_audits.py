@@ -142,7 +142,7 @@ def test_an_evidence_request_goes_to_the_controls_owner(audit):
     rid = asked["request_id"]
 
     [todo] = audit.list_my_actions(person("dana"))["evidence_requests_to_answer"]
-    assert todo["request_id"] == rid
+    assert todo["request_id"] == rid and todo["system_name"] == "Payments"
     assert [x["request_id"] for x in audit.list_evidence_requests(agent("dana"))] == [rid]
     assert audit.list_evidence_requests(agent("sam")) == []
 
@@ -214,6 +214,39 @@ def test_an_auditor_from_outside_is_shown_no_pages(audit):
     browser.sign_in(ANN)
     page = browser.client.get("/documents")
     assert page.status_code == 403 and "Nothing here for an auditor" in page.text
+    assert 'href="/documents"' not in page.text  # and no way into the rest
     browser = Browser(audit, Idp())
     browser.sign_in("gia")
     assert browser.client.get("/documents").status_code == 200
+
+
+def test_a_person_opens_and_closes_an_audit_in_the_web_view(held):  # noqa: F811
+    from tests.idp import Idp
+    from tests.test_web import Browser
+
+    aid = draft(held)["audit_id"]
+    other = Browser(held, Idp())
+    other.sign_in("dana")
+    assert "There are no audits you can read" in other.client.get("/audits").text
+    assert other.post(f"/audits/{aid}", decision="approve").status_code == 400
+    assert "Open an audit" not in other.client.get("/approvals").text
+
+    browser = Browser(held, Idp())
+    browser.sign_in("gia")
+    assert "Audits: to open in person" in browser.client.get("/").text
+    page = browser.client.get("/approvals").text
+    assert "Open an audit: PCI DSS assessment 2026" in page
+    assert ANN in page and "Payments" in page and "2026-11-01" in page
+    done = browser.post(f"/audits/{aid}", decision="approve")
+    assert done.status_code == 303 and done.headers["location"].startswith("/audits")
+    [seen] = held.list_audits(agent(ANN))
+    assert seen["state"] == "open" and seen["opened_by"] == "gia"
+    # The entry is the person's own, signed in.
+    [entry] = [e for e in held.store.entries() if e.type == "audit_opened"]
+    assert entry.principal == "gia"
+
+    listing = browser.client.get("/audits").text
+    assert "PCI DSS assessment 2026" in listing and "0 open, 0 answered" in listing
+    assert browser.post(f"/audits/{aid}", decision="close").status_code == 303
+    assert held.list_audits(agent(ANN)) == []
+    assert "closed" in browser.client.get("/audits").text

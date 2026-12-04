@@ -158,7 +158,7 @@ feed and its OSCAL export, and the feed of criticality tiers are built.
   when due, one worker at a time, and a failed task stops no other.
 
 Not built yet: the connectors that read indexed documents and the directory,
-the Catalog and Audit agents, and the web view's pages for audits.
+and the Catalog and Audit agents.
 
 ## Run it
 
@@ -374,7 +374,7 @@ ask for evidence, which the control's owner answers:
 ```sh
 uv run pallas draft-audit --as alice --name "PCI DSS 2026" --from 2026-01-01 --to 2026-12-31 \
     --source src_... --system sys_... --auditor ann@audit.example --rationale "Annual"
-uv run pallas commit-audit aud_... --as alice
+uv run pallas commit-audit aud_... --as alice        # or under Approvals in the web view
 uv run pallas audit-package aud_... --as ann@audit.example --out package.json
 uv run pallas raise-evidence-request aud_... sys_... --sub-control sc_... \
     --as ann@audit.example --request "The Q4 access review" --rationale "Sampled"

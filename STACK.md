@@ -474,8 +474,12 @@ unknown, partial, conforms (DESIGN 8.3).
 - **Opening.** The governance function drafts an audit (`draft_audit`):
   a name, a period of whole days, the sources it is against, the systems
   in it, and the auditors by email. A person in the governance function
-  opens it (`pallas commit-audit`), declines it, or later closes it. All
-  three are human-only, and each is a ledger entry.
+  opens it, declines it, or later closes it: in the web view, under
+  Approvals and Audits after a fresh sign-in, or with `pallas
+  commit-audit`. All three are human-only, and each is a ledger entry. The
+  page to open an audit names what its auditors will read and for how
+  long; the Audits page lists the audits the person can read, with how many
+  evidence requests are open and answered.
 - **Who reads it.** The governance function and audit read every audit.
   An auditor reads an audit that names them, while it is open, and only
   through the audit's tools; to anyone else an audit is not found.
@@ -516,8 +520,7 @@ unknown, partial, conforms (DESIGN 8.3).
   shows them no page. Once their audits close they read nothing. Someone
   in the directory, or with a role, who is named as an auditor stays
   staff, and reads what staff read.
-- **Not yet:** the Audit agent; the web view's pages for audits; and the
-  package as a downloadable bundle.
+- **Not yet:** the Audit agent, and the package as a downloadable bundle.
 
 ## 6. Reading the outside world
 
