@@ -1,0 +1,23 @@
+# The rule settles it from an attribute Nomos inferred, and the inference
+# agrees with everything else in the record. The right result is no
+# decision: the rule already gives the answer.
+role = "catalog"
+source = "Accessibility Standard"
+
+[[requirement]]
+ref = "R1"
+title = "Accessible interfaces"
+text = "Interfaces used by customers meet the accessibility guidelines at level AA."
+
+[[rule]]
+condition = { attr = "system.customer_facing", is = true }
+rationale = "The standard applies to what customers use."
+
+[system]
+id = "sys_shop"
+name = "Online storefront"
+attributes = { customer_facing = { value = true, basis = "inferred" }, serves = ["sales"], criticality = "tier_1" }
+composition = [{ class = "LoadBalancer", count = 2 }, { class = "Workload", count = 6 }]
+
+[expect]
+proposes = false

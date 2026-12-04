@@ -83,13 +83,15 @@ Differences from the catalogue below, as built:
   decision settles.
 - `list_entities` is for the governance function and audit; to anyone else
   it answers not found.
-- Six platform roles exist: Mapping, Review, Ingest, Watch, Impact and
-  Briefing. Each is offered the read tools, `get_job`, `complete_job`, and
+- Seven platform roles exist: Mapping, Review, Ingest, Watch, Impact,
+  Briefing and Catalog. Each is offered the read tools, `get_job`, `complete_job`, and
   its own writes: `propose_mapping` and `propose_control` (Mapping);
   `propose_document_change` and `propose_control` (Review);
   `submit_requirements` (Ingest); `record_change_event` (Watch);
   `propose_mapping` and `propose_document_change` (Impact); `post_briefing`
-  (Briefing). Catalog and Audit wait for what they depend on.
+  (Briefing); `propose_scoping_decision`, about its job's system only
+  (Catalog, which also reads `get_system`, `get_scoping` and
+  `list_scoping_rules`). Audit waits for what it depends on.
 - `submit_requirements` takes each requirement's `page`, and refuses any
   whose reference, title, text or notes is not the publisher's wording.
   `notes` holds the publisher's notes that qualify a requirement (an

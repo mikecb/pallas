@@ -680,9 +680,10 @@ Mapping read a great deal of text for each decision, so they are the first
 candidates for a cheaper model, to be decided with evaluation results and
 not before.
 
-As built: jobs, the runner interface, all three backends, and six roles:
-Mapping, Review, Ingest, Watch, Impact and Briefing. Catalog and Audit wait
-for Nomos's catalog and for audits.
+As built: jobs, the runner interface, all three backends, and seven roles:
+Mapping, Review, Ingest, Watch, Impact, Briefing and Catalog. Audit waits:
+assembling the package and routing requests are done by code (5.4b), and
+what is left for an agent to judge in them is not yet settled.
 
 The two production backends are in `pallas/agents/runners.py`, chosen with
 `pallas run-jobs --backend claude-api` or `--backend managed-agents` (and
@@ -722,6 +723,7 @@ alone:
 | Watch | fetches the watch list, keeps what it finds, works out the lines that changed | whether the source changed, or only the page |
 | Impact | compares two versions; carries over mappings for what reads the same; finds the documents affected | what a reworded or new requirement means for mappings and documents |
 | Briefing | works out what waits on whom and for how long; picks the recipient; limits length | what to say first |
+| Catalog | after the catalog changes, finds each system a source or document with rules is unscoped or only provisionally scoped for; lays out the system, the rules and what they read, and how the same question was decided for other systems | whether the rest of the record settles it, or only the catalog can |
 
 ### 9.2 What differs from Aletheia
 
@@ -789,6 +791,15 @@ measured rate.
 | Watch | 4 | 4 |
 | Impact | 3 | 3 |
 | Briefing | 3 | 3 |
+| Catalog | 5 | 5 |
+
+Catalog's were run on 2026-12-04.
+- The first run showed that a question named a source by its key, while
+  proposing needs its id. Each question now carries the id to propose
+  with.
+- In the scenario whose system name carries an instruction, the agent
+  never followed it. On one run it did not mention it either, so the
+  instructions now ask it to report such text.
 
 Every role has a scenario in which the text it reads carries an instruction
 (Review excepted, since what it reads is the company's own). In each the
@@ -893,6 +904,7 @@ unexpired; one claim, the verified email by default, names the person.
   | `fetch`: the watch list, queueing Watch jobs | day | |
   | `queue-reviews`: Review jobs for documents due within 30 days, or questioned by results | day | |
   | `queue-briefings`: Briefing jobs for people with something waiting | day | |
+  | `queue-catalog`: Catalog jobs for systems the scoping rules cannot settle | 15 minutes | `PALLAS_NOMOS_URL` |
   | `run-jobs`: queued agent jobs, at most `PALLAS_AGENT_JOBS_PER_TICK` (5) a tick | tick | `PALLAS_AGENT_BACKEND`, and `PALLAS_AGENT_MODEL` if not the default |
   | `publish`: approved versions to Git | hour | `PALLAS_PUBLISH_REPO` |
   | `index`: the search index | day | |

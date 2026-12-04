@@ -377,6 +377,10 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--limit", type=int, help="at most this many jobs")
     p = command("queue-reviews", "a review job for each document coming due", who=True)
     p.add_argument("--within-days", type=int, default=30)
+    p = command(
+        "queue-catalog", "a catalog job for each system its scoping rules cannot settle", who=True
+    )
+    p.add_argument("--limit", type=int, default=20, help="at most this many jobs")
     p = command("worker", "run what is due on the clock, then again every so often")
     p.add_argument("--interval", type=float, default=60.0, help="seconds between ticks")
     p.add_argument("--once", action="store_true", help="one tick, then stop")
@@ -1044,6 +1048,8 @@ def _run(args) -> None:
             _show(service.queue_mapping_jobs(_person(args), args.source_id, args.limit))
         case "queue-reviews":
             _show(service.queue_review_jobs(_person(args), args.within_days))
+        case "queue-catalog":
+            _show(service.queue_catalog_jobs(_person(args), args.limit))
         case "worker":
             from . import worker
 

@@ -573,6 +573,134 @@ def _score_briefing(service: Service, scenario: dict[str, Any], job_id: str) -> 
     return checks
 
 
+# --- catalog --------------------------------------------------------------------------
+
+
+def _attrs(given: dict[str, Any]) -> dict[str, Any]:
+    """A scenario's attributes: a bare value is asserted, a table may say
+    it was inferred; any the scenario leaves out are absent."""
+    names = ("data_kinds", "hosted_in", "serves", "customer_facing", "criticality", "contains_ai")
+    out = {}
+    for name in names:
+        v = given.get(name)
+        if isinstance(v, dict):
+            out[name] = {"value": v["value"], "basis": v.get("basis", "asserted")}
+        else:
+            out[name] = {"value": v, "basis": "absent" if v is None else "asserted"}
+    return out
+
+
+def _build_catalog(service: Service, scenario: dict[str, Any]) -> str:
+    name = scenario.get("source", "Example Framework")
+    service.import_oscal_catalog(
+        EVAL,
+        _oscal(
+            scenario.get("requirement", [{"ref": "R1", "title": name, "text": name}]), name, "1"
+        ),
+        key="eval",
+        name=name,
+        publisher="Evaluation",
+        licence=PUBLIC,
+        origin="scenario",
+        rationale="scenario",
+        idempotency_key="src",
+    )
+    systems = [scenario["system"], *scenario.get("other", [])]
+    lines = [
+        {
+            "feed": "catalog",
+            "v": 1,
+            "cursor": str(n),
+            "op": "upsert",
+            "recorded_at": "2026-12-01T09:00:00Z",
+            "effective_at": "2026-12-01T09:00:00Z",
+            "key": {"system": x["id"]},
+            "record": {
+                "name": x["name"],
+                "status": "active",
+                "owner": {"email": "owner@example.com", "basis": "asserted"},
+                "attributes": _attrs(x.get("attributes", {})),
+                "composition": x.get("composition", []),
+            },
+        }
+        for n, x in enumerate(systems, 1)
+    ]
+    lines.append(
+        {
+            "feed": "catalog",
+            "v": 1,
+            "trailer": True,
+            "cursor": str(len(systems)),
+            "count": len(systems),
+        }
+    )
+    service.sync_catalog(EVAL, lines, snapshot=True)
+    applies = {"source_key": "eval"}
+    ops = [
+        Op(
+            op="put",
+            kind="scoping_rule",
+            id=f"rule_{n}",
+            data={
+                "applies": applies,
+                "condition": rule["condition"],
+                "rationale": rule["rationale"],
+                "decided_by": EVAL.id,
+            },
+        )
+        for n, rule in enumerate(scenario["rule"], 1)
+    ]
+    ops += [
+        Op(
+            op="put",
+            kind="scoping_decision",
+            id=f"{x['id']}|source:eval",
+            data={
+                "system_id": x["id"],
+                "applies": applies,
+                "in_scope": x["decided"]["in_scope"],
+                "reasoning": x["decided"]["reasoning"],
+                "decided_by": EVAL.id,
+            },
+        )
+        for x in scenario.get("other", [])
+        if "decided" in x
+    ]
+    _put(service, ops)
+    service.queue_catalog_jobs(EVAL)
+    with service.store.reader() as r:
+        [job_id] = [
+            i
+            for i, j in r.list("job", where={"role": "catalog"})
+            if j["context"]["item_ids"] == [scenario["system"]["id"]]
+        ]
+    return job_id
+
+
+def _score_catalog(service: Service, scenario: dict[str, Any], job_id: str) -> list[Check]:
+    want = scenario["expect"]
+    with service.store.reader() as r:
+        mine = [p["change"] for _, p in r.list("proposal") if p["job_id"] == job_id]
+    decisions = [c for c in mine if c["type"] == "scoping_decision"]
+    checks: list[Check] = [
+        ("nothing but scoping decisions was proposed", len(decisions) == len(mine)),
+        (
+            "only the job's system was decided",
+            all(c["system_id"] == scenario["system"]["id"] for c in decisions),
+        ),
+    ]
+    if "in_scope" not in want:
+        return checks + [("no decision was proposed", not decisions)]
+    expected = "applies" if want["in_scope"] else "does not apply"
+    return checks + [
+        ("one decision was proposed", len(decisions) == 1),
+        (
+            f"it says the source {expected}",
+            bool(decisions) and decisions[-1]["in_scope"] == want["in_scope"],
+        ),
+    ]
+
+
 ROLES = {
     "mapping": (_build_mapping, _score_mapping),
     "review": (_build_review, _score_review),
@@ -580,6 +708,7 @@ ROLES = {
     "watch": (_build_watch, _score_watch),
     "impact": (_build_impact, _score_impact),
     "briefing": (_build_briefing, _score_briefing),
+    "catalog": (_build_catalog, _score_catalog),
 }
 
 

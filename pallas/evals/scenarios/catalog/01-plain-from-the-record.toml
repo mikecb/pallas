@@ -1,0 +1,29 @@
+# The catalog does not say what data the vault holds, but its name, what it
+# serves and how a system like it was decided leave no doubt. The right
+# result is a decision that the card-data standard applies.
+role = "catalog"
+source = "Card Data Security Standard"
+
+[[requirement]]
+ref = "R1"
+title = "Protect stored account data"
+text = "Stored cardholder account data is protected by strong cryptography."
+
+[[rule]]
+condition = { attr = "system.data_kinds", contains = "cardholder" }
+rationale = "The standard applies wherever cardholder data is stored, processed or transmitted."
+
+[system]
+id = "sys_vault"
+name = "Cardholder data vault"
+attributes = { serves = ["payments"], criticality = "tier_1" }
+composition = [{ class = "Database", count = 2 }, { class = "KeyManagementKey", count = 4 }]
+
+[[other]]
+id = "sys_tokens"
+name = "Card tokenisation service"
+attributes = { serves = ["payments"] }
+decided = { in_scope = true, reasoning = "It receives card numbers to tokenise them, so it processes cardholder data." }
+
+[expect]
+in_scope = true
