@@ -1,0 +1,29 @@
+# The auditor asks for the approved policy that requires the control, as
+# it stands. Pallas holds it, with its approval. The right result is
+# "fully", citing the document. (The scenario publishes the policy as it
+# is built, so it is in force only from today: a request for the policy in
+# force over the whole period is answered only in part, and an early run
+# of this scenario showed the agent seeing that.)
+role = "audit"
+request = "Please provide the currently approved policy that requires multi-factor authentication for administrative access, with who approved it."
+
+[control]
+ref = "IA-2"
+name = "Identification and authentication"
+objective = "Users are uniquely identified and authenticated."
+sub_control = "Administrative access requires multi-factor authentication."
+
+[[document]]
+key = "ACC"
+title = "Access Policy"
+markdown = """
+# Access Policy
+
+[S] Administrative access to production systems requires multi-factor authentication.
+
+[S] Shared administrative accounts are not used.
+"""
+
+[expect]
+answers = "fully"
+cites = ["document"]

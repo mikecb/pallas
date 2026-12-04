@@ -370,3 +370,115 @@ def test_a_document_in_force_is_in_the_download_in_full(audit):
     text = files["documents/doc_acc-1.md"].decode()
     assert "Access Policy, version 1 (policy)" in text and "Approved by anton" in text
     assert text.endswith(markdown)
+
+
+# --- the Audit agent -----------------------------------------------------------------------
+
+
+def ask_for(service, text="The Q4 access review, with who signed it off.", key="e1"):
+    return service.raise_evidence_request(
+        agent(ANN),
+        service.audit_id,
+        system_id="sys_pay",
+        sub_control_id=service.any_sub,
+        request=text,
+        rationale="Sampling.",
+        idempotency_key=key,
+    )["request_id"]
+
+
+def test_an_audit_job_is_queued_once_for_each_new_request(audit):
+    rid = ask_for(audit)
+    with refused("not_permitted_for_tier"):
+        audit.queue_audit_jobs(person("dana"))
+    out = audit.queue_audit_jobs(person("gia"))
+    assert out["requests"] == [rid] and len(out["jobs"]) == 1
+    assert audit.queue_audit_jobs(PLATFORM)["jobs"] == []
+    # A request in a closed audit is not worked on.
+    ask_for(audit, "Another", "e2")
+    audit.close_audit(person("gia"), audit.audit_id)
+    assert audit.queue_audit_jobs(PLATFORM)["jobs"] == []
+
+
+def test_the_agent_drafts_from_what_pallas_holds_and_the_owner_answers(audit):
+    audit.sync_control_results(
+        PLATFORM, [line(60, audit.any_sub, "conforms"), trailer(60, 1)], snapshot=True
+    )
+    rid = ask_for(audit)
+    other = ask_for(audit, "Something else", "e2")
+    [job_id, _] = audit.queue_audit_jobs(PLATFORM)["jobs"]
+    audit.start_job(job_id)
+    me = audit.principal_for_job(job_id)
+
+    view = audit.get_job(me)
+    assert view["request"]["untrusted_request"].startswith("The Q4 access review")
+    assert view["request"]["system_name"] == "Payments"
+    [control] = view["controls"]
+    assert control["cite"] == f"result:{audit.any_sub}" and control["result"] == "conforms"
+    assert control["results_in_period"][0]["cite"] == f"result:{audit.any_sub}@60"
+
+    def draft(**kw):
+        args = {
+            "answers": "in_part",
+            "cites": [f"result:{audit.any_sub}"],
+            "note": "Nomos read the review as done; the sign-off is not held.",
+            "rationale": "r",
+            "idempotency_key": "d",
+        } | kw
+        return audit.draft_evidence_answer(me, kw.pop("request_id", rid), **args)
+
+    with refused("invalid_input"):
+        draft(cites=["document:doc_nope@1"], idempotency_key="x1")
+    with refused("invalid_input"):
+        draft(answers="not", idempotency_key="x2")  # cites, yet says nothing answers
+    with refused("invalid_input"):
+        draft(cites=[], idempotency_key="x3")
+    with refused("not_permitted_for_tier"):
+        audit.draft_evidence_answer(
+            me, other, answers="not", cites=[], note="n", rationale="r", idempotency_key="x4"
+        )
+    drafted = draft()
+    assert drafted["reference"].startswith(f"Pallas audit package {audit.audit_id}, as of")
+    assert "conforms" in drafted["reference"] and "Nomos cursor 60" in drafted["reference"]
+    with refused("conflict"):
+        draft(idempotency_key="again")
+
+    # The owner sees it, and answers in person, taking the drafted reference.
+    [todo] = [
+        x
+        for x in audit.list_my_actions(person("dana"))["evidence_requests_to_answer"]
+        if x["request_id"] == rid
+    ]
+    assert todo["draft_answer"]["answers"] == "in_part"
+    with refused("not_found"):  # the agent never answers: it is not the owner
+        audit.answer_evidence_request(me, rid, rationale="r", idempotency_key="a0")
+    audit.answer_evidence_request(
+        person("dana"), rid, rationale="Signed off by me on 2026-10-03.", idempotency_key="a1"
+    )
+    [done] = audit.list_evidence_requests(agent(ANN), state="answered")
+    assert done["answer"]["reference"] == drafted["reference"]
+    # With nothing drafted, the owner must say where the evidence is.
+    with refused("invalid_input"):
+        audit.answer_evidence_request(person("dana"), other, rationale="r", idempotency_key="a2")
+
+
+def test_the_draft_is_shown_to_the_owner_at_home(audit):
+    from tests.idp import Idp
+    from tests.test_web import Browser
+
+    rid = ask_for(audit)
+    [job_id] = audit.queue_audit_jobs(PLATFORM)["jobs"]
+    audit.start_job(job_id)
+    audit.draft_evidence_answer(
+        audit.principal_for_job(job_id),
+        rid,
+        answers="not",
+        cites=[],
+        note="Pallas holds no result for it yet: attach the signed review.",
+        rationale="r",
+        idempotency_key="d",
+    )
+    browser = Browser(audit, Idp())
+    browser.sign_in("dana")
+    home = browser.client.get("/").text
+    assert "Pallas holds none of it:" in home and "attach the signed review" in home

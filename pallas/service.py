@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Any
 
 from . import authority, catalog, ingest, oscal
-from .auditsvc import AuditsMixin
+from .auditsvc import AuditAgentMixin, AuditsMixin
 from .authority import GOVERNANCE, ROLES
 from .briefsvc import BriefingMixin
 from .catalog import Licence
@@ -46,6 +46,7 @@ class Service(
     NotifyMixin,
     ResultsMixin,
     AuditsMixin,
+    AuditAgentMixin,
 ):
     def __init__(self, store: Store, embedder: Embedder | None = None):
         self.store = store

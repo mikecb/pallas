@@ -74,7 +74,7 @@ feed and its OSCAL export, and the feed of criticality tiers are built.
   any write its role does not have or that reaches outside what its job
   names. Agents are run by Claude Code, the Claude API, or Claude
   Managed Agents.
-- **Seven agents.** *Mapping* maps a source's requirements to the common
+- **Eight agents.** *Mapping* maps a source's requirements to the common
   controls. *Review* reads a policy or standard that is due and proposes a
   revision or none. *Ingest* splits the text of a standard into
   requirements, each checked by code to be the publisher's wording.
@@ -83,7 +83,9 @@ feed and its OSCAL export, and the feed of criticality tiers are built.
   version of a source through the mappings and the company's documents.
   *Briefing* tells a person what is waiting on them. *Catalog* looks at a
   system the scoping rules cannot settle, and proposes a decision where
-  the rest of its record makes the answer plain.
+  the rest of its record makes the answer plain. *Audit* works out how much
+  of an auditor's evidence request what Pallas holds answers, and drafts
+  that for the control's owner, who answers.
 - **Change events.** What changed outside: confirmed when found at the
   source's own publisher, unconfirmed when someone reports it, and always
   ended with an outcome.
@@ -160,8 +162,7 @@ feed and its OSCAL export, and the feed of criticality tiers are built.
   search index, and delivering the outbox to a webhook. Each task runs
   when due, one worker at a time, and a failed task stops no other.
 
-Not built yet: the connectors that read indexed documents and the directory,
-and the Audit agent.
+Not built yet: the connectors that read indexed documents and the directory.
 
 ## Run it
 
@@ -418,6 +419,7 @@ The other roles are queued the same way:
 ```sh
 uv run pallas queue-reviews --as alice    # documents coming due, or questioned by results
 uv run pallas queue-catalog --as alice    # systems the scoping rules cannot settle
+uv run pallas queue-audit --as alice      # evidence requests, for the Audit agent to draft
 uv run pallas import-text standard.pdf --as alice --key iso27001 --version 2022 \
     --name "ISO/IEC 27001" --publisher ISO --licence "ISO licence" --withhold-text \
     --rationale "We are certified against it"               # one ingest job per section

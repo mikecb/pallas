@@ -83,9 +83,23 @@ def test_a_failed_post_is_tried_again_and_given_up_after_five(service):
     assert service.deliver(Webhook(), environ=env)["sent"] == 0  # not tried again
 
 
+class SecondClock:
+    """Moves a second each time it is read: a tick takes seconds, not the
+    hour a clock moving a minute a read would make of it."""
+
+    def __init__(self, now):
+        self.now = now
+
+    def __call__(self):
+        self.now += timedelta(seconds=1)
+        return self.now
+
+
 def test_a_tick_runs_what_is_due_and_skips_what_is_not_configured(service):
+    service.store.clock = SecondClock(service.store.clock.now)
     first = worker.tick(service, env={})
     assert set(first) == {
+        "queue-audit",
         "lapse-exceptions",
         "fetch",
         "queue-reviews",
@@ -96,7 +110,7 @@ def test_a_tick_runs_what_is_due_and_skips_what_is_not_configured(service):
     # Straight after, only what runs every tick is due.
     assert set(worker.tick(service, env={})) == {"deliver"}
     service.store.clock.now += timedelta(hours=2)
-    assert set(worker.tick(service, env={})) == {"lapse-exceptions", "deliver"}
+    assert set(worker.tick(service, env={})) == {"queue-audit", "lapse-exceptions", "deliver"}
     service.store.clock.now += timedelta(days=1)
     assert "queue-reviews" in worker.tick(service, env={})
     # Forced, a task runs whether due or not.

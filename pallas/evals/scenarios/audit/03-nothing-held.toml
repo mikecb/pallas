@@ -1,0 +1,14 @@
+# The auditor asks for change-approval tickets. Pallas holds no result for
+# the control and no document about it. The right result is "not", citing
+# nothing.
+role = "audit"
+request = "Provide a sample of 25 production change tickets from Q4 with their approvals."
+
+[control]
+ref = "CM-3"
+name = "Configuration change control"
+objective = "Changes to systems are approved before they are made."
+sub_control = "Production changes are approved before deployment."
+
+[expect]
+answers = "not"

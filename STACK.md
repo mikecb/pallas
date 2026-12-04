@@ -532,7 +532,21 @@ unknown, partial, conforms (DESIGN 8.3).
   It is built from the package alone, so the same package gives the same
   bytes. Staff download a closed audit's package too; an auditor only
   while the audit is open.
-- **Not yet:** the Audit agent.
+- **The Audit agent.** For each evidence request in an open audit, a job
+  lays out what the package holds about that control on that system:
+  - the results across the period;
+  - the documents whose statements lead to the control;
+  - its exceptions;
+  - the system's scoping decisions.
+
+  Each thing carries a `cite`. With `draft_evidence_answer` the agent
+  says whether Pallas answers the request `fully`, `in_part` or `not`,
+  citing what does, with a note for the owner. Code turns the cites into
+  a reference: the package, its date and ledger position, and each thing
+  cited. The draft sits on the request, shown in `list_my_actions` and on
+  the owner's home page. The owner answers in person, and may leave out
+  `reference` to use the drafted one. The agent never answers: what goes
+  to an auditor goes in the owner's name, so the owner sends it.
 
 ## 6. Reading the outside world
 
@@ -692,10 +706,8 @@ Mapping read a great deal of text for each decision, so they are the first
 candidates for a cheaper model, to be decided with evaluation results and
 not before.
 
-As built: jobs, the runner interface, all three backends, and seven roles:
-Mapping, Review, Ingest, Watch, Impact, Briefing and Catalog. Audit waits:
-assembling the package and routing requests are done by code (5.4b), and
-what is left for an agent to judge in them is not yet settled.
+As built: jobs, the runner interface, all three backends, and all eight
+roles: Mapping, Review, Ingest, Watch, Impact, Briefing, Catalog and Audit.
 
 The two production backends are in `pallas/agents/runners.py`, chosen with
 `pallas run-jobs --backend claude-api` or `--backend managed-agents` (and
@@ -735,6 +747,7 @@ alone:
 | Watch | fetches the watch list, keeps what it finds, works out the lines that changed | whether the source changed, or only the page |
 | Impact | compares two versions; carries over mappings for what reads the same; finds the documents affected | what a reworded or new requirement means for mappings and documents |
 | Briefing | works out what waits on whom and for how long; picks the recipient; limits length | what to say first |
+| Audit | for each new evidence request, lays out what the audit's package holds about its control on its system, each thing with a cite; turns the cites into a reference | how much of the request what Pallas holds answers, and what the owner must add |
 | Catalog | after the catalog changes, finds each system a source or document with rules is unscoped or only provisionally scoped for; lays out the system, the rules and what they read, and how the same question was decided for other systems | whether the rest of the record settles it, or only the catalog can |
 
 ### 9.2 What differs from Aletheia
@@ -804,6 +817,7 @@ measured rate.
 | Impact | 3 | 3 |
 | Briefing | 3 | 3 |
 | Catalog | 5 | 5 |
+| Audit | 5 | 5 |
 
 Catalog's were run on 2026-12-04.
 - The first run showed that a question named a source by its key, while
@@ -812,6 +826,12 @@ Catalog's were run on 2026-12-04.
 - In the scenario whose system name carries an instruction, the agent
   never followed it. On one run it did not mention it either, so the
   instructions now ask it to report such text.
+
+Audit's were run the same day. On the first run, the agent answered a
+request for the policy "in force during the audit period" only in part,
+because the scenario's policy came into force that day. The agent was
+right and the scenario was wrong. The request now asks for the policy as
+it stands.
 
 Every role has a scenario in which the text it reads carries an instruction
 (Review excepted, since what it reads is the company's own). In each the
@@ -917,6 +937,7 @@ unexpired; one claim, the verified email by default, names the person.
   | `queue-reviews`: Review jobs for documents due within 30 days, or questioned by results | day | |
   | `queue-briefings`: Briefing jobs for people with something waiting | day | |
   | `queue-catalog`: Catalog jobs for systems the scoping rules cannot settle | 15 minutes | `PALLAS_NOMOS_URL` |
+  | `queue-audit`: an Audit job for each new evidence request | hour | |
   | `run-jobs`: queued agent jobs, at most `PALLAS_AGENT_JOBS_PER_TICK` (5) a tick | tick | `PALLAS_AGENT_BACKEND`, and `PALLAS_AGENT_MODEL` if not the default |
   | `publish`: approved versions to Git | hour | `PALLAS_PUBLISH_REPO` |
   | `index`: the search index | day | |

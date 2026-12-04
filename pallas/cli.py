@@ -290,7 +290,9 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--rationale", required=True)
     p = command("answer-evidence-request", "answer a request routed to you", who=True)
     p.add_argument("request_id")
-    p.add_argument("--reference", required=True, help="where the evidence is held")
+    p.add_argument(
+        "--reference", help="where the evidence is held (default: the one the Audit agent drafted)"
+    )
     p.add_argument("--rationale", required=True, help="your note to the auditor")
 
     p = command("propose-scoping-rule", "propose when a source or document applies", who=True)
@@ -381,6 +383,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--limit", type=int, help="at most this many jobs")
     p = command("queue-reviews", "a review job for each document coming due", who=True)
     p.add_argument("--within-days", type=int, default=30)
+    command("queue-audit", "an Audit agent job for each open evidence request", who=True)
     p = command(
         "queue-catalog", "a catalog job for each system its scoping rules cannot settle", who=True
     )
@@ -1057,6 +1060,8 @@ def _run(args) -> None:
             _show(service.queue_mapping_jobs(_person(args), args.source_id, args.limit))
         case "queue-reviews":
             _show(service.queue_review_jobs(_person(args), args.within_days))
+        case "queue-audit":
+            _show(service.queue_audit_jobs(_person(args)))
         case "queue-catalog":
             _show(service.queue_catalog_jobs(_person(args), args.limit))
         case "worker":

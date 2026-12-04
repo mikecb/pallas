@@ -107,8 +107,10 @@ these pages is for an auditor.</p>
 <p><a href="/approvals">{{ w.audits_to_open|length }} waiting</a>.</p>{% endif %}
 {% if w.evidence_requests_to_answer %}<h2>Evidence an auditor asked for</h2><ul class="plain">
 {% for e in w.evidence_requests_to_answer %}<li>{{ e.request }}
- <span class="muted">{{ e.system_name or e.system_id }}{% if e.sub_control_id %}, {{ e.sub_control_id }}{% else %}, {{ e.common_control_id }}{% endif %}</span></li>{% endfor %}</ul>
-<p class="muted">You or your agent answer these through the tool interface, with where the evidence is held.</p>{% endif %}
+ <span class="muted">{{ e.system_name or e.system_id }}{% if e.sub_control_id %}, {{ e.sub_control_id }}{% else %}, {{ e.common_control_id }}{% endif %}</span>
+{% if e.draft_answer %}<br><span class="muted">Pallas holds {{ {"fully": "all of it", "in_part": "part of it", "not": "none of it"}[e.draft_answer.answers] }}:</span> {{ e.draft_answer.note }}{% endif %}</li>{% endfor %}</ul>
+<p class="muted">You or your agent answer these through the tool interface, with where the evidence is held,
+or with the reference drafted from what Pallas holds.</p>{% endif %}
 {% if w.adoptions_to_commit %}<h2>Sources to adopt: to commit in person</h2>
 <p><a href="/approvals">{{ w.adoptions_to_commit|length }} waiting</a>.</p>{% endif %}
 {% if w.reviews_due %}<h2>Reviews due</h2><ul class="plain">

@@ -24,6 +24,7 @@ ROLE_WRITES: dict[str, set[str]] = {
     "impact": {"propose_mapping", "propose_document_change"},
     "briefing": {"post_briefing"},
     "catalog": {"propose_scoping_decision"},
+    "audit": {"draft_evidence_answer"},
 }
 # What a role reads beyond what every agent reads.
 ROLE_READS: dict[str, set[str]] = {
