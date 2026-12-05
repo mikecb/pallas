@@ -96,6 +96,8 @@ def test_signing_in_goes_through_the_provider_and_proves_the_request(browser):
     assert back.status_code == 303 and back.headers["location"] == "/approvals"
     (sent,) = browser.exchanged
     assert sent["endpoint"] == f"{ISSUER}/token" and sent["code"] == "abc" and sent["code_verifier"]
+    # RFC 7636 4.1: providers refuse a verifier outside 43 to 128 characters.
+    assert 43 <= len(sent["code_verifier"]) <= 128
     page = browser.client.get("/")
     assert page.status_code == 200 and "anton" in page.text
     assert "default-src 'none'" in page.headers["content-security-policy"]
