@@ -1,0 +1,97 @@
+# Pallas: the web view (server), the worker, and their Postgres.
+# Settings come from the environment or an .env file beside this one.
+# After the first start: docker compose exec server pallas bootstrap --as <you> --governance <you>
+
+x-app: &app
+  image: ghcr.io/mikecb/pallas:latest
+  build: .
+  restart: unless-stopped
+  depends_on:
+    init-db:
+      condition: service_completed_successfully
+
+x-db: &db
+  # Letters and digits only: it goes into a URL.
+  PALLAS_DATABASE_URL: postgresql://pallas:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/pallas
+  PALLAS_EMBEDDER: ${PALLAS_EMBEDDER:-}             # `hashing` to do without the model
+
+x-oidc: &oidc
+  PALLAS_OIDC_ISSUER: ${PALLAS_OIDC_ISSUER:?set PALLAS_OIDC_ISSUER to the identity provider}
+  PALLAS_OIDC_AUDIENCE: ${PALLAS_OIDC_AUDIENCE:?set PALLAS_OIDC_AUDIENCE, what agents' tokens are issued for}
+  PALLAS_OIDC_PRINCIPAL_CLAIM: ${PALLAS_OIDC_PRINCIPAL_CLAIM:-email}
+  PALLAS_MCP_URL: ${PALLAS_MCP_URL:-http://localhost:8000/mcp}
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: pallas
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: pallas
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pallas -d pallas"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Applies any migration not yet applied, then exits.
+  init-db:
+    image: ghcr.io/mikecb/pallas:latest
+    build: .
+    command: ["init-db"]
+    environment: *db
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  server:
+    <<: *app
+    command: ["web", "--host", "0.0.0.0", "--port", "8080"]
+    ports:
+      - "${PALLAS_PORT:-8080}:8080"
+    environment:
+      <<: [*db, *oidc]
+      PALLAS_OIDC_CLIENT_ID: ${PALLAS_OIDC_CLIENT_ID:?set PALLAS_OIDC_CLIENT_ID, the web view's registration}
+      PALLAS_OIDC_CLIENT_SECRET: ${PALLAS_OIDC_CLIENT_SECRET:-}
+      PALLAS_PUBLIC_URL: ${PALLAS_PUBLIC_URL:?set PALLAS_PUBLIC_URL; the redirect URI is <this>/callback}
+      PALLAS_SESSION_SECRET: ${PALLAS_SESSION_SECRET:?set PALLAS_SESSION_SECRET (openssl rand -hex 32)}
+    volumes:
+      - models:/cache/fastembed
+
+  worker:
+    <<: *app
+    command: ["worker"]
+    environment:
+      <<: *db
+      PALLAS_NOMOS_URL: ${PALLAS_NOMOS_URL:-}           # catalog and results, every 15 minutes
+      PALLAS_NOMOS_TOKEN: ${PALLAS_NOMOS_TOKEN:-}
+      PALLAS_AGENT_BACKEND: ${PALLAS_AGENT_BACKEND:-}   # claude-api or managed-agents
+      PALLAS_AGENT_MODEL: ${PALLAS_AGENT_MODEL:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      PALLAS_WEBHOOK_URL: ${PALLAS_WEBHOOK_URL:-}       # deliver notifications
+      PALLAS_PUBLISH_REPO: ${PALLAS_PUBLISH_REPO:-}     # a Git checkout mounted into the container
+      PALLAS_DIRECTORY: ${PALLAS_DIRECTORY:-}           # entra, google or okta; add its credentials here
+      PALLAS_DOCUMENT_STORES: ${PALLAS_DOCUMENT_STORES:-}
+    volumes:
+      - models:/cache/fastembed
+      - agents:/app/.pallas                             # `pallas agents sync` writes its lock here
+
+  # The tool interface over HTTP, for agents: docker compose --profile mcp up -d
+  mcp:
+    <<: *app
+    profiles: [mcp]
+    command: ["serve", "--http", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "${PALLAS_MCP_PORT:-8000}:8000"
+    environment:
+      <<: [*db, *oidc]
+    volumes:
+      - models:/cache/fastembed
+
+volumes:
+  postgres:
+  models:
+  agents:

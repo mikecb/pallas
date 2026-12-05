@@ -589,6 +589,34 @@ policy shown exactly as it will be published.
 
 ![A published policy, with the button to accept it](docs/screenshots/document.png)
 
+## Running with Docker
+
+`compose.yaml` runs the web view, the worker and PostgreSQL with pgvector,
+from the image published to `ghcr.io/mikecb/pallas` on every push to main.
+The database is brought up to date before the web view and the worker start.
+Put the settings in an `.env` file beside it:
+
+```sh
+POSTGRES_PASSWORD=...                       # letters and digits
+PALLAS_OIDC_ISSUER=https://id.example.com
+PALLAS_OIDC_AUDIENCE=pallas
+PALLAS_OIDC_CLIENT_ID=... PALLAS_OIDC_CLIENT_SECRET=...
+PALLAS_PUBLIC_URL=https://governance.example.com   # redirect URI is <this>/callback
+PALLAS_SESSION_SECRET=...                   # openssl rand -hex 32
+```
+
+```sh
+docker compose up -d                        # the web view on port 8080
+docker compose exec server pallas bootstrap --as alice --governance alice
+docker compose exec server pallas worker-status
+docker compose --profile mcp up -d          # the tools over HTTP too, on port 8000
+```
+
+Any command above runs the same way, with `docker compose exec server pallas`.
+The worker's settings (`PALLAS_NOMOS_URL`, `PALLAS_AGENT_BACKEND`, and the
+rest) are passed through from `.env` when set. The embedding model is kept
+on a volume, so it is downloaded once.
+
 ## Connect an agent
 
 The repository's `.mcp.json` lets Claude Code start the server. Say who the
