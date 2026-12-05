@@ -1,0 +1,16 @@
+.git
+.github
+.venv
+**/__pycache__
+*.pyc
+.pytest_cache
+.hypothesis
+.ruff_cache
+.pallas
+.env
+docs
+tests
+scripts
+*.md
+compose.yaml
+Dockerfile
