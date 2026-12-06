@@ -13,6 +13,7 @@ from typing import Any
 from . import authority, documents
 from .authority import DECIDED_BY_GOVERNANCE, GOVERNANCE
 from .catalog import slug
+from .mixin import Mixin
 from .model import Op, PallasError, Principal
 from .store import Reader, Transaction, new_id
 
@@ -30,7 +31,7 @@ def _digest(value: Any) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()[:16]
 
 
-class DocumentsMixin:
+class DocumentsMixin(Mixin):
     """The part of the service that deals in documents."""
 
     # --- people ------------------------------------------------------------------
@@ -61,7 +62,7 @@ class DocumentsMixin:
                     "manager": (p.get("manager") or "").lower() or None,
                     # The day they joined their unit: an audience they entered
                     # then was not asked of them before.
-                    "unit_since": today if moved else old["unit_since"],
+                    "unit_since": old["unit_since"] if old and not moved else today,
                 }
                 if wanted[email] != old:
                     ops.append(Op(op="put", kind="person", id=email, data=wanted[email]))
@@ -114,7 +115,7 @@ class DocumentsMixin:
         if len(parts) != 3:
             return None
         for did, doc in r.list("document", where={"key": parts[1], "state": "published"}):
-            v = r.get("document_version", f"{did}@{doc['version']}")
+            v = r.need("document_version", f"{did}@{doc['version']}")
             if statement_id in v["statements"]:
                 changed = r.history("statement", statement_id)
                 return {
@@ -294,7 +295,7 @@ class DocumentsMixin:
                     raise PallasError("conflict", f"{did} already exists")
                 text = markdown or f"# {title}\n"
                 found = documents.check(text, key, 1, set_())
-                change = {
+                change: dict[str, Any] = {
                     "type": "create_document",
                     "id": did,
                     "data": {
@@ -337,10 +338,14 @@ class DocumentsMixin:
                 if "parent_id" in meta:
                     self._check_parent(tx, doc["kind"], meta["parent_id"])
                 old = doc.get("draft") or {}
-                text = markdown if markdown is not None else old.get("markdown")
-                if text is None:
-                    v = tx.get("document_version", f"{document_id}@{doc['version']}")
-                    text = v["markdown"]
+                if markdown is not None:
+                    text = markdown
+                elif old.get("markdown") is not None:
+                    text = old["markdown"]
+                else:
+                    text = tx.need("document_version", f"{document_id}@{doc['version']}")[
+                        "markdown"
+                    ]
                 found = documents.check(
                     text, doc["key"], doc["next_statement"], set_(doc["retired_statements"])
                 )
@@ -356,7 +361,7 @@ class DocumentsMixin:
                 decides = doc["owner"]
             published = {}
             if doc and doc["version"]:
-                published = tx.get("document_version", f"{change['id']}@{doc['version']}")[
+                published = tx.need("document_version", f"{change['id']}@{doc['version']}")[
                     "statements"
                 ]
             diff = documents.compare(published, found)
@@ -623,7 +628,7 @@ class DocumentsMixin:
                 raise PallasError("invalid_input", "not in the past", "effective_from")
             published = {}
             if doc["version"]:
-                published = tx.get("document_version", f"{document_id}@{doc['version']}")[
+                published = tx.need("document_version", f"{document_id}@{doc['version']}")[
                     "statements"
                 ]
             if retire:
@@ -722,7 +727,7 @@ class DocumentsMixin:
             done = Op(op="put", kind="approval", id=approval_id, data=a | {"state": "committed"})
             old = {}
             if doc["version"]:
-                old = tx.get("document_version", f"{did}@{doc['version']}")["statements"]
+                old = tx.need("document_version", f"{did}@{doc['version']}")["statements"]
 
             if a["shows"]["retire"]:
                 if a["basis"] != _digest({"retire": doc["version"]}):
@@ -863,7 +868,7 @@ class DocumentsMixin:
                         "required_version": pub["ack_version"],
                         "required_since": max(pub["ack_since"], p["unit_since"]),
                         "met": met,
-                        "met_since": ack["on"] if met else None,
+                        "met_since": ack["on"] if ack and met else None,
                         "accepted_version": ack["version"] if ack else None,
                     }
                 )
@@ -908,8 +913,8 @@ class DocumentsMixin:
                 did = row["document_id"]
                 doc = self._doc(r, did)
                 last = row["accepted_version"] or 0
-                before = r.get("document_version", f"{did}@{last}")["statements"] if last else {}
-                now = r.get("document_version", f"{did}@{doc['version']}")["statements"]
+                before = r.need("document_version", f"{did}@{last}")["statements"] if last else {}
+                now = r.need("document_version", f"{did}@{doc['version']}")["statements"]
                 diff = documents.compare(before, now)
                 items.append(
                     {
@@ -1026,7 +1031,9 @@ class DocumentsMixin:
                 side.setdefault(f.get("requirement_id") or f["statement_id"], []).append(m)
 
             # Outside requirements nothing internal answers, or only in part.
-            unmapped, partly, required = [], [], set()
+            unmapped: list[dict[str, Any]] = []
+            partly: list[dict[str, Any]] = []
+            required: set[str] = set()
             for sid, source in r.list("source"):
                 if document_id or (source_id and sid != source_id):
                     continue
@@ -1053,7 +1060,7 @@ class DocumentsMixin:
                     continue
                 if source_id:
                     continue
-                v = r.get("document_version", f"{did}@{doc['version']}")
+                v = r.need("document_version", f"{did}@{doc['version']}")
                 for stm, text in v["statements"].items():
                     found = by_statement.get(stm, [])
                     here = {
@@ -1063,7 +1070,7 @@ class DocumentsMixin:
                     }
                     if not found:
                         statements_unmapped.append(here | {"text": text})
-                    current = self._statement(r, stm)["version"]
+                    current = (self._statement(r, stm) or {}).get("version", 0)
                     for m in found:
                         if m.get("statement_version", current) < current:
                             reworded.append(
@@ -1172,7 +1179,7 @@ class DocumentsMixin:
         for pid, pub in sorted(pending, key=lambda x: (x[1]["document_id"], x[1]["version"])):
             with self.store.reader() as r:
                 doc = self._doc(r, pub["document_id"])
-                v = r.get("document_version", pid)
+                v = r.need("document_version", pid)
             folder = {"policy": "policies", "standard": "standards"}[doc["kind"]]
             path = Path(folder) / f"{doc['key']}-{slug(doc['title'])}.md"
             header = (
@@ -1182,7 +1189,13 @@ class DocumentsMixin:
                 "     overwritten; propose them in Pallas. -->\n\n"
             )
             (repo / folder).mkdir(exist_ok=True)
-            (repo / path).write_text(header + v["markdown"])
+            # A folder or file in the repository may be a symbolic link,
+            # committed by anyone who can push to it: never written through
+            # to somewhere outside it.
+            target = (repo / path).resolve()
+            if not target.is_relative_to(repo.resolve()):
+                raise PallasError("conflict", f"{path} in {repo} leads outside the repository")
+            target.write_text(header + v["markdown"])
             git("add", str(path))
             git(
                 "commit",

@@ -724,6 +724,31 @@ Both act as the platform from the worker and need the governance function
 from anyone else. Credentials come from the environment, as Nomos's token
 does.
 
+### 8.2 Requests outside Pallas
+
+Every request Pallas makes outward goes through `pallas/httpsafe.py`:
+connectors, the Nomos feed, publishers' pages, the identity provider and
+webhooks. urllib alone follows a redirect with the same headers, wherever
+it leads. Here a redirect from https to anything else is refused, and one
+that leaves the scheme, host and port the request was sent to loses its
+`Authorization`, `Cookie` and `Proxy-Authorization` headers.
+
+A connector also:
+- tries a request again when the service answers 429 or a 5xx, up to four
+  times, waiting as `Retry-After` asks (at most a minute) or 1, 2 and 4
+  seconds;
+- keeps an OAuth token until a minute before it expires (or half its life,
+  for one given for under two minutes), and on a 401 fetches a new one and
+  tries once more;
+- follows a next-page link only on the host the first page came from;
+- takes from a location only what names a document: a Drive file id is
+  letters, digits, `_` and `-`, and a GitHub owner, repository and path
+  hold no `.` or `..` segment, empty segment, backslash or control
+  character, which could reach another endpoint with the token.
+
+The Git publisher resolves each file it writes and refuses one that a
+symbolic link in the repository leads outside it.
+
 ## 9. Agents
 
 ### 9.1 Runtime

@@ -9,13 +9,14 @@ from typing import Any
 from . import catalog, ingest
 from .authority import DECIDED_BY_GOVERNANCE, GOVERNANCE
 from .catalog import Licence
+from .mixin import Mixin
 from .model import Op, PallasError, Principal
 from .store import Reader, Transaction
 
 VERBATIM = 0.9  # the least of a requirement's wording that must be the publisher's
 
 
-class IngestMixin:
+class IngestMixin(Mixin):
     """The part of the service that deals in sources read as text."""
 
     def start_text_ingest(
@@ -87,9 +88,9 @@ class IngestMixin:
     def _section(
         self, r: Reader, job: dict[str, Any]
     ) -> tuple[dict[str, Any], dict[str, int], str]:
-        record = r.get("ingest", job["context"]["ingest_id"])
+        record = r.need("ingest", job["context"]["ingest_id"])
         section = record["sections"][job["context"]["section"]]
-        pages = json.loads(self.store.get_material(record["material"]))
+        pages = json.loads(self.store.material(record["material"]))
         return record, section, ingest.section_text(pages, section)
 
     def _view_ingest(self, r: Reader, job: dict[str, Any]) -> dict[str, Any]:
@@ -217,7 +218,7 @@ class IngestMixin:
         change. The first section accepted makes the source."""
         if change["type"] != "add_requirements":
             return None
-        record = tx.get("ingest", change["ingest_id"])
+        record = tx.need("ingest", change["ingest_id"])
         src, meta = record["source_id"], record["source"]
         keep = meta["licence"]["store_text"]
         source = tx.get("source", src) or {

@@ -380,3 +380,21 @@ def test_a_managed_run_needs_the_agents_to_exist_and_can_run_uncapped(ready, job
         ready, client=FakePlatform(), lock_path=str(tmp_path / "none.json")
     ).run(job, load_definition("mapping"))
     assert "pallas agents sync" in missing.detail
+
+
+def test_the_tools_run_from_inside_an_event_loop_too(ready, job):
+    """Issue #33: asyncio.run refuses to start inside a running loop, so a
+    runner driven from async code failed on its first tool."""
+    import asyncio
+
+    ready.start_job(job)
+    box = ToolBox(ready, ready.principal_for_job(job))
+
+    async def from_async_code():
+        plain = box.definitions()  # the synchronous form, called inside a loop
+        text, failed = box.call("get_job", {})
+        native = await box.adefinitions()
+        return plain, native, text, failed
+
+    plain, native, text, failed = asyncio.run(from_async_code())
+    assert plain == native and not failed and json.loads(text)["role"] == "mapping"

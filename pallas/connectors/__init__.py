@@ -23,6 +23,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from .. import httpsafe
 from ..model import PallasError
 
 TIMEOUT = 60.0
@@ -52,7 +53,7 @@ def urllib_transport(
 ) -> Response:
     request = urllib.request.Request(url, data=body, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT) as r:  # noqa: S310 - https from config
+        with httpsafe.urlopen(request, timeout=TIMEOUT) as r:
             return Response(r.status, r.read(), _headers(r.headers))
     except urllib.error.HTTPError as e:
         return Response(e.code, e.read(), _headers(e.headers))
@@ -71,12 +72,45 @@ def _host(url: str) -> str:
     return urllib.parse.urlsplit(url).netloc
 
 
+def next_page(first: str, link: str | None) -> str | None:
+    """The next page's address a service gave, if it is on the host the
+    first page came from: a link elsewhere would be sent the credential."""
+    if link and httpsafe.origin(urllib.parse.urljoin(first, link)) != httpsafe.origin(first):
+        raise PallasError("unavailable", f"{_host(first)} gave a next page on another host")
+    return link and urllib.parse.urljoin(first, link)
+
+
+RETRIED = (429, 500, 502, 503, 504)
+ATTEMPTS = 4  # the first and three more
+BACKOFF = 1.0  # seconds before the first retry, doubling
+MAX_WAIT = 60.0  # the longest a Retry-After is honoured
+
+
+def _wait(r: Response, attempt: int) -> float:
+    """How long to wait before trying again: what the service asked for in
+    Retry-After, if it said in seconds, or else 1, 2, 4 seconds."""
+    said = r.headers.get("retry-after", "").strip()
+    if said.isdigit():
+        return min(float(said), MAX_WAIT)
+    return BACKOFF * 2**attempt
+
+
 class Http:
     """Requests to one service: JSON in and out, and an error Pallas can
-    report when the service refuses."""
+    report when the service refuses.
 
-    def __init__(self, transport: Transport | None = None):
+    A request the service answers with 429 or a 5xx is tried again, up to
+    ATTEMPTS times, waiting between as it asks. One sent with a `token` is
+    sent again once with a new token if the service answers 401, as it
+    does for a token revoked or expired early."""
+
+    def __init__(
+        self,
+        transport: Transport | None = None,
+        sleep: Callable[[float], None] = time.sleep,
+    ):
         self.transport = transport or urllib_transport
+        self.sleep = sleep
 
     def request(
         self,
@@ -85,16 +119,48 @@ class Http:
         headers: dict[str, str] | None = None,
         body: bytes | None = None,
         missing_ok: bool = False,
+        token: Callable[[], str] | None = None,
     ) -> Response | None:
-        r = self.transport(method, url, dict(headers or {}), body)
+        r = self._send(method, url, headers, body, token)
+        if r.status == 401 and isinstance(token, Token):
+            token.invalidate()
+            r = self._send(method, url, headers, body, token)
         if missing_ok and r.status in (404, 410):
             return None
         if r.status >= 400:
             raise PallasError("unavailable", f"{_host(url)} answered {r.status}: {_said(r)}")
         return r
 
+    def _send(
+        self,
+        method: str,
+        url: str,
+        headers: dict[str, str] | None,
+        body: bytes | None,
+        token: Callable[[], str] | None,
+    ) -> Response:
+        for attempt in range(ATTEMPTS):
+            sent = dict(headers or {})
+            if token is not None:
+                sent["Authorization"] = f"Bearer {token()}"
+            r = self.transport(method, url, sent, body)
+            if r.status not in RETRIED or attempt == ATTEMPTS - 1:
+                return r
+            self.sleep(_wait(r, attempt))
+        raise AssertionError("unreachable")
+
     def get(self, url: str, headers: dict[str, str] | None = None, **kw: Any) -> Response | None:
         return self.request("GET", url, headers, **kw)
+
+    def get_ok(self, url: str, headers: dict[str, str] | None = None, **kw: Any) -> Response:
+        """GET what must be there: a 404 is an error, not None."""
+        r = self.request("GET", url, headers, **kw)
+        assert r is not None  # only missing_ok gives None
+        return r
+
+    def get_json(self, url: str, headers: dict[str, str] | None = None, **kw: Any) -> Any:
+        """GET what must be there, as JSON."""
+        return self.get_ok(url, headers, **kw).json()
 
     def form(self, url: str, fields: dict[str, str]) -> dict[str, Any]:
         """POST a form, as token endpoints take, and read the JSON answer."""
@@ -136,8 +202,15 @@ class Token:
             if not answer.get("access_token"):
                 raise PallasError("unavailable", "the token endpoint gave no access token")
             self._token = answer["access_token"]
-            self._until = self._clock() + int(answer.get("expires_in", 3600)) - 60
+            # A minute early, and never later than half its life, so that a
+            # token given for less than two minutes is not used past its end.
+            life = int(answer.get("expires_in", 3600))
+            self._until = self._clock() + (life - 60 if life > 120 else life / 2)
         return self._token
+
+    def invalidate(self) -> None:
+        """Fetch a new token next time: the service refused this one."""
+        self._token = None
 
 
 def entra_token(
@@ -176,6 +249,8 @@ def google_token(
     import jwt
 
     uri = key.get("token_uri") or "https://oauth2.googleapis.com/token"
+    if not uri.startswith("https://"):
+        raise PallasError("invalid_input", "the service account key's token_uri is not https")
     for name in ("client_email", "private_key"):
         if not key.get(name):
             raise PallasError("invalid_input", f"the service account key has no {name}", name)

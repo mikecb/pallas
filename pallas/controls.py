@@ -10,6 +10,7 @@ from . import authority, documents
 from .authority import DECIDED_BY_GOVERNANCE, GOVERNANCE
 from .catalog import slug
 from .crosswalks import Crosswalk, Relationship, norm_ref
+from .mixin import Mixin
 from .model import Op, PallasError, Principal
 from .scoping import words
 from .store import Reader, Transaction, new_id
@@ -102,7 +103,7 @@ def describe_change(change: dict[str, Any]) -> str:
     return kind
 
 
-class ControlsMixin:
+class ControlsMixin(Mixin):
     """The part of the service that deals in controls and mappings."""
 
     # --- reading -----------------------------------------------------------------
@@ -396,6 +397,8 @@ class ControlsMixin:
             if done := tx.entry_for_key(principal.id, idempotency_key):
                 return done.payload["result"]
 
+            change: dict[str, Any]
+            extra: dict[str, Any]
             if mapping_id_to_remove:
                 old = tx.get("mapping", mapping_id_to_remove)
                 if old is None:
@@ -416,6 +419,8 @@ class ControlsMixin:
                         "one requirement or one statement, and a common control, are needed",
                         "from",
                     )
+                source_id = requirement_id or statement_id
+                assert source_id is not None  # exactly one, checked above
                 subs = sub_control_ids or []
                 for sid in subs:
                     sub = tx.get("sub_control", sid)
@@ -425,7 +430,7 @@ class ControlsMixin:
                             f"{sid} is not a sub-control of {common_control_id}",
                             "sub_control_ids",
                         )
-                mid = mapping_id(requirement_id or statement_id, common_control_id)
+                mid = mapping_id(source_id, common_control_id)
                 change = {
                     "type": "set_mapping",
                     "mapping_id": mid,
@@ -466,7 +471,7 @@ class ControlsMixin:
                     "what systems are expected to meet."
                 )
             else:
-                q = tx.get("requirement", requirement_id)
+                q = tx.get("requirement", requirement_id) if requirement_id else None
                 if q is None:
                     raise PallasError("not_found", f"no requirement {requirement_id}")
                 source = tx.get("source", q["source_id"]) or {}
@@ -520,6 +525,8 @@ class ControlsMixin:
                 return done.payload["result"]
             self._within_job(tx, principal, "propose_control", None)
             cc: dict[str, Any] | None = None
+            normal: dict[str, Any]
+            extra: dict[str, Any]
             if kind == "add_common_control":
                 name = self._text(change.get("name", ""), "name")
                 cid = f"cc_{slug(change.get('id') or name)}"
@@ -675,7 +682,8 @@ class ControlsMixin:
             ops = [
                 op.model_copy(
                     update={
-                        "data": op.data | {"decided_by": principal.id, "proposal_id": proposal_id}
+                        "data": (op.data or {})
+                        | {"decided_by": principal.id, "proposal_id": proposal_id}
                     }
                 )
                 if op.op == "put" and op.kind in DECIDED_NORMS
@@ -944,9 +952,7 @@ class ControlsMixin:
                 q = {"title": None, "text": found["text"]}
                 key = "statement_id"
             else:
-                q = r.get("requirement", item_id)
-                if q is None:
-                    raise PallasError("not_found", f"no requirement {item_id}")
+                q = r.need("requirement", item_id)
                 key = "requirement_id"
             mapped = {
                 m["common_control_id"]: {"mapping_id": mid, "relationship": m["relationship"]}

@@ -3,11 +3,11 @@ tells it to, through the same server a real agent is given."""
 
 from __future__ import annotations
 
-import asyncio
 import json
 from collections.abc import Callable
 
 from pallas.agents import AgentDefinition, Outcome
+from pallas.agents.runners import run_sync
 from pallas.service import Service
 from pallas.tools import build_server
 
@@ -25,7 +25,7 @@ class ScriptedRunner:
             async def go():
                 return await server.call_tool(name, args)
 
-            result = asyncio.run(go())
+            result = run_sync(go)
             content = result[0] if isinstance(result, tuple) else result
             content = getattr(content, "content", content)
             return json.loads(content[0].text)

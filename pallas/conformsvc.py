@@ -20,6 +20,7 @@ from typing import Any
 
 from . import documents
 from .authority import GOVERNANCE
+from .mixin import Mixin
 from .model import Op, PallasError, Principal
 from .store import Reader
 
@@ -28,7 +29,7 @@ STATUSES = ("addressed", "not_addressed", "contradicted")
 MAX_NOTE = 2000
 
 
-class ConformanceMixin:
+class ConformanceMixin(Mixin):
     """Jobs for the Conformance agent, and what waits on an owner."""
 
     def queue_conformance_jobs(self, principal: Principal) -> dict[str, Any]:
@@ -42,9 +43,13 @@ class ConformanceMixin:
                 if j["status"] in ("queued", "running")
             }
             todo = []
-            for did, d in sorted(r.list("document", where={"state": "indexed"})):
+            indexed = sorted(r.list("document", where={"state": "indexed"}))
+            parents = r.get_many(
+                "document", [d["parent_id"] for _, d in indexed if d.get("parent_id")]
+            )
+            for did, d in indexed:
                 read = d.get("last_read") or {}
-                parent = r.get("document", d["parent_id"]) if d.get("parent_id") else None
+                parent = parents.get(d["parent_id"]) if d.get("parent_id") else None
                 if not read.get("sha256") or read.get("missing_since") or did in busy:
                     continue
                 if parent is None or not parent["version"]:
@@ -69,9 +74,9 @@ class ConformanceMixin:
     @staticmethod
     def _standard_above(r: Reader, doc: dict[str, Any]) -> dict[str, Any]:
         sid = doc["parent_id"]
-        std = r.get("document", sid)
-        v = r.get("document_version", f"{sid}@{std['version']}")
-        above = r.get("document", std["parent_id"]) if std.get("parent_id") else None
+        std = r.need("document", sid)
+        v = r.need("document_version", f"{sid}@{std['version']}")
+        above = r.need("document", std["parent_id"]) if std.get("parent_id") else None
         return {
             "document_id": sid,
             "kind": std["kind"],

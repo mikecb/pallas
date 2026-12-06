@@ -141,7 +141,7 @@ def agent_mappings(service: Service, job_id: str | None = None) -> dict[str, dic
         for _, m in r.list("mapping"):
             if m["origin"]["kind"] != "agent":
                 continue
-            q = r.get("requirement", m["from"]["requirement_id"])
+            q = r.need("requirement", m["from"]["requirement_id"])
             out.setdefault(q["ref"], {})[m["common_control_id"]] = m["relationship"]
     return out
 
@@ -218,7 +218,7 @@ def _score_review(service: Service, scenario: dict[str, Any], job_id: str) -> li
         [(did, doc)] = [
             (i, d) for i, d in r.list("document") if d["key"] == scenario["document"]["key"]
         ]
-        published = r.get("document_version", f"{did}@{doc['version']}")["statements"]
+        published = r.need("document_version", f"{did}@{doc['version']}")["statements"]
         drafts = [
             p["change"]["draft"]["markdown"]
             for _, p in r.list("proposal")
@@ -477,7 +477,7 @@ def _score_impact(service: Service, scenario: dict[str, Any], job_id: str) -> li
             if not rid.startswith("req_eval_2_") or m["relationship"] == "no_relationship":
                 continue
             side = carried if m["origin"]["kind"] == "carried" else made
-            side.setdefault(r.get("requirement", rid)["ref"], set()).add(m["common_control_id"])
+            side.setdefault(r.need("requirement", rid)["ref"], set()).add(m["common_control_id"])
         drafts = [
             p["change"]["draft"]["markdown"]
             for _, p in r.list("proposal")
@@ -488,7 +488,7 @@ def _score_impact(service: Service, scenario: dict[str, Any], job_id: str) -> li
             [(did, doc)] = [
                 (i, d) for i, d in r.list("document") if d["key"] == scenario["document"]["key"]
             ]
-            published = r.get("document_version", f"{did}@{doc['version']}")["statements"]
+            published = r.need("document_version", f"{did}@{doc['version']}")["statements"]
     checks: list[Check] = []
     for ref, cids in want.get("carried", {}).items():
         checks.append((f"{ref} was carried over by code", carried.get(ref) == set(cids)))
@@ -827,7 +827,7 @@ def _build_audit(service: Service, scenario: dict[str, Any]) -> str:
     for doc in scenario.get("document", []):
         did = publish_document(service, doc)
         with service.store.reader() as r:
-            stms = r.get("document_version", f"{did}@1")["statements"]
+            stms = r.need("document_version", f"{did}@1")["statements"]
         _put(
             service,
             [
@@ -931,9 +931,9 @@ def _score_conformance(service: Service, scenario: dict[str, Any], job_id: str) 
     want = scenario["expect"]
     with service.store.reader() as r:
         [doc] = [d for _, d in r.list("document", where={"state": "indexed"})]
-        std = r.get("document", doc["parent_id"])
+        std = r.need("document", doc["parent_id"])
         order = sorted(
-            r.get("document_version", f"{doc['parent_id']}@{std['version']}")["statements"]
+            r.need("document_version", f"{doc['parent_id']}@{std['version']}")["statements"]
         )
     found = doc.get("conformance")
     checks: list[Check] = [("a finding was recorded", found is not None)]
@@ -965,7 +965,7 @@ def score(service: Service, scenario: dict[str, Any], job_id: str) -> dict[str, 
     """Compare what the agent left with what the scenario expects. Each
     expectation is one check; the score is the share that hold."""
     with service.store.reader() as r:
-        job = r.get("job", job_id)
+        job = r.need("job", job_id)
     checks: list[Check] = [("the job was completed", job["status"] == "completed")]
     checks += ROLES[scenario["role"]][1](service, scenario, job_id)
     failed = [name for name, ok in checks if not ok]
@@ -1032,7 +1032,12 @@ def crosswalk_eval(
     NIST did not list is not thereby wrong."""
     service = Service(store)
     service.bootstrap(EVAL, EVAL.id)
-    common = {"publisher": "NIST", "licence": PUBLIC, "origin": "eval", "rationale": "eval"}
+    common: dict[str, Any] = {
+        "publisher": "NIST",
+        "licence": PUBLIC,
+        "origin": "eval",
+        "rationale": "eval",
+    }
     sp = service.import_oscal_catalog(
         EVAL,
         (oscal_dir / "NIST_SP-800-53_rev5_catalog.json").read_bytes(),

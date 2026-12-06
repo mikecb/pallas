@@ -10,6 +10,7 @@ record ops it made."""
 
 from __future__ import annotations
 
+import builtins
 import hashlib
 import json
 import uuid
@@ -42,13 +43,14 @@ def new_id(prefix: str) -> str:
 def _apply(cur, op: Op, seq: int, at: datetime) -> None:
     """Make one op true as of recorded time `at`. Used live and on rebuild, so
     the two cannot differ."""
-    if op.end is not None and op.end <= op.start:
+    start = op.start if op.start is not None else at
+    if op.end is not None and op.end <= start:
         raise PallasError("invalid_input", "a record must end after it starts", "end")
     cur.execute(
         "SELECT rid, data, lower(effective), upper(effective), lower(recorded) FROM record"
         " WHERE kind = %s AND id = %s AND upper_inf(recorded)"
         " AND effective && tstzrange(%s, %s) ORDER BY lower(effective) FOR UPDATE",
-        (op.kind, op.id, op.start, op.end),
+        (op.kind, op.id, start, op.end),
     )
     replaced = cur.fetchall()
     # A version written earlier in this same entry was never held for any
@@ -66,12 +68,12 @@ def _apply(cur, op: Op, seq: int, at: datetime) -> None:
     keep: list[tuple[dict, datetime, datetime | None]] = []
     for _, data, lo, hi, _ in replaced:
         # What the old version still says outside the span being rewritten.
-        if lo < op.start:
-            keep.append((data, lo, op.start))
+        if lo < start:
+            keep.append((data, lo, start))
         if op.end is not None and (hi is None or hi > op.end):
             keep.append((data, op.end, hi))
     if op.op == "put":
-        keep.append((op.data or {}, op.start, op.end))
+        keep.append((op.data or {}, start, op.end))
     for data, lo, hi in keep:
         cur.execute(
             "INSERT INTO record (kind, id, data, effective, recorded, seq)"
@@ -120,6 +122,25 @@ def _version(row) -> Version:
     )
 
 
+def _filters(
+    sql: str,
+    params: list[Any],
+    where: dict[str, Any] | None,
+    ids: list[str] | None,
+    any_of: dict[str, list[str]] | None,
+) -> tuple[str, list[Any]]:
+    if where:
+        sql += " AND data @> %s"
+        params.append(Jsonb(where))
+    if ids is not None:
+        sql += " AND id = ANY(%s)"
+        params.append(list(ids))
+    for field, values in (any_of or {}).items():
+        sql += " AND data->>%s = ANY(%s)"
+        params += [field, list(values)]
+    return sql, params
+
+
 class Reader:
     """Reads of the versioned records, inside or outside a transaction.
 
@@ -134,9 +155,11 @@ class Reader:
         """The current date, by the store's clock."""
         return self._clock().date()
 
-    def _when(self, as_of: datetime | None, known_at: datetime | None) -> tuple[str, list]:
+    def _when(
+        self, as_of: datetime | None, known_at: datetime | None
+    ) -> tuple[str, builtins.list[Any]]:
         sql = " AND effective @> %s::timestamptz"
-        args: list[Any] = [as_of or known_at or self._clock()]
+        args: builtins.list[Any] = [as_of or known_at or self._clock()]
         if known_at is None:
             sql += " AND upper_inf(recorded)"
         else:
@@ -159,6 +182,21 @@ class Reader:
         row = self._cur.fetchone()
         return row[0] if row else None
 
+    def need(
+        self,
+        kind: str,
+        id: str,
+        *,
+        as_of: datetime | None = None,
+        known_at: datetime | None = None,
+    ) -> dict[str, Any]:
+        """As `get`, for a record that must be there: one that is not is
+        refused as not found, not passed on as None."""
+        found = self.get(kind, id, as_of=as_of, known_at=known_at)
+        if found is None:
+            raise PallasError("not_found", f"no {kind} {id}")
+        return found
+
     def list(
         self,
         kind: str,
@@ -167,14 +205,16 @@ class Reader:
         as_of: datetime | None = None,
         known_at: datetime | None = None,
         order_by: str = "id",
-    ) -> list[tuple[str, dict[str, Any]]]:
-        """Every record of a kind whose data contains `where`, as (id, data)."""
+        ids: builtins.list[str] | None = None,
+        any_of: dict[str, builtins.list[str]] | None = None,
+    ) -> builtins.list[tuple[str, dict[str, Any]]]:
+        """Every record of a kind whose data contains `where`, as (id, data).
+        `ids` keeps only those ids; `any_of` only those whose top-level
+        field is one of the values given. Each is one query, however many."""
         when, args = self._when(as_of, known_at)
         sql = f"SELECT id, data FROM record WHERE kind = %s{when}"
-        params: list[Any] = [kind, *args]
-        if where:
-            sql += " AND data @> %s"
-            params.append(Jsonb(where))
+        params: builtins.list[Any] = [kind, *args]
+        sql, params = _filters(sql, params, where, ids, any_of)
         order = "id" if order_by == "id" else "data->>%s, id"
         if order_by != "id":
             params.append(order_by)
@@ -188,12 +228,12 @@ class Reader:
         where: dict[str, Any] | None = None,
         as_of: datetime | None = None,
         known_at: datetime | None = None,
-    ) -> list[Version]:
+    ) -> builtins.list[Version]:
         """As `list`, but each record with its row: the ledger position that
         wrote it is what a feed calls `since_cursor`."""
         when, args = self._when(as_of, known_at)
         sql = f"SELECT {_VERSION_COLS} FROM record WHERE kind = %s{when}"
-        params: list[Any] = [kind, *args]
+        params: builtins.list[Any] = [kind, *args]
         if where:
             sql += " AND data @> %s"
             params.append(Jsonb(where))
@@ -207,17 +247,16 @@ class Reader:
         end: datetime,
         *,
         where: dict[str, Any] | None = None,
-    ) -> list[Version]:
+        any_of: dict[str, builtins.list[str]] | None = None,
+    ) -> builtins.list[Version]:
         """Every version now believed of a kind that applied at some moment
         in [start, end), oldest first: what held across a period."""
         sql = (
             f"SELECT {_VERSION_COLS} FROM record WHERE kind = %s"
             " AND effective && tstzrange(%s, %s) AND upper_inf(recorded)"
         )
-        params: list[Any] = [kind, start, end]
-        if where:
-            sql += " AND data @> %s"
-            params.append(Jsonb(where))
+        params: builtins.list[Any] = [kind, start, end]
+        sql, params = _filters(sql, params, where, None, any_of)
         self._cur.execute(f"{sql} ORDER BY id, lower(effective)", params)
         return [_version(r) for r in self._cur.fetchall()]
 
@@ -237,7 +276,7 @@ class Reader:
         row = self._cur.fetchone()
         return row and row[0]
 
-    def entries_of(self, types: list[str], after: int, limit: int) -> list[Entry]:
+    def entries_of(self, types: builtins.list[str], after: int, limit: int) -> builtins.list[Entry]:
         """Ledger entries of the given types after a position, in order."""
         self._cur.execute(
             f"SELECT {_ENTRY_COLS} FROM ledger WHERE seq > %s AND type = ANY(%s)"
@@ -246,7 +285,37 @@ class Reader:
         )
         return [_entry(r) for r in self._cur.fetchall()]
 
-    def history(self, kind: str, id: str) -> list[Version]:
+    def get_many(
+        self,
+        kind: str,
+        ids: builtins.list[str],
+        *,
+        as_of: datetime | None = None,
+        known_at: datetime | None = None,
+    ) -> dict[str, dict[str, Any]]:
+        """`get` for many ids in one query: each id held, to its data."""
+        if not ids:
+            return {}
+        return dict(self.list(kind, ids=list(ids), as_of=as_of, known_at=known_at))
+
+    def histories(
+        self, kind: str, ids: builtins.list[str] | None = None
+    ) -> dict[str, builtins.list[Version]]:
+        """`history` for many things of a kind (every one, if `ids` is
+        None) in one query, by id."""
+        sql = f"SELECT {_VERSION_COLS} FROM record WHERE kind = %s"
+        params: builtins.list[Any] = [kind]
+        if ids is not None:
+            sql += " AND id = ANY(%s)"
+            params.append(list(ids))
+        self._cur.execute(f"{sql} ORDER BY id, lower(recorded), lower(effective)", params)
+        out: dict[str, list[Version]] = {}
+        for row in self._cur.fetchall():
+            v = _version(row)
+            out.setdefault(v.id, []).append(v)
+        return out
+
+    def history(self, kind: str, id: str) -> builtins.list[Version]:
         """Every version ever held of one thing, oldest belief first."""
         self._cur.execute(
             f"SELECT {_VERSION_COLS} FROM record WHERE kind = %s AND id = %s"
@@ -263,7 +332,7 @@ class Reader:
         row = self._cur.fetchone()
         return _entry(row) if row else None
 
-    def search_words(self, kind: str, text: str, limit: int) -> list[tuple[str, float]]:
+    def search_words(self, kind: str, text: str, limit: int) -> builtins.list[tuple[str, float]]:
         """The entries of a kind that share the most telling words with `text`."""
         self._cur.execute(
             "WITH q AS (SELECT to_tsquery('english', string_agg(quote_literal(l), ' | ')) AS q"
@@ -276,8 +345,8 @@ class Reader:
         return [(r[0], float(r[1])) for r in self._cur.fetchall()]
 
     def search_similar(
-        self, kind: str, vector: list[float], model: str, limit: int
-    ) -> list[tuple[str, float]]:
+        self, kind: str, vector: builtins.list[float], model: str, limit: int
+    ) -> builtins.list[tuple[str, float]]:
         """The entries of a kind nearest in meaning, by the named model."""
         literal = "[" + ",".join(f"{x:.6f}" for x in vector) + "]"
         self._cur.execute(
@@ -299,7 +368,7 @@ class Transaction(Reader):
         super().__init__(cur, clock)
         cur.execute("SELECT max(recorded_at) FROM ledger")
         self._last: datetime | None = cur.fetchone()[0]
-        self.appended: list[Entry] = []
+        self.appended: builtins.list[Entry] = []
 
     def _now(self) -> datetime:
         # Recorded time never repeats or runs backwards, whatever the clock does,
@@ -317,7 +386,7 @@ class Transaction(Reader):
         rationale: str,
         *,
         payload: dict[str, Any] | None = None,
-        ops: list[Op] | None = None,
+        ops: builtins.list[Op] | None = None,
         idempotency_key: str | None = None,
     ) -> Entry:
         entry = Entry(
@@ -401,12 +470,13 @@ class Store:
         # pgvector's type and operators live in the `ext` schema.
         return psycopg.connect(self._dsn, options="-c search_path=public,ext")
 
-    def migrate(self) -> list[str]:
+    def migrate(self) -> builtins.list[str]:
         """Apply any migration not yet applied, in name order."""
         files = sorted(
-            f for f in resources.files("pallas.migrations").iterdir() if f.name.endswith(".sql")
+            (f for f in resources.files("pallas.migrations").iterdir() if f.name.endswith(".sql")),
+            key=lambda f: f.name,
         )
-        done: list[str] = []
+        done: builtins.list[str] = []
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute("SELECT pg_advisory_xact_lock(%s)", (_LOCK,))
             cur.execute(
@@ -490,10 +560,18 @@ class Store:
             row = conn.execute("SELECT read_at FROM feed_read WHERE name = %s", (name,)).fetchone()
         return row and row[0]
 
-    def entries(self, after: int = 0) -> list[Entry]:
+    def entries(self, after: int = 0) -> builtins.list[Entry]:
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute(f"SELECT {_ENTRY_COLS} FROM ledger WHERE seq > %s ORDER BY seq", (after,))
             return [_entry(r) for r in cur.fetchall()]
+
+    def material(self, digest: str) -> bytes:
+        """As `get_material`, for material a record names, which is never
+        removed: missing, it is refused as not found."""
+        found = self.get_material(digest)
+        if found is None:
+            raise PallasError("not_found", f"no material {digest}")
+        return found
 
     def get_material(self, digest: str) -> bytes | None:
         with self._connect() as conn, conn.cursor() as cur:
@@ -502,7 +580,7 @@ class Store:
             return bytes(row[0]) if row else None
 
     @staticmethod
-    def _rows(cur) -> list[tuple]:
+    def _rows(cur) -> builtins.list[tuple]:
         cur.execute(
             f"SELECT {_VERSION_COLS} FROM record"
             " ORDER BY kind, id, lower(recorded), lower(effective)"

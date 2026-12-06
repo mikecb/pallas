@@ -11,6 +11,7 @@ import difflib
 import urllib.request
 from html.parser import HTMLParser
 
+from . import httpsafe
 from .model import PallasError
 
 LIMIT = 5_000_000  # bytes; a publisher's page or feed, not a download
@@ -23,7 +24,7 @@ def fetch(url: str) -> bytes:
         raise PallasError("invalid_input", "only https addresses are fetched", "url")
     request = urllib.request.Request(url, headers={"User-Agent": "pallas-watch"})
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310 - https only
+        with httpsafe.urlopen(request, timeout=30) as response:
             return response.read(LIMIT + 1)[:LIMIT]
     except OSError as e:
         raise PallasError("conflict", f"could not fetch {url}: {e}") from e

@@ -14,10 +14,11 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from typing import Any
+from typing import Any, cast
 
 from . import authority, scoping
 from .authority import AUDIT, DECIDED_BY_GOVERNANCE, GOVERNANCE
+from .mixin import Mixin
 from .model import Op, PallasError, Principal
 from .scoping import RESULT
 from .store import Reader, new_id
@@ -51,7 +52,7 @@ def _fact_value(name: str, value: Any) -> Any:
     )
 
 
-class EntitiesMixin:
+class EntitiesMixin(Mixin):
     @staticmethod
     def _entity(r: Reader, entity_id: str) -> dict[str, Any]:
         entity = r.get("entity", entity_id)
@@ -140,7 +141,7 @@ class EntitiesMixin:
                     raise PallasError("invalid_input", "say what is to change")
             if parent_id is not None:
                 self._entity(tx, parent_id)
-                seen, up = {entity_id}, parent_id
+                seen, up = {entity_id}, cast(str | None, parent_id)
                 while up is not None:  # an entity is not its own ancestor
                     if up in seen:
                         raise PallasError("invalid_input", "that would make a loop", "parent_id")

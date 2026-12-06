@@ -233,7 +233,7 @@ def derive(world: World, system_id: str) -> Derived:
 
 
 def _path_key(p: dict[str, Any]) -> tuple:
-    where = p.get("requirement") or p.get("statement")
+    where = p.get("requirement") or p["statement"]
     return (p["via"], where["id"], p["mapping"]["id"])
 
 

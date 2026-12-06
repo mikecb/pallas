@@ -433,6 +433,16 @@ def test_each_approved_version_is_committed_to_git_once(published, tmp_path):
     publish(published, "v2")
     assert published.publish_to_git(agent("gia"), tmp_path)["count"] == 1
     assert "every month" in (tmp_path / one["path"]).read_text()
+
+
+def test_publishing_does_not_write_through_a_link_out_of_the_repository(published, tmp_path):
+    repo, outside = tmp_path / "repo", tmp_path / "outside"
+    outside.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    (repo / "policies").symlink_to(outside, target_is_directory=True)
+    with refused("conflict"):
+        published.publish_to_git(agent("gia"), repo)
+    assert list(outside.iterdir()) == []
     with refused("invalid_input"):
         published.publish_to_git(agent("gia"), tmp_path / "nowhere")
 

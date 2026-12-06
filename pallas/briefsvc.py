@@ -6,13 +6,14 @@ from datetime import timedelta
 from typing import Any
 
 from .authority import GOVERNANCE
+from .mixin import Mixin
 from .model import Op, PallasError, Principal
 from .store import Reader, new_id
 
 SUBJECT, BODY = 120, 1500  # characters: a briefing is read in a minute
 
 
-class BriefingMixin:
+class BriefingMixin(Mixin):
     """The part of the service that writes to people."""
 
     def _waiting(self, person: str) -> dict[str, Any]:
@@ -20,8 +21,10 @@ class BriefingMixin:
         actions = self.list_my_actions(Principal(id=person))
         with self.store.reader() as r:
             today = r.today()
-            for p in actions["proposals_to_decide"]:
-                first = r.history("proposal", p["proposal_id"])[0]
+            proposals = actions["proposals_to_decide"]
+            history = r.histories("proposal", [p["proposal_id"] for p in proposals])
+            for p in proposals:
+                first = history[p["proposal_id"]][0]
                 p["waiting_days"] = (today - first.recorded_from.date()).days
                 # A proposal's reasons were written by an agent or another
                 # person, perhaps from outside text.
@@ -35,7 +38,7 @@ class BriefingMixin:
             self._require_or_platform(r, principal, GOVERNANCE)
             people = {e for e, _ in r.list("person")}
             for _, d in r.list("document"):
-                people |= {d["owner"], d.get("approver")}
+                people |= {x for x in (d["owner"], d.get("approver")) if x}
             people |= {c["owner"] for _, c in r.list("common_control")}
             people |= {g["person"] for _, g in r.list("role_grant")}
             since = (r.today() - timedelta(days=quiet_days)).isoformat()

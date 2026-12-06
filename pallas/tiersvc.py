@@ -12,6 +12,7 @@ from datetime import UTC, date, datetime, time
 from typing import Any
 
 from .authority import GOVERNANCE
+from .mixin import Mixin
 from .model import Op, PallasError, Principal
 
 TIERS = ("tier_1", "tier_2", "tier_3")
@@ -51,7 +52,7 @@ def _plain(value: Any, field: str) -> str:
     return text
 
 
-class TiersMixin:
+class TiersMixin(Mixin):
     """Reading, confirming and changing the tiers, and their feed."""
 
     def list_criticality_tiers(
@@ -151,7 +152,7 @@ class TiersMixin:
                 after = {
                     "tier": t,
                     "rank": i + 1,
-                    "definition": new_defs.get(t) or before["definition"],
+                    "definition": new_defs.get(t) or (before or {})["definition"],
                     "rules": rules
                     if rules is not None
                     else (before["rules"] if before else STARTING_RULES),
@@ -230,7 +231,7 @@ class TiersMixin:
                         "cursor": str(e.seq),
                         "recorded_at": _stamp(e.recorded_at),
                         "op": "changed",
-                        "record": op.data | {"since_cursor": str(e.seq)},
+                        "record": (op.data or {}) | {"since_cursor": str(e.seq)},
                     }
                 )
             last = e.seq

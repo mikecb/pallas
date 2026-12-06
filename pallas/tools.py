@@ -323,7 +323,7 @@ def build_server(
         def run() -> dict:
             if bool(requirement_id) == bool(statement_id):
                 raise PallasError("invalid_input", "one requirement or one statement", "from")
-            return service.find_mapping_candidates(requirement_id or statement_id, limit)
+            return service.find_mapping_candidates(requirement_id or statement_id or "", limit)
 
         return call(run)
 
@@ -1252,7 +1252,8 @@ def build_server(
         return call(lambda: {"items": service.list_jobs(who(), role, status)})
 
     if is_job:
-        if role is None:  # given only to describe a role's tools, with no job to look up
+        if role is None and fixed is not None and fixed.job_id:
+            # The job's role, unless one was given to describe a role's tools.
             with service.store.reader() as r:
                 role = (r.get("job", fixed.job_id) or {}).get("role")
         offered = tools_for_role(role) if role else set()

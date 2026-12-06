@@ -696,3 +696,207 @@ def test_the_urllib_transport_carries_status_headers_and_body():
     with pytest.raises(PallasError) as e:
         urllib_transport("GET", url, {})
     assert e.value.code == "unavailable"
+
+
+# --- hardening (#32) ----------------------------------------------------------------
+
+
+def _server(handler):
+    import threading
+    from http.server import HTTPServer
+
+    server = HTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def test_a_redirect_to_another_host_does_not_carry_the_credential():
+    from http.server import BaseHTTPRequestHandler
+
+    from pallas.connectors import urllib_transport
+
+    seen = []
+
+    class Target(BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append((self.path, self.headers["Authorization"], self.headers["X-Kept"]))
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+        def log_message(self, *a):
+            pass
+
+    target = _server(Target)
+
+    class Redirector(BaseHTTPRequestHandler):
+        def do_GET(self):
+            # To the same server, named differently: another origin.
+            self.send_response(302)
+            self.send_header("Location", f"http://localhost:{target.server_port}/elsewhere")
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    source = _server(Redirector)
+    try:
+        headers = {"Authorization": "Bearer secret", "X-Kept": "yes"}
+        r = urllib_transport("GET", f"http://127.0.0.1:{source.server_port}/start", headers)
+        assert r.status == 200
+        assert seen == [("/elsewhere", None, "yes")]
+        # Within the host it was sent to, it is kept.
+        seen.clear()
+
+        class Inside(BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path == "/a":
+                    self.send_response(301)
+                    self.send_header("Location", "/b")
+                    self.end_headers()
+                    return
+                seen.append((self.path, self.headers["Authorization"], None))
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"{}")
+
+            def log_message(self, *a):
+                pass
+
+        inside = _server(Inside)
+        assert urllib_transport("GET", f"http://127.0.0.1:{inside.server_port}/a", headers).status
+        assert seen == [("/b", "Bearer secret", None)]
+        inside.shutdown()
+        inside.server_close()
+    finally:
+        for s in (source, target):
+            s.shutdown()
+            s.server_close()
+
+
+def test_a_redirect_from_https_to_http_is_refused():
+    import urllib.error
+    import urllib.request
+
+    from pallas.httpsafe import SafeRedirects
+
+    request = urllib.request.Request(
+        "https://api.example.test/x", headers={"Authorization": "Bearer s"}
+    )
+    with pytest.raises(urllib.error.URLError) as e:
+        SafeRedirects().redirect_request(
+            request, None, 302, "Found", {}, "http://api.example.test/x"
+        )
+    assert "https to http" in str(e.value.reason)
+    kept = SafeRedirects().redirect_request(
+        request, None, 302, "Found", {}, "https://api.example.test/y"
+    )
+    assert kept.get_header("Authorization") == "Bearer s"
+    moved = SafeRedirects().redirect_request(
+        request, None, 302, "Found", {}, "https://other.example.test/y"
+    )
+    assert moved.get_header("Authorization") is None
+
+
+def test_a_busy_or_failing_service_is_tried_again_waiting_as_it_asks():
+    answers = iter(
+        [
+            Response(429, b"", {"retry-after": "7"}),
+            Response(503, b""),
+            Response(200, b'{"ok": 1}'),
+        ]
+    )
+    stub = Stub({("GET", "https://x/y"): lambda: next(answers)})
+    waited = []
+    assert Http(stub, sleep=waited.append).get_json("https://x/y") == {"ok": 1}
+    assert waited == [7.0, 2.0] and len(stub.calls) == 3
+
+    # A long Retry-After is capped; after four tries it gives up.
+    stub = Stub({("GET", "https://x/y"): Response(503, b"", {"retry-after": "9999"})})
+    waited.clear()
+    with pytest.raises(PallasError) as e:
+        Http(stub, sleep=waited.append).get("https://x/y")
+    assert "503" in e.value.message
+    assert waited == [60.0, 60.0, 60.0] and len(stub.calls) == 4
+
+    # A refusal other than these is not tried again.
+    stub = Stub({("GET", "https://x/y"): Response(403, b"")})
+    with pytest.raises(PallasError):
+        Http(stub, sleep=waited.append).get("https://x/y")
+    assert len(stub.calls) == 1
+
+
+def test_a_token_the_service_refuses_is_replaced_once():
+    issued = []
+
+    def fetch():
+        issued.append(f"t{len(issued) + 1}")
+        return {"access_token": issued[-1], "expires_in": 3600}
+
+    token = Token(fetch)
+    sent = []
+
+    def answer(method, url, headers, body=None):
+        sent.append(headers["Authorization"])
+        return Response(401 if headers["Authorization"] == "Bearer t1" else 200, b"{}")
+
+    assert Http(answer).get_json("https://x/y", token=token) == {}
+    assert sent == ["Bearer t1", "Bearer t2"]
+    # A service that refuses every token is reported, not asked forever.
+    with pytest.raises(PallasError) as e:
+        Http(lambda *a: Response(401, b"{}")).get("https://x/y", token=token)
+    assert "401" in e.value.message and len(issued) == 3
+
+
+def test_a_token_given_for_a_short_time_is_not_used_past_its_end():
+    now = [0.0]
+    token = Token(lambda: {"access_token": "t", "expires_in": 60}, clock=lambda: now[0])
+    token()
+    assert token._until == 30.0
+
+
+def test_a_next_page_on_another_host_is_not_followed():
+    stub = entra_stub()
+    stub.answers[("GET", GRAPH_FIRST)] = ok(
+        {"value": [], "@odata.nextLink": "https://evil.example/users?$skiptoken=X1"}
+    )
+    with pytest.raises(PallasError) as e:
+        list(dirs.EntraDirectory(constant(), stub).users())
+    assert "another host" in e.value.message
+    assert [c[1] for c in stub.calls] == [GRAPH_FIRST]
+
+
+@pytest.mark.parametrize(
+    "location",
+    [
+        "github:acme/policies/../../../orgs/acme/members",
+        "github:acme/policies/docs/./x.md",
+        "github:acme/policies//x.md",
+        "github:../policies/x.md",
+        "github:acme/policies/a\\..\\b.md",
+        "https://github.com/acme/policies/blob/main/%2e%2e/%2e%2e/user",
+        "https://github.com/acme/policies/blob/main/a%0Ab.md",
+    ],
+)
+def test_a_github_location_cannot_reach_outside_its_repository(location):
+    stub = Stub()
+    with pytest.raises(PallasError) as e:
+        docstores.GitHubStore("t", stub).read(location)
+    assert e.value.code == "invalid_input" and stub.calls == []
+
+
+@pytest.mark.parametrize("location", ["gdrive:../../about", "gdrive:abc/permissions", "gdrive:a?b"])
+def test_a_drive_location_is_only_a_file_id(location):
+    stub = Stub()
+    with pytest.raises(PallasError) as e:
+        docstores.DriveStore(constant(), stub).read(location)
+    assert e.value.code == "invalid_input" and stub.calls == []
+
+
+def test_a_refused_location_is_reported_for_its_document_and_the_rest_are_read(service):
+    bad = index(service, "Sneaky", "github:acme/p/../../user")
+    good = index(service, "Fine", "stub:a")
+    stores = [docstores.GitHubStore("t", Stub()), Store({"stub:a": "Text."})]
+    done = docstores.read_all(service, PLATFORM, stores)
+    assert done["first_read"] == [good]
+    assert "not a path within a repository" in done["failed"][bad]

@@ -22,13 +22,14 @@ from jinja2 import DictLoader, Environment, select_autoescape
 from markdown_it import MarkdownIt
 from markupsafe import Markup
 from starlette.applications import Starlette
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware import Middleware
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, RedirectResponse, Response
 from starlette.routing import Route
 
-from . import oscalexport
+from . import httpsafe, oscalexport
 from .auth import AuthError, OidcSettings, OidcVerifier
 from .authority import FEED_READERS, GOVERNANCE, roles
 from .model import PallasError, Principal
@@ -284,7 +285,7 @@ def exchange_code(token_endpoint: str, fields: dict) -> dict:
     request = urllib.request.Request(
         token_endpoint, data=data, headers={"Accept": "application/json"}
     )
-    with urllib.request.urlopen(request, timeout=10) as response:  # noqa: S310 - the provider's own
+    with httpsafe.urlopen(request, timeout=10) as response:
         return json.load(response)
 
 
@@ -367,7 +368,11 @@ def create_app(
     def signed_in(handler, guests: bool = False):
         """For a signed-in person. An auditor from outside the company is
         let through only to what `guests` says is theirs: the download of
-        an audit they may read. Everything else shows them their audits."""
+        an audit they may read. Everything else shows them their audits.
+
+        Handlers are plain functions. They read the record, which waits on
+        the database, so they run on a worker thread: never on the event
+        loop that every request shares."""
 
         async def wrapped(request: Request):
             session = unseal(request.cookies.get(SESSION_COOKIE))
@@ -377,23 +382,28 @@ def create_app(
             request.state.session = session
             # Signed in themselves, in this browser: a person, not an agent.
             request.state.who = Principal(id=session["sub"], human=True)
-            if service.is_guest(request.state.who):
-                # An auditor from outside reads their audit through its tools,
-                # or downloads it; they are offered no other page of ours.
-                request.state.guest = True
-                if not guests:
-                    return page(
-                        request,
-                        "guest.html",
-                        403,
-                        title="Your audits",
-                        audits=service.list_audits(request.state.who),
-                    )
-            try:
-                return await handler(request)
-            except PallasError as e:
-                status = 404 if e.code == "not_found" else 400
-                return message(request, "That could not be done", e.message, status)
+            form = await request.form() if getattr(handler, "takes_form", False) else None
+
+            def run():
+                if service.is_guest(request.state.who):
+                    # An auditor from outside reads their audit through its
+                    # tools, or downloads it; they are offered no other page.
+                    request.state.guest = True
+                    if not guests:
+                        return page(
+                            request,
+                            "guest.html",
+                            403,
+                            title="Your audits",
+                            audits=service.list_audits(request.state.who),
+                        )
+                try:
+                    return handler(request) if form is None else handler(request, form)
+                except PallasError as e:
+                    status = 404 if e.code == "not_found" else 400
+                    return message(request, "That could not be done", e.message, status)
+
+            return await run_in_threadpool(run)
 
         return wrapped
 
@@ -401,10 +411,8 @@ def create_app(
         """A form sent from this site by a signed-in person; for approving,
         one who signed in just now."""
 
-        @signed_in
-        async def wrapped(request: Request):
+        def wrapped(request: Request, form):
             session = request.state.session
-            form = await request.form()
             if not hmac.compare_digest(str(form.get("csrf", "")), session["csrf"]):
                 return message(
                     request,
@@ -414,15 +422,21 @@ def create_app(
                 )
             if fresh and clock() - session["auth_time"] > FRESH_SECONDS:
                 return RedirectResponse(f"/login?fresh=1&next={back}", status_code=303)
-            to, done = await handler(request, form)
+            to, done = handler(request, form)
             return RedirectResponse(f"{to}?done={urllib.parse.quote(done)}", status_code=303)
 
-        return wrapped
+        wrapped.takes_form = True  # type: ignore[attr-defined]
+        return signed_in(wrapped)
 
     # --- sign-in ---
 
-    async def login(request: Request):
-        config = verifier.config()
+    def login(request: Request):
+        # A plain function: Starlette runs it on a worker thread, so reading
+        # the provider's configuration never holds up the event loop.
+        try:
+            config = verifier.config()
+        except AuthError as e:
+            return message(request, "Sign-in is unavailable", str(e), 502)
         fresh = request.query_params.get("fresh") == "1"
         state, nonce = (secrets.token_urlsafe(24) for _ in range(2))
         # A PKCE verifier must be 43 to 128 characters (RFC 7636 4.1); providers refuse shorter.
@@ -449,7 +463,7 @@ def create_app(
         )
         return response
 
-    async def callback(request: Request):
+    def callback(request: Request):
         pending = unseal(request.cookies.get(LOGIN_COOKIE))
         if pending is None or not hmac.compare_digest(
             pending["state"], request.query_params.get("state", "")
@@ -503,7 +517,7 @@ def create_app(
         response.delete_cookie(LOGIN_COOKIE, path="/")
         return response
 
-    async def logout(request: Request):
+    def logout(request: Request):
         response = RedirectResponse("/login", status_code=303)
         response.delete_cookie(SESSION_COOKIE, path="/")
         return response
@@ -511,7 +525,7 @@ def create_app(
     # --- pages ---
 
     @signed_in
-    async def home(request: Request):
+    def home(request: Request):
         return page(
             request,
             "home.html",
@@ -520,12 +534,12 @@ def create_app(
         )
 
     @signed_in
-    async def documents(request: Request):
+    def documents(request: Request):
         listed = [d for d in service.list_documents() if d["state"] != "draft"]
         return page(request, "documents.html", title="Documents", documents=listed)
 
     @signed_in
-    async def document(request: Request):
+    def document(request: Request):
         who = request.state.who
         d = service.get_document(request.path_params["document_id"])
         asks = service.list_my_acknowledgements(who)["items"]
@@ -533,7 +547,7 @@ def create_app(
         body = Markup(markdown.render(d["text"]["markdown"])) if d.get("text") else ""  # noqa: S704 - html is off
         return page(request, "document.html", title=d["title"], d=d, ask=ask, body=body)
 
-    async def accept(request: Request, form):
+    def accept(request: Request, form):
         did = request.path_params["document_id"]
         shown = service.get_document(did)
         # They accept the version the page showed them, not one published since.
@@ -551,7 +565,7 @@ def create_app(
         return out
 
     @signed_in
-    async def approvals(request: Request):
+    def approvals(request: Request):
         return page(
             request,
             "approvals.html",
@@ -591,7 +605,7 @@ def create_app(
         return out
 
     @signed_in
-    async def audits(request: Request):
+    def audits(request: Request):
         who = request.state.who
         with service.store.reader() as r:
             governs = GOVERNANCE in roles(r, who.id)
@@ -613,7 +627,7 @@ def create_app(
         ]
         return page(request, "audits.html", title="Audits", audits=listed, governs=governs)
 
-    async def audit_package(request: Request):
+    def audit_package(request: Request):
         """The package as a zip, for staff and for the audit's own auditors."""
         bundle = service.get_audit_bundle(
             request.state.who,
@@ -627,7 +641,7 @@ def create_app(
             | {"Content-Disposition": f'attachment; filename="{bundle["filename"]}"'},
         )
 
-    async def decide_audit(request: Request, form):
+    def decide_audit(request: Request, form):
         aid = request.path_params["audit_id"]
         decision = form.get("decision")
         if decision == "approve":
@@ -639,7 +653,7 @@ def create_app(
         service.decline_audit(request.state.who, aid)
         return "/approvals", "Declined. The audit was not opened."
 
-    async def decide(request: Request, form):
+    def decide(request: Request, form):
         aid = request.path_params["approval_id"]
         if form.get("decision") == "approve":
             out = service.commit_approval(request.state.who, aid)
@@ -647,7 +661,7 @@ def create_app(
         service.decline_approval(request.state.who, aid)
         return "/approvals", "Declined. The draft is as it was."
 
-    async def decide_entity(request: Request, form):
+    def decide_entity(request: Request, form):
         cid = request.path_params["change_id"]
         if form.get("decision") == "approve":
             out = service.commit_entity_change(request.state.who, cid)
@@ -655,7 +669,7 @@ def create_app(
         service.decline_entity_change(request.state.who, cid)
         return "/approvals", "Declined. The entity is as it was."
 
-    async def decide_adoption(request: Request, form):
+    def decide_adoption(request: Request, form):
         aid = request.path_params["adoption_id"]
         if form.get("decision") == "approve":
             out = service.commit_source_adoption(request.state.who, aid)
@@ -663,7 +677,7 @@ def create_app(
         service.decline_source_adoption(request.state.who, aid)
         return "/approvals", "Declined. The source is as it was."
 
-    async def decide_exception(request: Request, form):
+    def decide_exception(request: Request, form):
         did = request.path_params["decision_id"]
         if form.get("decision") == "approve":
             out = service.commit_exception_decision(request.state.who, did)
@@ -672,13 +686,13 @@ def create_app(
         return "/approvals", "Declined. The exception is as it was."
 
     @signed_in
-    async def tiers(request: Request):
+    def tiers(request: Request):
         with service.store.reader() as r:
             governs = GOVERNANCE in roles(r, request.state.who.id)
         t = service.list_criticality_tiers()
         return page(request, "tiers.html", title="Criticality tiers", t=t, governs=governs)
 
-    async def set_tiers(request: Request, form):
+    def set_tiers(request: Request, form):
         now = service.list_criticality_tiers()
         held, confirmed = {x["tier"]: x for x in now["tiers"]}, now["confirmed"]
         definitions = {
@@ -687,7 +701,9 @@ def create_app(
             if (text := " ".join(str(form.get(t, "")).split()))
             and (not confirmed or text != held[t]["definition"])
         }
-        rules = [x.strip() for x in str(form.get("rules", "")).splitlines() if x.strip()]
+        rules: list[str] | None = [
+            x.strip() for x in str(form.get("rules", "")).splitlines() if x.strip()
+        ]
         if confirmed and rules == held["tier_1"]["rules"]:
             rules = None
         body = json.dumps([definitions, rules, form.get("effective_from")], sort_keys=True)
@@ -702,7 +718,7 @@ def create_app(
         changed = ", ".join(f"{c['tier']} v{c['version']}" for c in out["changed"])
         return "/tiers", f"Done: {changed}, in force from {out['effective_from']}."
 
-    async def stylesheet(request: Request):
+    def stylesheet(request: Request):
         return Response(CSS, media_type="text/css", headers={"Cache-Control": "max-age=3600"})
 
     # --- feeds ---
@@ -743,7 +759,7 @@ def create_app(
             raise PallasError("invalid_input", "an ISO 8601 date or time", name) from None
         return at if at.tzinfo else at.replace(tzinfo=UTC)
 
-    async def feed_snapshot(request: Request):
+    def feed_snapshot(request: Request):
         """A feed's snapshot as JSON Lines (FEEDS 1)."""
         if refused := feed_reader(request):
             return refused
@@ -757,7 +773,7 @@ def create_app(
         except PallasError as e:
             return Response(f"{e.field}: {e.message}\n", status_code=400)
 
-    async def feed_changes(request: Request):
+    def feed_changes(request: Request):
         """A feed's changes after a cursor as JSON Lines (FEEDS 1.3)."""
         if refused := feed_reader(request):
             return refused
@@ -770,13 +786,13 @@ def create_app(
         try:
             limit = int(request.query_params.get("limit", 10_000))
             after = request.query_params.get("after")
-            return ndjson(changes(after, limit))
+            return ndjson(changes(after or "", limit))
         except ValueError:
             return Response("limit: a whole number\n", status_code=400)
         except PallasError as e:
             return Response(f"{e.field}: {e.message}\n", status_code=400)
 
-    async def feed_oscal(request: Request):
+    def feed_oscal(request: Request):
         """The expected-controls snapshot as OSCAL, in one zip (FEEDS 2.5)."""
         if refused := feed_reader(request):
             return refused

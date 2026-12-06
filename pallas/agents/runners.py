@@ -18,6 +18,8 @@ import asyncio
 import hashlib
 import json
 import time
+from collections.abc import Callable, Coroutine
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -34,16 +36,34 @@ DEFAULT_MODEL = "claude-opus-5-5"
 ROLES = tuple(ROLE_WRITES)
 
 
+def run_sync[T](make: Callable[[], Coroutine[Any, Any, T]]) -> T:
+    """Run a coroutine to its end from synchronous code. `asyncio.run`
+    refuses to start inside a running event loop (an async caller, a
+    notebook, an ASGI handler), so there it runs on a thread of its own.
+    `make` builds the coroutine where it will run."""
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(make())
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="pallas-tools") as pool:
+        return pool.submit(lambda: asyncio.run(make())).result()
+
+
 class ToolBox:
-    """Pallas's tools for one principal, run in this process."""
+    """Pallas's tools for one principal, run in this process. The async
+    methods are for callers already in an event loop; the plain ones for
+    the worker and the command line."""
 
     def __init__(self, service: Service, principal: Principal, role: str | None = None):
         self._server = build_server(service, principal, role=role)
         self._schemas: dict[str, dict] | None = None
 
     def definitions(self) -> list[dict]:
-        tools = asyncio.run(self._server.list_tools())
-        found = [
+        return run_sync(self.adefinitions)
+
+    async def adefinitions(self) -> list[dict]:
+        tools = await self._server.list_tools()
+        found: list[dict[str, Any]] = [
             {"name": t.name, "description": t.description, "input_schema": t.input_schema}
             for t in sorted(tools, key=lambda t: t.name)  # a fixed order keeps the prompt cache
         ]
@@ -54,7 +74,7 @@ class ToolBox:
         """Why these arguments do not fit the tool, or None if they do."""
         if self._schemas is None:
             self.definitions()
-        schema = self._schemas.get(name)
+        schema = (self._schemas or {}).get(name)
         if schema is None:
             return None  # not one of this agent's tools; the call itself says so
         error = jsonschema.exceptions.best_match(
@@ -64,13 +84,16 @@ class ToolBox:
 
     def call(self, name: str, arguments: dict) -> tuple[str, bool]:
         """Run one tool. Returns its text and whether it was an error."""
+        return run_sync(lambda: self.acall(name, arguments))
+
+    async def acall(self, name: str, arguments: dict) -> tuple[str, bool]:
         try:
-            result = asyncio.run(self._server.call_tool(name, arguments or {}))
+            result = await self._server.call_tool(name, arguments or {})
         except ToolError as e:
             return str(e), True
         except Exception:  # an unexpected failure is not described to the model
             return f"Error executing tool {name}", True
-        content = result[0] if isinstance(result, tuple) else result
+        content: Any = result[0] if isinstance(result, tuple) else result
         content = getattr(content, "content", content)
         return content[0].text, False
 

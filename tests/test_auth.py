@@ -12,7 +12,14 @@ from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
 from mcp.server.auth.settings import AuthSettings
 from starlette.testclient import TestClient
 
-from pallas.auth import AuthError, McpTokenVerifier, OidcSettings, transport_security
+from pallas.auth import (
+    REFRESH_COOLDOWN,
+    AuthError,
+    McpTokenVerifier,
+    OidcSettings,
+    OidcVerifier,
+    transport_security,
+)
 from pallas.tools import JOB_TOOLS, ROLE_TOOLS, TIERS, build_server
 from tests.idp import ISSUER, Idp, settings, verifier
 
@@ -88,11 +95,15 @@ def test_who_a_token_is_for(idp):
 
 
 def test_key_rotation_is_picked_up_and_a_wrong_issuer_document_is_refused(idp):
-    v = verifier(idp)
+    now = [0.0]
+    v = OidcVerifier(settings(), fetch=idp.fetch, clock=lambda: now[0])
     v.verify(idp.token())
     rotated = Idp()
     rotated.kid = "key-2"
     v._fetch = rotated.fetch  # the provider now publishes a new key
+    with pytest.raises(AuthError, match="does not publish"):  # not read again so soon
+        v.verify(rotated.token())
+    now[0] += REFRESH_COOLDOWN
     assert v.verify(rotated.token())["email"] == "gia"
 
     class Imposter(Idp):
@@ -183,3 +194,96 @@ def test_the_http_endpoint_turns_away_requests_without_a_valid_token(idp, servic
             "/mcp", json=hello, headers=headers | {"Authorization": f"Bearer {idp.token()}"}
         )
         assert good.status_code == 200
+
+
+def test_made_up_key_ids_cannot_make_pallas_fetch_keys_again_and_again(idp):
+    """Issue #29: each token naming an unknown key used to fetch the keys."""
+    now = [0.0]
+    v = OidcVerifier(settings(), fetch=idp.fetch, clock=lambda: now[0])
+    v.verify(idp.token())
+    before = len(idp.fetched)
+    for n in range(200):
+        with pytest.raises(AuthError):
+            v.verify(idp.token(kid=f"made-up-{n}"))
+    assert len(idp.fetched) == before  # within the cooldown: no fetch at all
+    now[0] += REFRESH_COOLDOWN
+    for n in range(200):
+        with pytest.raises(AuthError):
+            v.verify(idp.token(kid=f"later-{n}"))
+    assert len(idp.fetched) == before + 1  # one read after it, however many ask
+    assert v.verify(idp.token())["email"] == "gia"  # a real token still works
+    with pytest.raises(AuthError, match="which key"):
+        v.verify(idp.token(kid="k" * 300))
+
+
+def test_concurrent_requests_for_an_unknown_key_share_one_fetch(idp):
+    import threading
+
+    gate = threading.Event()
+    calls = []
+
+    def slow(url):
+        calls.append(url)
+        if url.endswith("/keys"):
+            gate.wait(2)
+        return idp.fetch(url)
+
+    v = OidcVerifier(settings(), fetch=slow)
+    v.config()
+    errors = []
+
+    def attempt(n):
+        try:
+            v.verify(idp.token(kid=f"x{n}"))
+        except AuthError as e:
+            errors.append(e)
+
+    threads = [threading.Thread(target=attempt, args=(n,)) for n in range(20)]
+    for t in threads:
+        t.start()
+    gate.set()
+    for t in threads:
+        t.join()
+    assert len(errors) == 20
+    assert sum(1 for u in calls if u.endswith("/keys")) == 1
+
+
+def test_a_provider_that_cannot_be_reached_is_retried_only_after_a_wait(idp):
+    now = [0.0]
+    down = []
+
+    def failing(url):
+        down.append(url)
+        raise OSError("connection refused")
+
+    v = OidcVerifier(settings(), fetch=failing, clock=lambda: now[0])
+    for _ in range(50):
+        with pytest.raises(AuthError, match="could not be reached"):
+            v.verify(idp.token())
+    assert len(down) == 1
+    now[0] += 10
+    v._fetch = idp.fetch
+    assert v.verify(idp.token())["email"] == "gia"
+
+
+def test_an_oversized_or_plain_http_answer_is_refused(monkeypatch):
+    import io
+
+    from pallas import auth
+
+    class Body(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    monkeypatch.setattr(
+        auth.httpsafe, "urlopen", lambda *a, **k: Body(b"{" + b" " * auth.MAX_DOCUMENT + b"}")
+    )
+    with pytest.raises(AuthError, match="too large"):
+        auth.fetch_json("https://id.example.test/keys")
+    monkeypatch.setattr(auth.httpsafe, "urlopen", lambda *a, **k: Body(b'{"keys": []}'))
+    assert auth.fetch_json("https://id.example.test/keys") == {"keys": []}
+    with pytest.raises(AuthError, match="not https"):
+        auth.fetch_json("http://id.example.test/keys")

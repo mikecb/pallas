@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 from .authority import AUDIT, GOVERNANCE
+from .mixin import Mixin
 from .model import Op, PallasError, Principal
 from .store import Reader, new_id
 
@@ -37,7 +38,7 @@ ROLE_READS: dict[str, set[str]] = {
 BATCH = 8  # requirements to a mapping job: one sitting's work
 
 
-class JobsMixin:
+class JobsMixin(Mixin):
     """The part of the service that deals in jobs."""
 
     def principal_for_job(self, job_id: str) -> Principal:
@@ -181,7 +182,7 @@ class JobsMixin:
         procedures and guidelines indexed beneath it."""
         [did] = job["context"]["item_ids"]
         doc = self._doc(r, did)
-        v = r.get("document_version", f"{did}@{doc['version']}")
+        v = r.need("document_version", f"{did}@{doc['version']}")
 
         def brief(other_id: str | None) -> dict[str, Any] | None:
             other = r.get("document", other_id) if other_id else None
@@ -189,7 +190,7 @@ class JobsMixin:
                 return None
             out = {"document_id": other_id, "kind": other["kind"], "title": other["title"]}
             if other["version"]:
-                ov = r.get("document_version", f"{other_id}@{other['version']}")
+                ov = r.need("document_version", f"{other_id}@{other['version']}")
                 out["statements"] = [{"id": i, "text": t} for i, t in ov["statements"].items()]
             return out
 
@@ -238,6 +239,8 @@ class JobsMixin:
             if done := tx.entry_for_key(principal.id, idempotency_key):
                 return done.payload["result"]
             job = self._job(tx, principal)
+            job_id = principal.job_id
+            assert job_id is not None  # _job refuses a principal without one
             if job["status"] != "running":
                 raise PallasError("conflict", f"the job is {job['status']}")
             job = job | {
@@ -253,7 +256,7 @@ class JobsMixin:
                 principal,
                 "Completed",
                 payload={"result": result},
-                ops=[Op(op="put", kind="job", id=principal.job_id, data=job)],
+                ops=[Op(op="put", kind="job", id=job_id, data=job)],
                 idempotency_key=idempotency_key,
             )
         return result

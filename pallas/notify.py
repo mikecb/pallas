@@ -14,7 +14,9 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
+from . import httpsafe
 from .jobs import PLATFORM
+from .mixin import Mixin
 from .model import Op
 
 MAX_ATTEMPTS = 5
@@ -57,12 +59,12 @@ def post(url: str, body: dict, timeout: float = 10) -> None:
     request = urllib.request.Request(
         url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}
     )
-    with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 - configured
+    with httpsafe.urlopen(request, timeout=timeout) as response:
         if response.status >= 300:
             raise OSError(f"the webhook answered {response.status}")
 
 
-class NotifyMixin:
+class NotifyMixin(Mixin):
     def deliver(
         self, send: Sender = post, environ: Mapping[str, str] | None = None
     ) -> dict[str, int]:
