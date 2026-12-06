@@ -54,18 +54,38 @@ tables/           the same material as CSV:
   changes.csv             what began or ended in the period
   evidence_requests.csv   what the auditors asked for, and the answers
 
+In the CSV files, text that a spreadsheet would read as a formula starts
+with an apostrophe, so that it is shown and never run; package.json has it
+as written.
+
 Pallas holds no evidence that a control operated. Results are cited from
 Nomos as Pallas read them, and are dated from when Pallas read them.
 Evidence requests are answered with where the evidence is held.
 """
 
 
+# What a spreadsheet reads as the start of a formula. A cell that begins
+# with one of these, even after spaces, is opened as a formula by Excel,
+# LibreOffice and Google Sheets.
+FORMULA = ("=", "+", "-", "@", "\t", "\r", "\n", "\uff1d", "\uff0b", "\uff0d", "\uff20")
+
+
 def _cell(value: Any) -> str:
+    """A value as CSV text. Text that a spreadsheet would run as a formula
+    (an auditor's request, an owner's note, a reason: anything someone typed)
+    gets a leading apostrophe, which spreadsheets show as text; the value is
+    otherwise unchanged, and package.json holds it as it was."""
     if value is None:
         return ""
+    if isinstance(value, bool) or isinstance(value, (int, float)):
+        return str(value)
     if isinstance(value, (dict, list)):
-        return json.dumps(value, sort_keys=True, default=str)
-    return str(value)
+        text = json.dumps(value, sort_keys=True, default=str)
+    else:
+        text = str(value)
+    if text.lstrip(" \u00a0").startswith(FORMULA):
+        return "'" + text
+    return text
 
 
 def _csv(rows: list[dict[str, Any]], columns: list[str]) -> bytes:
@@ -288,7 +308,8 @@ def build(
     }
     files["manifest.json"] = (json.dumps(manifest, indent=1) + "\n").encode("utf-8")
     # Fixed times and order, so that the same package gives the same bytes.
-    stamp = tuple(int(x) for x in re.findall(r"\d+", package["generated_at"])[:6])
+    y, mo, d, h, mi, sec = (int(x) for x in re.findall(r"\d+", package["generated_at"])[:6])
+    stamp = (y, mo, d, h, mi, sec)
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for path in [

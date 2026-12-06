@@ -18,6 +18,7 @@ from typing import Any
 
 from .authority import AUDIT, GOVERNANCE, roles
 from .jobs import PLATFORM
+from .mixin import Mixin
 from .model import Op, PallasError, Principal
 from .resultsvc import KIND as RESULT
 from .resultsvc import UNCHECKED, shown
@@ -43,10 +44,10 @@ def _at(day: date) -> datetime:
 
 
 def _stamp(at: datetime | None) -> str | None:
-    return at and at.astimezone(UTC).isoformat().replace("+00:00", "Z")
+    return at.astimezone(UTC).isoformat().replace("+00:00", "Z") if at else None
 
 
-class AuditsMixin:
+class AuditsMixin(Mixin):
     # --- opening, closing ---------------------------------------------------------------
 
     def draft_audit(
@@ -270,11 +271,10 @@ class AuditsMixin:
         from . import auditbundle
 
         package = self.get_audit_package(principal, audit_id, as_of)
+        keys = [f"{d['document_id']}@{d['version']}" for d in package["documents"]]
         with self.store.reader() as r:
-            markdown = {
-                key: (r.get("document_version", key) or {}).get("markdown")
-                for key in (f"{d['document_id']}@{d['version']}" for d in package["documents"])
-            }
+            held = r.get_many("document_version", keys)
+        markdown = {key: (held.get(key) or {}).get("markdown") for key in keys}
         requests = self.list_evidence_requests(principal, audit_id)
         name, content, manifest = auditbundle.build(package, markdown, requests)
         return {"filename": name, "content": content, "manifest": manifest}
@@ -286,9 +286,10 @@ class AuditsMixin:
         by_doc: dict[str, list[dict[str, Any]]] = {}
         for _, v in r.list("document_version"):
             by_doc.setdefault(v["document_id"], []).append(v)
+        docs = r.get_many("document", list(by_doc))
         out = []
         for did, versions in sorted(by_doc.items()):
-            doc = r.get("document", did) or {}
+            doc = docs.get(did) or {}
             versions.sort(key=lambda v: v["version"])
             retired = doc.get("retired_from")
             for i, v in enumerate(versions):
@@ -316,7 +317,7 @@ class AuditsMixin:
     @staticmethod
     def _audit_scoping(r, audit: dict[str, Any], at: datetime) -> dict[str, Any]:
         # A rule names a source by its key, whichever version is adopted.
-        keys = {(r.get("source", sid) or {}).get("key") for sid in audit["source_ids"]}
+        keys = {s.get("key") for s in r.get_many("source", audit["source_ids"]).values()}
         systems = set(audit["system_ids"])
         rules = [
             {"rule_id": rid, **x}
@@ -336,14 +337,20 @@ class AuditsMixin:
         """Each system's expected controls under the audit's sources, as of
         the date asked, with the results held across the period."""
         sources = set(audit["source_ids"])
+        ids = list(audit["system_ids"])
+        # One query for each kind of thing, whatever the number of systems.
+        systems = r.get_many("system", ids, as_of=at)
+        expected: dict[str, dict[str, Any]] = {}
+        for key, row in r.list("expected_control", any_of={"system_id": ids}, as_of=at):
+            expected.setdefault(row["system_id"], {})[key] = row
+        held = dict(r.list(RESULT, any_of={"system_id": ids}, as_of=at))
+        over: dict[str, list] = {}
+        for v in r.during(RESULT, start, end, any_of={"system_id": ids}):
+            over.setdefault(v.id, []).append(v)
         out = []
-        for system_id in audit["system_ids"]:
-            system = r.get("system", system_id, as_of=at) or {}
-            rows = self._held(r, [system_id], at)
-            held = dict(r.list(RESULT, where={"system_id": system_id}, as_of=at))
-            over = {}
-            for v in r.during(RESULT, start, end, where={"system_id": system_id}):
-                over.setdefault(v.id, []).append(v)
+        for system_id in ids:
+            system = systems.get(system_id) or {}
+            rows = expected.get(system_id, {})
             controls = []
             for key, row in sorted(rows.items(), key=lambda x: x[1]["sub_control"]["id"]):
                 paths = [
@@ -433,8 +440,8 @@ class AuditsMixin:
         the period: who accepted which version, on what day."""
         wanted = set(document_ids)
         out = []
-        for aid, _ in r.list("acknowledgement"):
-            for v in r.history("acknowledgement", aid):
+        for versions in r.histories("acknowledgement").values():
+            for v in versions:
                 if v.recorded_to is not None:  # a belief since corrected
                     continue
                 a = v.data
@@ -512,7 +519,7 @@ class AuditsMixin:
                 owner = (tx.get("common_control", ccid) or {}).get("owner")
                 expected = any(x["sub_control"]["id"] == sub_control_id for x in rows.values())
             else:
-                cc = tx.get("common_control", common_control_id)
+                cc = tx.get("common_control", common_control_id) if common_control_id else None
                 if cc is None:
                     raise PallasError("not_found", f"no common control {common_control_id}")
                 owner, ccid = cc.get("owner"), common_control_id
@@ -566,16 +573,15 @@ class AuditsMixin:
             if done := tx.entry_for_key(principal.id, idempotency_key):
                 return done.payload["result"]
             req = tx.get(REQUEST, request_id)
-            mine = req is not None and (
+            if req is None or not (
                 principal.id.lower() == req["assigned_to"] or GOVERNANCE in roles(tx, principal.id)
-            )
-            if not mine:
+            ):
                 raise PallasError("not_found", f"no request {request_id} for you to answer")
             if principal.job_id is not None:
                 raise PallasError("not_permitted_for_tier", "a platform agent cannot answer")
             if req["state"] != "open":
                 raise PallasError("conflict", f"the request is {req['state']}")
-            audit = tx.get(KIND, req["audit_id"])
+            audit = tx.need(KIND, req["audit_id"])
             if audit["state"] != "open":
                 raise PallasError("conflict", f"the audit is {audit['state']}")
             if reference is None:
@@ -699,7 +705,7 @@ def _by_hand(record: dict[str, Any] | None, seen: list[dict[str, Any]], start: d
 ANSWERS = ("fully", "in_part", "not")
 
 
-class AuditAgentMixin:
+class AuditAgentMixin(Mixin):
     """Jobs for the Audit agent (DESIGN 7.1): for each evidence request, what
     Pallas already holds that answers it, drafted for the owner. The owner
     answers; the agent never does."""
@@ -909,7 +915,7 @@ class AuditAgentMixin:
             if done := tx.entry_for_key(principal.id, idempotency_key):
                 return done.payload["result"]
             self._within_job(tx, principal, "draft_evidence_answer", request_id)
-            req = tx.get(REQUEST, request_id)
+            req = tx.need(REQUEST, request_id)
             if req["state"] != "open":
                 raise PallasError("conflict", f"the request is {req['state']}")
             if req.get("draft_answer"):

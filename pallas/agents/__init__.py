@@ -123,7 +123,7 @@ def run_job(service: Service, runner: Runner, job_id: str, instructions: str | N
     job = service.start_job(job_id)
     outcome = runner.run(job_id, load_definition(job["role"], instructions))
     with service.store.reader() as r:
-        final = r.get("job", job_id)
+        final = r.need("job", job_id)
     if final["status"] != "completed":
         reason = outcome.detail if not outcome.ok else "the agent stopped without completing"
         final = service.fail_job(job_id, reason or "the agent failed")

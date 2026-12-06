@@ -15,6 +15,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+from . import httpsafe
 from .model import PallasError, Principal
 
 TIMEOUT = 60.0
@@ -50,7 +51,7 @@ class HttpFeed:
         if self.token:
             request.add_header("Authorization", f"Bearer {self.token}")
         try:
-            with urllib.request.urlopen(request, timeout=TIMEOUT) as response:  # noqa: S310 - https from config
+            with httpsafe.urlopen(request, timeout=TIMEOUT) as response:
                 return parse_lines(response.read().decode(), url)
         except OSError as e:
             raise PallasError("unavailable", f"could not read {url}: {e}") from e

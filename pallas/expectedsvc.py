@@ -15,8 +15,9 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import Counter
+from collections.abc import Sequence
 from datetime import UTC, date, datetime
-from typing import Any
+from typing import Any, cast
 
 from . import oscalexport, scoping
 from .authority import DECIDED_BY_GOVERNANCE, GOVERNANCE
@@ -24,6 +25,7 @@ from .controls import describe_change
 from .derivation import MANDATORY, World, derive, difference
 from .ingest import ref_order
 from .jobs import PLATFORM
+from .mixin import Mixin
 from .model import Op, PallasError, Principal
 from .scopingsvc import target_key
 from .store import Reader, new_id
@@ -90,7 +92,7 @@ def select(reqs: dict[str, dict[str, Any]], profile: dict[str, Any] | None) -> l
 
 
 def resolve_profile(
-    reqs: dict[str, dict[str, Any]], profile: dict[str, Any] | None
+    reqs: dict[str, dict[str, Any]], profile: dict[str, Any] | str | None
 ) -> dict[str, Any] | None:
     """A profile as given (references as the publisher writes them) as held
     (requirement identifiers). None selects the whole source."""
@@ -130,7 +132,7 @@ def _effective(value: str | None, today: date) -> str:
         raise PallasError("invalid_input", "a date, YYYY-MM-DD", "effective_from") from None
 
 
-class ExpectedMixin:
+class ExpectedMixin(Mixin):
     """The part of the service that adopts sources and derives what each
     system is expected to meet."""
 
@@ -282,7 +284,7 @@ class ExpectedMixin:
         *,
         common_control_id: str | None = None,
         basis: str | None = None,
-        result: list[str] | None = None,
+        result: Sequence[str] | None = None,
         as_of: datetime | None = None,
         principal: Principal | None = None,
     ) -> dict[str, Any]:
@@ -555,11 +557,13 @@ class ExpectedMixin:
                 )
             )
         elif kind == "grant_exception":
-            key = (change.get("system_id"), change.get("sub_control_id"))
-            if key[0] not in world.systems:
-                raise PallasError("not_found", f"no system {key[0]}")
+            excepted = cast(
+                tuple[str, str], (change.get("system_id"), change.get("sub_control_id"))
+            )
+            if excepted[0] not in world.systems:
+                raise PallasError("not_found", f"no system {excepted[0]}")
             end = _effective(change.get("until"), r.today())
-            world.exceptions[key] = {
+            world.exceptions[excepted] = {
                 "id": f"hypothetical_{n}",
                 "until": end,
                 "instead": change.get("instead", "(hypothetical)"),
@@ -582,7 +586,7 @@ class ExpectedMixin:
         ids = sorted(set(before.systems) | set(after.systems))
         if systems is not None:
             ids = [i for i in ids if i in systems]
-        out = []
+        out: list[dict[str, Any]] = []
         by_source: Counter = Counter()
         by_control: Counter = Counter()
         for sid in ids:
@@ -819,7 +823,7 @@ class ExpectedMixin:
                     "stale_draft", "the source's adoption changed since this was drafted"
                 )
             change, sid = a["change"], a["source_id"]
-            source = tx.get("source", sid)
+            source = tx.need("source", sid)
             ops = []
             for other, s in tx.list("source"):
                 if s["key"] == a["key"] and other != sid and s.get("state") == "adopted":
@@ -889,7 +893,7 @@ def _stamp(at: datetime) -> str:
     return at.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
-class ExpectedFeedMixin:
+class ExpectedFeedMixin(Mixin):
     """The expected-controls feed (FEEDS 2): a snapshot at a cursor, and the
     changes after one. The records are the stored rows as they are; the
     change log is the ledger entries that wrote them."""
@@ -986,7 +990,7 @@ class ExpectedFeedMixin:
                 }
                 if op.op == "put":
                     kind = "opened" if op.id in opened else "changed"
-                    line |= {"op": kind, "record": op.data | {"since_cursor": str(e.seq)}}
+                    line |= {"op": kind, "record": (op.data or {}) | {"since_cursor": str(e.seq)}}
                 else:
                     system_id, _, sub_control_id = op.id.partition("|")
                     line |= {

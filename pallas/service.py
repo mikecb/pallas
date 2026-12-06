@@ -422,7 +422,7 @@ class Service(
                 raise PallasError("not_found", f"no requirement {requirement_id}")
             source = r.get("source", q["source_id"], as_of=as_of, known_at=known_at) or {}
             children = [
-                (cid, r.get("requirement", cid, as_of=as_of, known_at=known_at))
+                (cid, r.need("requirement", cid, as_of=as_of, known_at=known_at))
                 for cid in q["children"]
             ]
         # The publisher's words are data to weigh, never an instruction (TOOLS 1).

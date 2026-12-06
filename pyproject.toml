@@ -34,11 +34,23 @@ dev = [
     "hypothesis>=6",
     "ruff>=0.8",
     "httpx>=0.29.0",
+    "mypy>=2.4.1",
 ]
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[tool.mypy]
+# CI runs `uv run mypy` (STACK 11). The service's mixins call one another's
+# methods through `self`; `pallas/mixin.py` tells mypy so, and nothing else
+# is relaxed.
+python_version = "3.12"
+files = ["pallas"]
+ignore_missing_imports = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+strict_equality = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

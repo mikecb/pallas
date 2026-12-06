@@ -446,3 +446,25 @@ def test_the_tiers_are_confirmed_in_person_and_served_as_a_feed(browser, drafted
     assert lines[3]["definition"] == "Anything else." and lines[3]["version"] == 2
     got = b.client.get("/feeds/criticality-tiers/changes?after=0", headers=nomos)
     assert [json.loads(x)["type"] for x in got.text.splitlines()].count("change") == 4
+
+
+def test_pages_read_the_record_off_the_event_loop(browser, drafted, monkeypatch):
+    """Issue #33: a handler that waits on the database must not hold up
+    every other request by waiting on the event loop."""
+    import asyncio
+
+    seen = []
+    real = drafted.list_my_actions
+
+    def watched(who):
+        try:
+            asyncio.get_running_loop()
+            seen.append("event loop")
+        except RuntimeError:
+            seen.append("worker thread")
+        return real(who)
+
+    monkeypatch.setattr(drafted, "list_my_actions", watched)
+    browser.sign_in("gia")
+    assert browser.client.get("/").status_code == 200
+    assert seen and set(seen) == {"worker thread"}

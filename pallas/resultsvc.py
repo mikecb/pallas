@@ -19,6 +19,7 @@ from typing import Any
 from . import documents
 from .authority import GOVERNANCE
 from .jobs import PLATFORM
+from .mixin import Mixin
 from .model import Op, PallasError, Principal
 
 RESULTS_FEED = "nomos:control-results"  # where the last cursor read is kept
@@ -59,7 +60,7 @@ def shown(record: dict[str, Any] | None, exception: dict[str, Any] | None) -> st
     return record["result"]
 
 
-class ResultsMixin:
+class ResultsMixin(Mixin):
     # --- reading the feed -----------------------------------------------------------------
 
     def results_cursor(self) -> str | None:
@@ -114,7 +115,7 @@ class ResultsMixin:
             if snapshot:
                 latest |= {k: None for k in held if k not in latest}
             ops: list[Op] = []
-            changed = Counter()
+            changed: Counter[str] = Counter()
             for key, record in latest.items():
                 before = held.get(key)
                 if record is None:

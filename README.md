@@ -656,3 +656,9 @@ uv run pytest -q
 
 The tests need the database and empty it. Set `PALLAS_OSCAL_DIR` to a folder
 holding the two NIST files above to also run the test that ingests them.
+
+CI also checks formatting, lint and types:
+
+```sh
+uv run ruff format --check . && uv run ruff check . && uv run mypy
+```

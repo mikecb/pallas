@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from typing import Any
 
 from .model import PallasError
 
@@ -125,7 +126,7 @@ def number(markdown: str, key: str, next_number: int) -> tuple[str, dict[str, st
     return text, statements, next_number
 
 
-def compare(before: dict[str, str], after: list[Statement] | dict[str, str]) -> dict[str, list]:
+def compare(before: dict[str, str], after: list[Statement] | dict[str, str]) -> dict[str, Any]:
     """What changed between two sets of statements, by identifier."""
     if isinstance(after, dict):
         after = [Statement(id=i, text=t, line=0) for i, t in after.items()]

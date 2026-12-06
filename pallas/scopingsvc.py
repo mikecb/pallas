@@ -21,6 +21,7 @@ from typing import Any
 from . import scoping
 from .authority import DECIDED_BY_GOVERNANCE, GOVERNANCE
 from .jobs import PLATFORM, _digest
+from .mixin import Mixin
 from .model import Op, PallasError, Principal
 from .scoping import RESULT
 from .store import Reader, new_id
@@ -111,7 +112,7 @@ def scope_of(
     }
 
 
-class ScopingMixin:
+class ScopingMixin(Mixin):
     """The part of the service that deals in systems and their scope."""
 
     # --- reading the catalog ---------------------------------------------------------
@@ -374,6 +375,7 @@ class ScopingMixin:
             if source is None:
                 raise PallasError("not_found", f"no source {source_id}")
             return {"source_key": source["key"]}
+        assert document_id  # one or the other, checked above
         self._doc(r, document_id)
         return {"document_id": document_id}
 

@@ -30,13 +30,27 @@ from collections.abc import Callable, Iterator, Mapping
 from typing import Any
 
 from ..model import PallasError, Principal
-from . import Http, Response, Transport, entra_token, google_token, load_google_key
+from . import (
+    Http,
+    Response,
+    Transport,
+    entra_token,
+    google_token,
+    load_google_key,
+    next_page,
+)
 
 NO_UNIT = "(no unit)"
 
 
 class Directory:
     name = "directory"
+
+    @classmethod
+    def from_env(
+        cls, env: Mapping[str, str], transport: Transport | None = None
+    ) -> Directory:  # pragma: no cover - each has its own
+        raise NotImplementedError
 
     def users(self) -> Iterator[dict[str, Any]]:  # pragma: no cover - each has its own
         raise NotImplementedError
@@ -114,10 +128,9 @@ class EntraDirectory(Directory):
         )
         url: str | None = f"{self.GRAPH}/users?{query}"
         while url:
-            r = self.http.get(url, {"Authorization": f"Bearer {self.token()}"})
-            page = r.json()
+            page = self.http.get_json(url, token=self.token)
             yield from page.get("value", [])
-            url = page.get("@odata.nextLink")
+            url = next_page(url, page.get("@odata.nextLink"))
 
     def person(self, u: dict[str, Any], by_id: dict[str, str]) -> dict[str, Any] | str:
         if u.get("accountEnabled") is False:
@@ -162,7 +175,7 @@ class GoogleDirectory(Directory):
         params = {"customer": self.customer, "maxResults": "500", "orderBy": "email"}
         while True:
             url = f"{self.API}?{urllib.parse.urlencode(params)}"
-            page = self.http.get(url, {"Authorization": f"Bearer {self.token()}"}).json()
+            page = self.http.get_json(url, token=self.token)
             yield from page.get("users", [])
             if not page.get("nextPageToken"):
                 return
@@ -210,9 +223,9 @@ class OktaDirectory(Directory):
     def users(self) -> Iterator[dict[str, Any]]:
         url: str | None = f"{self.base}/api/v1/users?limit=200"
         while url:
-            r = self.http.get(url, {"Authorization": self.auth, "Accept": "application/json"})
+            r = self.http.get_ok(url, {"Authorization": self.auth, "Accept": "application/json"})
             yield from r.json()
-            url = _next_link(r)
+            url = next_page(url, _next_link(r))
 
     def _ids(self, users: list[dict[str, Any]]) -> dict[str, str]:
         out = {}
@@ -248,7 +261,11 @@ class OktaDirectory(Directory):
         }
 
 
-DIRECTORIES = {"entra": EntraDirectory, "google": GoogleDirectory, "okta": OktaDirectory}
+DIRECTORIES: dict[str, type[Directory]] = {
+    "entra": EntraDirectory,
+    "google": GoogleDirectory,
+    "okta": OktaDirectory,
+}
 
 
 def from_env(env: Mapping[str, str], transport: Transport | None = None) -> Directory:

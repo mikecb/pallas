@@ -7,6 +7,7 @@ from typing import Any
 from .authority import GOVERNANCE
 from .controls import mapping_id
 from .crosswalks import norm_ref
+from .mixin import Mixin
 from .model import Op, PallasError, Principal
 from .store import Reader
 
@@ -18,7 +19,7 @@ def _same(a: dict[str, Any], b: dict[str, Any]) -> bool:
     return words(a) == words(b)
 
 
-class ImpactMixin:
+class ImpactMixin(Mixin):
     """The part of the service that follows a change through the record."""
 
     @staticmethod
@@ -166,7 +167,7 @@ class ImpactMixin:
         on the controls affected."""
         ctx = job["context"]
         c = self._versions(r, ctx["from"], ctx["to"])
-        event = r.get("change_event", ctx["event_id"])
+        event = r.need("change_event", ctx["event_id"])
 
         def was(old_id: str) -> list[dict[str, Any]]:
             return [
@@ -179,7 +180,7 @@ class ImpactMixin:
             if not did.startswith("doc_"):
                 continue
             doc = self._doc(r, did)
-            v = r.get("document_version", f"{did}@{doc['version']}")
+            v = r.need("document_version", f"{did}@{doc['version']}")
             documents.append(
                 {
                     "document_id": did,

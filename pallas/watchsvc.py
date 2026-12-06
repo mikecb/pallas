@@ -8,13 +8,14 @@ from typing import Any
 from . import fetching
 from .authority import GOVERNANCE
 from .catalog import slug
+from .mixin import Mixin
 from .model import Op, PallasError, Principal
 from .store import Reader, new_id
 
 EVENT_KINDS = {"new_version", "amendment", "withdrawal", "guidance", "other"}
 
 
-class WatchMixin:
+class WatchMixin(Mixin):
     """The part of the service that watches publishers."""
 
     def add_watch(
@@ -103,7 +104,7 @@ class WatchMixin:
             if not last:
                 continue
             diff = fetching.changes(
-                fetching.readable(self.store.get_material(last["material"])),
+                fetching.readable(self.store.material(last["material"])),
                 fetching.readable(content),
             )
             if not (diff["added"] or diff["removed"]):
@@ -131,10 +132,10 @@ class WatchMixin:
         worked out by code, and what Pallas holds from that source."""
         ctx = job["context"]
         [wid] = ctx["item_ids"]
-        watch = r.get("watch", wid)
+        watch = r.need("watch", wid)
         diff = fetching.changes(
-            fetching.readable(self.store.get_material(ctx["previous"])),
-            fetching.readable(self.store.get_material(ctx["material"])),
+            fetching.readable(self.store.material(ctx["previous"])),
+            fetching.readable(self.store.material(ctx["material"])),
         )
         held = [
             {"source_id": i, "version": s["version"], "state": s["state"]}
@@ -173,7 +174,7 @@ class WatchMixin:
             job = self._job(tx, principal)
             self._within_job(tx, principal, "record_change_event", None)
             [wid] = job["context"]["item_ids"]
-            watch = tx.get("watch", wid)
+            watch = tx.need("watch", wid)
             eid = new_id("evt")
             event = {
                 "kind": kind,

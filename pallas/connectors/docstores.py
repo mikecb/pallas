@@ -76,11 +76,18 @@ class DriveStore:
         )
         return cls(token, transport)
 
+    _ID = re.compile(r"^[A-Za-z0-9_-]+$")
+
     def claims(self, location: str) -> str | None:
-        """The file id a location names, if it is a Drive location."""
+        """The file id a location names, if it is a Drive location. An id is
+        letters, digits, `_` and `-`; anything else, such as a `/` or `..`
+        that would reach another endpoint with the token, is refused."""
         location = location.strip()
         if location.startswith("gdrive:"):
-            return location[len("gdrive:") :] or None
+            fid = location[len("gdrive:") :]
+            if fid and not self._ID.match(fid):
+                raise PallasError("invalid_input", f"not a Drive file id: {fid}")
+            return fid or None
         m = self._LINK.match(location)
         return m.group(1) if m else None
 
@@ -88,10 +95,9 @@ class DriveStore:
         fid = self.claims(location)
         if not fid:
             raise PallasError("invalid_input", f"not a Drive location: {location}")
-        auth = {"Authorization": f"Bearer {self.token()}"}
-        base = f"{self.API}/{urllib.parse.quote(fid)}"
+        base = f"{self.API}/{urllib.parse.quote(fid, safe='')}"
         meta = self.http.get(
-            f"{base}?fields={self.FIELDS}&supportsAllDrives=true", auth, missing_ok=True
+            f"{base}?fields={self.FIELDS}&supportsAllDrives=true", token=self.token, missing_ok=True
         )
         if meta is None:
             return None
@@ -101,11 +107,13 @@ class DriveStore:
         mime = f.get("mimeType", "")
         if mime in self.EXPORT:
             q = urllib.parse.urlencode({"mimeType": self.EXPORT[mime]})
-            body = self.http.get(f"{base}/export?{q}", auth, missing_ok=True)
+            body = self.http.get(f"{base}/export?{q}", token=self.token, missing_ok=True)
         elif mime.startswith("application/vnd.google-apps."):
             raise PallasError("unavailable", f"Drive cannot give the text of a {mime}")
         else:
-            body = self.http.get(f"{base}?alt=media&supportsAllDrives=true", auth, missing_ok=True)
+            body = self.http.get(
+                f"{base}?alt=media&supportsAllDrives=true", token=self.token, missing_ok=True
+            )
         if body is None:
             return None
         if mime == "application/pdf":
@@ -150,11 +158,12 @@ class GitHubStore:
         location = location.strip()
         if m := self._LINK.match(location):
             owner, repo, ref, path = m.groups()
-            return owner, repo, urllib.parse.unquote(path.split("#")[0].split("?")[0]), ref
-        if m := self._SHORT.match(location):
+            path = urllib.parse.unquote(path.split("#")[0].split("?")[0])
+        elif m := self._SHORT.match(location):
             owner, repo, path, ref = m.groups()
-            return owner, repo, path, ref
-        return None
+        else:
+            return None
+        return _name(owner), _name(repo), _repo_path(path), ref
 
     def read(self, location: str) -> dict[str, Any] | None:
         where = self.claims(location)
@@ -162,7 +171,7 @@ class GitHubStore:
             raise PallasError("invalid_input", f"not a GitHub location: {location}")
         owner, repo, path, ref = where
         repo_url = f"{self.api}/repos/{urllib.parse.quote(owner)}/{urllib.parse.quote(repo)}"
-        q = f"?ref={urllib.parse.quote(ref)}" if ref else ""
+        q = f"?ref={urllib.parse.quote(ref, safe='')}" if ref else ""
         # GitHub answers 404 for a private repository the token cannot read,
         # as for a file that is not there; both are reported as missing.
         r = self.http.get(
@@ -185,7 +194,7 @@ class GitHubStore:
                 return None
             raw = raw_r.body
         params = {"path": path, "per_page": "1"} | ({"sha": ref} if ref else {})
-        commits = self.http.get(
+        commits = self.http.get_ok(
             f"{repo_url}/commits?{urllib.parse.urlencode(params)}", self.headers
         )
         last = (commits.json() or [{}])[0]
@@ -196,7 +205,35 @@ class GitHubStore:
         return reading(text, changed_at, last.get("sha") or f.get("sha"), f.get("html_url"))
 
 
-STORES = {"drive": DriveStore, "github": GitHubStore}
+_NAME = re.compile(r"^[A-Za-z0-9_.-]+$")
+
+
+def _name(part: str) -> str:
+    """An owner or repository name: GitHub allows letters, digits, `.`, `_`
+    and `-`, and never `.` or `..` alone."""
+    if not _NAME.match(part) or part in (".", ".."):
+        raise PallasError("invalid_input", f"not a GitHub owner or repository: {part}")
+    return part
+
+
+def _repo_path(path: str) -> str:
+    """A path within a repository, refused if a segment is empty, `.` or
+    `..`, or it holds a backslash or a control character: any of these could
+    take the request, and its token, to another endpoint of the API."""
+    parts = path.split("/")
+    if (
+        any(p in ("", ".", "..") for p in parts)
+        or "\\" in path
+        or any(ord(c) < 32 or ord(c) == 127 for c in path)
+    ):
+        raise PallasError("invalid_input", f"not a path within a repository: {path}")
+    return path
+
+
+STORES: dict[str, type[DriveStore] | type[GitHubStore]] = {
+    "drive": DriveStore,
+    "github": GitHubStore,
+}
 
 
 def from_env(env: Mapping[str, str], transport: Transport | None = None) -> list[Any]:
@@ -222,11 +259,11 @@ def read_all(
     for d in service.indexed_documents():
         if only and d["id"] != only:
             continue
-        store = next((s for s in stores if s.claims(d["untrusted_location"])), None)
-        if store is None:
-            out["no_store"].append(d["id"])
-            continue
         try:
+            store = next((s for s in stores if s.claims(d["untrusted_location"])), None)
+            if store is None:
+                out["no_store"].append(d["id"])
+                continue
             got = store.read(d["untrusted_location"])
             if got is not None and len(got["text"]) > MAX_TEXT:
                 got = got | {"text": got["text"][:MAX_TEXT], "truncated": True}

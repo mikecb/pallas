@@ -59,7 +59,7 @@ def _metadata(title: str, cursor: str, as_of: str, modified: str, *extra) -> dic
 
 
 def _email(who: dict[str, Any] | None) -> str | None:
-    return who and who.get("email")
+    return who.get("email") if who else None
 
 
 def catalog(

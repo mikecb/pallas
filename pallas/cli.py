@@ -769,7 +769,7 @@ def _run(args) -> None:
             from .catalogfeed import FileFeed, HttpFeed, pull
 
             if args.snapshot:
-                feed = FileFeed(args.snapshot, args.changes)
+                feed: FileFeed | HttpFeed = FileFeed(args.snapshot, args.changes)
             else:
                 url = args.url or os.environ.get("PALLAS_NOMOS_URL")
                 if not url:
@@ -1148,6 +1148,7 @@ def _run(args) -> None:
                 return
             import uvicorn
             from mcp.server.auth.settings import AuthSettings
+            from pydantic import AnyHttpUrl
 
             from .auth import McpTokenVerifier, OidcSettings, OidcVerifier, transport_security
 
@@ -1156,8 +1157,8 @@ def _run(args) -> None:
                 service,
                 token_verifier=McpTokenVerifier(OidcVerifier(settings)),
                 auth=AuthSettings(
-                    issuer_url=settings.issuer,
-                    resource_server_url=settings.mcp_url,
+                    issuer_url=AnyHttpUrl(settings.issuer),
+                    resource_server_url=AnyHttpUrl(settings.mcp_url),
                     # The verifier checks the audience and names this server as
                     # the token's resource; a token for anything else is refused.
                     validate_token_resource=True,
@@ -1188,10 +1189,10 @@ def _run(args) -> None:
         case "sources":
             _show(service.list_sources())
         case "source":
-            source = service.get_source(args.id)
-            outline = source.pop("outline")
-            waiting = source.pop("waiting_for_parent")
-            _show(source)
+            held = service.get_source(args.id)
+            outline = held.pop("outline")
+            waiting = held.pop("waiting_for_parent")
+            _show(held)
             depth: dict[str, int] = {}
             for item in outline:
                 depth[item["id"]] = depth.get(item["parent_id"], -1) + 1

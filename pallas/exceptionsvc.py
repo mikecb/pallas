@@ -20,6 +20,7 @@ from typing import Any
 from . import authority
 from .authority import AUDIT, DECIDED_BY_GOVERNANCE, GOVERNANCE
 from .jobs import PLATFORM
+from .mixin import Mixin
 from .model import Op, PallasError, Principal
 from .store import Reader, new_id
 
@@ -37,7 +38,7 @@ def _date(value: str | None, field: str) -> date:
         raise PallasError("invalid_input", "a date, YYYY-MM-DD", field) from None
 
 
-class ExceptionsMixin:
+class ExceptionsMixin(Mixin):
     """The part of the service that deals in exceptions."""
 
     # --- who has a part in one --------------------------------------------------------

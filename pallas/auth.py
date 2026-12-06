@@ -9,11 +9,15 @@ from __future__ import annotations
 
 import json
 import os
+import threading
+import time
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 
 import jwt
+
+from . import httpsafe
 
 # Signed with the provider's private key. Never "none", and never a shared
 # secret, which would let anyone holding the public key forge a token.
@@ -24,10 +28,31 @@ class AuthError(Exception):
     """A token that cannot be trusted. The message is safe to show."""
 
 
+# The most of a discovery document or key set read. Real ones are a few
+# kilobytes; a provider (or anything between) sending more is not trusted.
+MAX_DOCUMENT = 512 * 1024
+# The least time between two reads of the provider's keys when a token
+# names a key not held. A provider rotating its keys is still picked up
+# within this; a caller sending tokens with made-up key ids cannot make
+# Pallas fetch more often than this, however many it sends.
+REFRESH_COOLDOWN = 300.0
+# After a read that failed, the wait before the next: short, so that one
+# network blip does not stop sign-in for long, and still a bound.
+RETRY_AFTER_FAILURE = 10.0
+
+
 def fetch_json(url: str, timeout: float = 10) -> dict:
+    if not url.startswith("https://") and not url.startswith("http://localhost"):
+        raise AuthError("the identity provider's address is not https")
     request = urllib.request.Request(url, headers={"Accept": "application/json"})
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        return json.load(response)
+    with httpsafe.urlopen(request, timeout=timeout) as response:
+        body = response.read(MAX_DOCUMENT + 1)
+    if len(body) > MAX_DOCUMENT:
+        raise AuthError("the identity provider's answer is too large")
+    doc = json.loads(body)
+    if not isinstance(doc, dict):
+        raise AuthError("the identity provider's answer is not a JSON object")
+    return doc
 
 
 @dataclass(frozen=True)
@@ -70,33 +95,78 @@ class OidcVerifier:
         settings: OidcSettings,
         fetch: Callable[[str], dict] = fetch_json,
         leeway: float = 30,
+        clock: Callable[[], float] = time.monotonic,
+        cooldown: float = REFRESH_COOLDOWN,
     ):
         self.settings, self._fetch, self._leeway = settings, fetch, leeway
+        self._clock, self._cooldown = clock, cooldown
         self._config: dict | None = None
         self._keys: dict[str, jwt.PyJWK] = {}
+        # One read of the provider at a time; a caller who waited on another
+        # caller's read uses what it found rather than reading again.
+        self._lock = threading.RLock()
+        self._next_config_try = self._next_keys_read = float("-inf")
+
+    def _wait(self, ok: bool) -> float:
+        return self._clock() + (self._cooldown if ok else min(self._cooldown, RETRY_AFTER_FAILURE))
 
     def config(self) -> dict:
-        """The provider's published configuration."""
-        if self._config is None:
-            doc = self._fetch(f"{self.settings.issuer}/.well-known/openid-configuration")
-            if str(doc.get("issuer", "")).rstrip("/") != self.settings.issuer:
-                raise AuthError("the identity provider's configuration names a different issuer")
-            self._config = doc
+        """The provider's published configuration. A failed read is not
+        tried again until the cooldown has passed."""
+        if self._config is not None:
+            return self._config
+        with self._lock:
+            if self._config is None:
+                if self._clock() < self._next_config_try:
+                    raise AuthError("the identity provider could not be reached; try again later")
+                self._next_config_try = self._wait(False)
+                try:
+                    doc = self._fetch(f"{self.settings.issuer}/.well-known/openid-configuration")
+                except AuthError:
+                    raise
+                except Exception:
+                    raise AuthError("the identity provider could not be reached") from None
+                if str(doc.get("issuer", "")).rstrip("/") != self.settings.issuer:
+                    raise AuthError(
+                        "the identity provider's configuration names a different issuer"
+                    )
+                if not str(doc.get("jwks_uri", "")).startswith("https://") and not str(
+                    doc.get("jwks_uri", "")
+                ).startswith("http://localhost"):
+                    raise AuthError("the identity provider publishes no https key set")
+                self._config = doc
         return self._config
 
     def _load_keys(self) -> None:
-        keys = self._fetch(self.config()["jwks_uri"]).get("keys", [])
-        self._keys = {
-            k["kid"]: jwt.PyJWK.from_dict(k)
-            for k in keys
-            if k.get("kid") and k.get("use", "sig") == "sig"
-        }
+        """Read the provider's keys. Called holding the lock."""
+        self._next_keys_read = self._wait(False)
+        try:
+            keys = self._fetch(self.config()["jwks_uri"]).get("keys", [])
+        except AuthError:
+            raise
+        except Exception:
+            raise AuthError("the identity provider's keys could not be read") from None
+        found = {}
+        for k in keys if isinstance(keys, list) else []:
+            if not isinstance(k, dict) or not k.get("kid") or k.get("use", "sig") != "sig":
+                continue
+            try:
+                found[k["kid"]] = jwt.PyJWK.from_dict(k)
+            except jwt.PyJWTError:
+                continue  # a key of a kind not used here
+        self._keys = found
+        self._next_keys_read = self._wait(True)
 
     def _key(self, kid: str | None) -> jwt.PyJWK:
-        if not kid:
+        if not kid or not isinstance(kid, str) or len(kid) > 256:
             raise AuthError("the token does not say which key signed it")
+        self.config()  # says so plainly if the provider cannot be reached
         if kid not in self._keys:
-            self._load_keys()  # the provider may have rotated its keys
+            # The provider may have rotated its keys: read them again, but
+            # at most once a cooldown, and once however many ask at once.
+            with self._lock:
+                if kid not in self._keys and self._clock() >= self._next_keys_read:
+                    self._load_keys()
         if kid not in self._keys:
             raise AuthError(
                 "the token was signed with a key the identity provider does not publish"
@@ -176,11 +246,17 @@ class McpTokenVerifier:
         self._verifier = verifier
 
     async def verify_token(self, token: str):
+        from anyio import to_thread
         from mcp.server.auth.provider import AccessToken
 
-        try:
+        def check() -> tuple[dict, str]:
             claims = self._verifier.verify(token)
-            subject = self._verifier.principal(claims)
+            return claims, self._verifier.principal(claims)
+
+        try:
+            # Reading the provider's keys waits on the network: never on the
+            # event loop that serves every other request.
+            claims, subject = await to_thread.run_sync(check)
         except AuthError:
             return None
         scope = claims.get("scope") or claims.get("scp") or ""
