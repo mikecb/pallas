@@ -21,7 +21,9 @@ phase of DESIGN 11 it arrives in.
 phase 2, `list_entities`, `propose_entity_link`, `draft_entity_change`,
 `list_systems`, `get_system`, `get_scoping`, `list_scoping_rules`,
 `propose_scoping_rule`, `propose_scoping_decision`, `draft_source_adoption`,
-`list_expected_controls`, `explain_expected_control` and `what_if`. They are served on stdio by `pallas serve`,
+`list_expected_controls`, `explain_expected_control` and `what_if`; and, for the
+governance function, `import_source`, `import_crosswalk` and `seed_controls`
+(STACK 17). They are served on stdio by `pallas serve`,
 acting for the person named in `PALLAS_PRINCIPAL`, and over HTTP by `pallas
 serve --http` to anyone carrying a token from the company's identity
 provider. A token issued to a client registered for agents
@@ -269,6 +271,9 @@ changed; re-read and retry), `stale_draft`.
 | `list_sources` | Read | 1 | Sources and their versions: which is adopted, which are ingested beside it, the profile in force, the licence. |
 | `get_source` | Read | 1 | One source version: its requirements as an outline, how many are mapped, and where it is in scope. |
 | `get_requirement` | Read | 1 | One requirement: its text or summary, its mappings with their relationships, and what internally meets it. |
+| `import_source` | Write | 4 | For the governance function: import a version of a source from the OSCAL catalog a watched publisher publishes. Pallas fetches it from the watch's address, or another on the same host; the publisher is the watch's. Adopts nothing. `dry_run` writes nothing. |
+| `import_crosswalk` | Write | 4 | For the governance function: record a crosswalk a watched publisher publishes, and the mappings that follow from it. |
+| `seed_controls` | Write | 4 | For the governance function: start the common controls from a source, inactive and unowned. |
 | `compare_source_versions` | Read | 4 | The differences between two versions of a source, by requirement: added, removed, reworded, renumbered. Computed by code. |
 | `get_control` | Read | 1 | A common control with its sub-controls, owner, mappings in both directions, and whether it is active; or one sub-control with the kinds of system it is relevant to. |
 | `find_mapping_candidates` | Read | 1 | For a requirement or statement, the common controls most likely to relate to it, from published crosswalks, word search and similarity, with where each candidate came from. |
@@ -600,7 +605,9 @@ agent drafts what Pallas holds that answers it; owners' agents call
 - Acknowledging a document. A person does that in the web view.
 - Bindings. They are written in Nomos and approved there by the control's
   owner.
-- Bulk import. The seed and the first sources are loaded by scripts.
+- Importing from anywhere but the watch list, or a file the caller sends.
+  An agent names a watched publisher; a person with a file uses
+  `pallas import-oscal`.
 - The watch list, review intervals, roles and the definitions of the
   criticality tiers. These belong to the governance function and are edited
   through the web view for now.

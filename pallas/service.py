@@ -19,6 +19,7 @@ from .entitysvc import EntitiesMixin
 from .exceptionsvc import ExceptionsMixin
 from .expectedsvc import ExpectedFeedMixin, ExpectedMixin, select
 from .impactsvc import ImpactMixin
+from .importsvc import ImportMixin
 from .ingestsvc import IngestMixin
 from .jobs import PLATFORM, JobsMixin
 from .model import Op, PallasError, Principal
@@ -49,6 +50,7 @@ class Service(
     AuditsMixin,
     AuditAgentMixin,
     ConformanceMixin,
+    ImportMixin,
 ):
     def __init__(self, store: Store, embedder: Embedder | None = None):
         self.store = store

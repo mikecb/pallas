@@ -1224,3 +1224,38 @@ agents that reach it are a Claude on a machine on the same network, which
 now needs only the tool interface's address and a sign-in, and the managed
 agents the worker runs, which already answer every tool call inside the
 worker under the job's identity and need no way in.
+
+## 17. Importing a watched publisher's source by the tool interface, 2026-12-07
+
+**Three tools for the governance function's agents:** `import_source`,
+`import_crosswalk` and `seed_controls`, each calling the same service
+function as `pallas import-oscal`, `import-crosswalk` and `seed-controls`,
+with the same authority check, idempotency key and rationale. Importing a
+source version beside the current one, crosswalk mappings and a seed of
+inactive, unowned controls are all auto-apply (DESIGN 7.3), so nothing here
+waits for a person; adopting a version still does. Why: an agent could not
+bring in a framework without a shell and the database, which DESIGN 7.1's
+"nothing a human UI can do that an agent cannot reach" rules out.
+
+**The file comes from the watch list, fetched by code.** The caller names a
+watch (`watch_id`) and may name another file at the same scheme, host and
+port as the watch's address (`url`); anything else is refused before a
+byte is fetched. The publisher recorded is the watch's, never one the
+caller asserts, and the watch's source key is the default key. Agents still
+hold no tool that fetches what they choose (6.1): the watch list, which the
+governance function keeps, is the whole of where Pallas reads. A file the
+caller sends is not taken; a person with one uses the command line.
+
+**A download is whole or refused.** `fetching.download` reads up to 64 MB
+(NIST's SP 800-53 catalog is about 10 MB of JSON) and refuses more, where
+the watch's `fetch` cuts a page at 5 MB: a catalog cut short is not a
+smaller catalog.
+
+**`dry_run` on `import_source`** parses the file and says what would come
+in (the source id, version, and requirements added, changed and removed)
+and writes nothing.
+
+Not yet: queuing Mapping jobs from the tool interface (`pallas
+queue-mapping`), since a source should be seeded and crosswalked first and
+the jobs carry their own keys; and importing on its own when Watch confirms
+a new version at the publisher. Both are next in the plan.
