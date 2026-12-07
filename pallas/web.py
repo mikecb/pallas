@@ -369,7 +369,7 @@ def create_app(
             flash=request.query_params.get("done"),
             csrf=session["csrf"] if session else "",
             fresh_minutes=FRESH_SECONDS // 60,
-            fresh=bool(session) and is_fresh(session),
+            fresh=session is not None and is_fresh(session),
             guest=getattr(request.state, "guest", False),
             **context,
         )
