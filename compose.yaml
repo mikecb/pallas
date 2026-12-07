@@ -95,6 +95,8 @@ services:
       - "${PALLAS_MCP_PORT:-8000}:8000"
     environment:
       <<: [*db, *oidc]
+      # Clients registered for agents on people's own machines (pallas agent-login).
+      PALLAS_OIDC_AGENT_CLIENTS: ${PALLAS_OIDC_AGENT_CLIENTS:-}
     volumes:
       - models:/cache/fastembed
 

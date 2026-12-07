@@ -70,6 +70,10 @@ class OidcSettings:
     public_url: str = "http://localhost:8080"
     mcp_url: str = "http://localhost:8000/mcp"
     session_secret: str = ""
+    # Clients registered at the provider for agents (STACK 16). A token
+    # issued to one of them, for a person, is that client acting for that
+    # person: never the person's own sign-in.
+    agent_clients: tuple[str, ...] = ()
 
     @classmethod
     def from_env(cls, environ=os.environ) -> OidcSettings:
@@ -88,6 +92,11 @@ class OidcSettings:
             public_url=environ.get("PALLAS_PUBLIC_URL", "http://localhost:8080").rstrip("/"),
             mcp_url=environ.get("PALLAS_MCP_URL", "http://localhost:8000/mcp"),
             session_secret=environ.get("PALLAS_SESSION_SECRET", ""),
+            agent_clients=tuple(
+                c.strip()
+                for c in environ.get("PALLAS_OIDC_AGENT_CLIENTS", "").split(",")
+                if c.strip()
+            ),
         )
 
 
@@ -175,7 +184,9 @@ class OidcVerifier:
             )
         return self._keys[kid]
 
-    def verify(self, token: str, audience: str | None = None, nonce: str | None = None) -> dict:
+    def verify(
+        self, token: str, audience: str | list[str] | None = None, nonce: str | None = None
+    ) -> dict:
         """The claims of a token this provider signed for us, or AuthError."""
         try:
             header = jwt.get_unverified_header(token)
@@ -230,6 +241,39 @@ class OidcVerifier:
         if who.startswith("client:"):
             raise AuthError("a person's token cannot name a service client")
         return who
+
+    def agent_token(self, token: str) -> tuple[dict, str, str | None]:
+        """The claims of a token on the tool interface, the person it acts
+        for, and the agent carrying it (STACK 16).
+
+        A token is accepted when it is issued for PALLAS_OIDC_AUDIENCE, as
+        always, or for one of PALLAS_OIDC_AGENT_CLIENTS and to that same
+        client: a provider that puts the asking client in `aud`, as Pocket ID
+        does, issues an agent client's tokens for that client alone. Either
+        way the token must name a person; a client's own token, got with no
+        person signed in, is refused. The agent is the `act` claim's subject
+        where the provider sends one (RFC 8693), and otherwise the client the
+        token was issued to. Only standard claims are read, so any OpenID
+        Connect provider will do."""
+        agents = list(self.settings.agent_clients)
+        claims = self.verify(token, audience=[self.settings.audience, *agents])
+        client = claims.get("azp") or claims.get("client_id")
+        client = client.strip() if isinstance(client, str) and client.strip() else None
+        aud = claims.get("aud")
+        audiences = [aud] if isinstance(aud, str) else aud if isinstance(aud, list) else []
+        if self.settings.audience not in audiences:
+            # Accepted only for an agent client: it must be the one asking.
+            if client is None or client not in agents or client not in audiences:
+                raise AuthError("the token was not issued to the agent client it is for")
+        if client is not None and claims.get("sub") in (client, f"client-{client}"):
+            raise AuthError("a client's own token does not act for a person")
+        who = self.principal(claims)
+        if who.startswith("client:"):
+            raise AuthError("a person's token cannot name a service client")
+        act = claims.get("act")
+        actor = act.get("sub") if isinstance(act, dict) else None
+        agent = actor.strip() if isinstance(actor, str) and actor.strip() else client
+        return claims, who, agent
 
     def principal(self, claims: dict) -> str:
         """Who the token is for, by the configured claim."""
@@ -377,20 +421,17 @@ class McpTokenVerifier:
         from anyio import to_thread
         from mcp.server.auth.provider import AccessToken
 
-        def check() -> tuple[dict, str]:
-            claims = self._verifier.verify(token)
-            return claims, self._verifier.principal(claims)
-
         try:
             # Reading the provider's keys waits on the network: never on the
             # event loop that serves every other request.
-            claims, subject = await to_thread.run_sync(check)
+            claims, subject, agent = await to_thread.run_sync(self._verifier.agent_token, token)
         except AuthError:
             return None
         scope = claims.get("scope") or claims.get("scp") or ""
         return AccessToken(
             token=token,
-            client_id=str(claims.get("azp") or claims.get("client_id") or "unknown"),
+            # The agent carrying the token, recorded with each entry it writes.
+            client_id=agent or "unknown",
             scopes=scope.split() if isinstance(scope, str) else list(scope),
             expires_at=int(claims["exp"]),
             resource=self._verifier.settings.mcp_url,

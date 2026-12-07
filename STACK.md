@@ -1184,3 +1184,43 @@ a form's submission, so the old answer, a 303 to `/login` and on to the
 provider, was stopped by the browser at the provider's door, and Commit did
 nothing at all. A link is a navigation, not a submission, and is not held to
 it. The policy is unchanged.
+
+## 16. Agents acting for a person, from any OpenID Connect provider, 2026-12-07
+
+**An agent client is a client registered for agents.**
+`PALLAS_OIDC_AGENT_CLIENTS` lists them, comma-separated. On the tool
+interface over HTTP, a token is accepted when it is issued for
+`PALLAS_OIDC_AUDIENCE`, as before, or for one of those clients and to that
+same client (`azp` or `client_id`). Pocket ID puts the asking client in
+`aud` and issues for no other, so a token an agent client gets is for that
+client alone; other providers may issue for `PALLAS_OIDC_AUDIENCE`, and both
+work. The token must still name a person by the principal claim; a client's
+own token (client credentials, whose `sub` is the client) is refused. Why:
+the agent on a person's laptop needs a token that the provider issues
+without anything Pocket ID lacks. Pocket ID offers the authorization code,
+refresh, device code and client credentials grants, not token exchange
+(RFC 8693), and reading only `aud`, `azp`, `client_id`, `sub`, `act` and the
+principal claim keeps this to what any provider sends.
+
+**The agent is recorded.** The ledger gains `agent` (migration 0005): the
+token's `act` subject where a provider sends one, else the client it was
+issued to. DESIGN 7.5 asks that every agent action record the agent as well
+as its principal; until now the tool interface recorded only the person.
+A token is never the person's own sign-in, whichever way it came: what is
+human only still needs the web view.
+
+**An agent on a laptop signs in by device code.** `pallas agent-login`
+runs the device authorization grant (RFC 8628) against an agent client:
+it prints a link and a code, the person approves at the provider, and the
+token and its refresh token are kept in `~/.config/pallas/agent-token.json`,
+readable by its owner alone. `pallas agent-token --headers` prints
+`{"Authorization": "Bearer ..."}`, renewing the token a minute before its
+end; Claude Code runs it as the server's `headersHelper` on each
+connection. Neither command opens the database. The agent client should be
+public (no secret), so it cannot get a token of its own by client
+credentials; `PALLAS_AGENT_CLIENT_SECRET` is sent where a provider insists
+on a confidential one. Why: Pallas is not published to the internet. The
+agents that reach it are a Claude on a machine on the same network, which
+now needs only the tool interface's address and a sign-in, and the managed
+agents the worker runs, which already answer every tool call inside the
+worker under the job's identity and need no way in.

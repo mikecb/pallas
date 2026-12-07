@@ -415,6 +415,14 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--force", action="store_true", help="run the tasks whether due or not")
     command("worker-status", "the worker's tasks: how often each runs, and when it last did")
     command("deliver", "post waiting notifications to their webhooks")
+    p = command("agent-login", "sign in an agent on this machine to act for you, by device code")
+    p.add_argument("--issuer", help="the identity provider; default PALLAS_OIDC_ISSUER")
+    p.add_argument("--client", help="the agent client's id; default PALLAS_AGENT_CLIENT")
+    p.add_argument("--scope", help="what to ask for; default 'openid email profile offline_access'")
+    p.add_argument("--file", type=Path, help="where to keep the token")
+    p = command("agent-token", "the agent's token, renewed if near its end")
+    p.add_argument("--file", type=Path, help="where the token is kept")
+    p.add_argument("--headers", action="store_true", help="as JSON headers, for headersHelper")
     p = command("jobs", "platform agents' jobs and what each wrote", who=True)
     p.add_argument("--status")
     p = command(
@@ -528,9 +536,40 @@ def _eval(args) -> None:
     _show(evals.summarize(results) | {"results": results})
 
 
+def _agent_login(args) -> None:
+    """Neither needs the database: an agent on a laptop never has it."""
+    from . import agentlogin
+    from .auth import AuthError
+
+    path = args.file or agentlogin.default_file()
+    secret = os.environ.get("PALLAS_AGENT_CLIENT_SECRET") or None
+    try:
+        if args.command == "agent-token":
+            token = agentlogin.current(path, secret)
+            print(json.dumps({"Authorization": f"Bearer {token}"}) if args.headers else token)
+            return
+        issuer = args.issuer or os.environ.get("PALLAS_OIDC_ISSUER")
+        client = args.client or os.environ.get("PALLAS_AGENT_CLIENT")
+        if not issuer or not client:
+            sys.exit(
+                "Give --issuer and --client, or set PALLAS_OIDC_ISSUER and PALLAS_AGENT_CLIENT."
+            )
+        login = agentlogin.DeviceLogin(issuer, client, secret)
+        started = login.start(args.scope or agentlogin.DEFAULT_SCOPE)
+        link = started.get("verification_uri_complete") or started.get("verification_uri")
+        print(f"Open {link}", file=sys.stderr)
+        print(f"and confirm the code {started.get('user_code')}.", file=sys.stderr)
+        agentlogin.save(path, login.wait(started))
+        print(f"Signed in. The token is kept in {path}.", file=sys.stderr)
+    except AuthError as e:
+        sys.exit(str(e))
+
+
 def _run(args) -> None:
     if args.command == "eval":
         return _eval(args)
+    if args.command in ("agent-login", "agent-token"):
+        return _agent_login(args)
     service = _service()
     match args.command:
         case "init-db":

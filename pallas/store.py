@@ -82,7 +82,9 @@ def _apply(cur, op: Op, seq: int, at: datetime) -> None:
         )
 
 
-_ENTRY_COLS = "seq, id, type, payload, principal, rationale, idempotency_key, recorded_at, job_id"
+_ENTRY_COLS = (
+    "seq, id, type, payload, principal, rationale, idempotency_key, recorded_at, job_id, agent"
+)
 
 
 def _entry(row) -> Entry:
@@ -99,6 +101,7 @@ def _entry(row) -> Entry:
         idempotency_key=row[6],
         recorded_at=row[7],
         job_id=row[8],
+        agent=row[9],
     )
 
 
@@ -399,6 +402,7 @@ class Transaction(Reader):
             idempotency_key=idempotency_key,
             recorded_at=self._now(),
             job_id=principal.job_id,
+            agent=principal.agent,
         )
         for op in entry.ops:
             if op.start is None:
@@ -406,7 +410,8 @@ class Transaction(Reader):
         stored = entry.payload | {"ops": [o.model_dump(mode="json") for o in entry.ops]}
         self._cur.execute(
             "INSERT INTO ledger (id, type, payload, principal, rationale, idempotency_key,"
-            " recorded_at, job_id) VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING seq",
+            " recorded_at, job_id, agent) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)"
+            " RETURNING seq",
             (
                 entry.id,
                 entry.type,
@@ -416,6 +421,7 @@ class Transaction(Reader):
                 entry.idempotency_key,
                 entry.recorded_at,
                 entry.job_id,
+                entry.agent,
             ),
         )
         entry.seq = self._cur.fetchone()[0]

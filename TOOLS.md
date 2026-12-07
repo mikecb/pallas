@@ -24,7 +24,10 @@ phase 2, `list_entities`, `propose_entity_link`, `draft_entity_change`,
 `list_expected_controls`, `explain_expected_control` and `what_if`. They are served on stdio by `pallas serve`,
 acting for the person named in `PALLAS_PRINCIPAL`, and over HTTP by `pallas
 serve --http` to anyone carrying a token from the company's identity
-provider.
+provider. A token issued to a client registered for agents
+(`PALLAS_OIDC_AGENT_CLIENTS`) acts for the person it names, and the ledger
+records that client as the agent; `pallas agent-login` gets one on a
+person's own machine (STACK 16).
 
 Differences from the catalogue below, as built:
 
