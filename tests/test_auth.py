@@ -15,6 +15,7 @@ from starlette.testclient import TestClient
 from pallas.auth import (
     REFRESH_COOLDOWN,
     AuthError,
+    ClientCredentials,
     McpTokenVerifier,
     OidcSettings,
     OidcVerifier,
@@ -287,3 +288,161 @@ def test_an_oversized_or_plain_http_answer_is_refused(monkeypatch):
     assert auth.fetch_json("https://id.example.test/keys") == {"keys": []}
     with pytest.raises(AuthError, match="not https"):
         auth.fetch_json("http://id.example.test/keys")
+
+
+# --- services reading feeds, and Pallas reading Nomos ------------------------------------
+
+
+def feed_refused(v, token) -> str:
+    with pytest.raises(AuthError) as e:
+        v.feed_reader(token)
+    return str(e.value)
+
+
+def test_a_service_token_issued_for_itself_names_its_client_on_a_feed_only(idp):
+    v = verifier(idp)
+    assert v.feed_reader(idp.service_token()) == "client:nomos-reader"
+    assert v.feed_reader(idp.service_token(client_id=None, azp="nomos-reader")) == (
+        "client:nomos-reader"
+    )
+    # It is not issued for PALLAS_OIDC_AUDIENCE, so nothing else takes it.
+    assert "not issued for this service" in refused(v, idp.service_token())
+    assert asyncio.run(McpTokenVerifier(v).verify_token(idp.service_token())) is None
+    # Issued for some other client than the one it names: not a service's own.
+    assert "not issued for this service" in feed_refused(v, idp.service_token(aud=["other"]))
+    # Naming no client, it is read as a person's, and is not issued for us.
+    assert "not issued for this service" in feed_refused(v, idp.service_token(client_id=None))
+    assert "no email" in feed_refused(v, idp.service_token(client_id=None, aud="pallas"))
+    now = int(time.time())
+    assert "expired" in feed_refused(v, idp.service_token(exp=now - 3600))
+    assert "identity provider" in feed_refused(v, idp.service_token(iss="https://evil.example"))
+    stranger = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    assert "not valid" in feed_refused(v, idp.service_token(key=stranger))
+    assert "not a signed token" in feed_refused(v, "garbage")
+
+
+def test_a_person_token_on_a_feed_is_read_as_it_always_was(idp):
+    v = verifier(idp)
+    assert v.feed_reader(idp.token(email="svc-nomos")) == "svc-nomos"
+    # A verified email makes it a person's, whatever client it names.
+    person = idp.token(aud=["web"], client_id="web")
+    assert "not issued for this service" in feed_refused(v, person)
+    assert v.feed_reader(idp.token(aud=["pallas", "web"], client_id="web")) == "gia"
+    # No person's name can pass for a service client's.
+    assert "cannot name a service client" in feed_refused(v, idp.token(email="client:nomos"))
+
+
+class TokenEndpoint:
+    """The provider's token endpoint, issuing a token an hour long."""
+
+    def __init__(self, idp, status=200):
+        self.idp, self.status, self.asked = idp, status, []
+
+    def __call__(self, url, fields):
+        self.asked.append((url, fields))
+        if self.status != 200:
+            import io
+            import urllib.error
+
+            raise urllib.error.HTTPError(url, self.status, "no", {}, io.BytesIO())
+        n = len(self.asked)
+        exp = int(self.now) + 3600
+        token = self.idp.service_token(client=fields["client_id"], iat=int(self.now), exp=exp)
+        return {"access_token": token, "token_type": "Bearer", "expires_in": 3600, "n": n}
+
+
+def test_pallas_gets_its_own_token_by_client_credentials_and_keeps_it(idp):
+    endpoint = TokenEndpoint(idp)
+    endpoint.now = now = 1_800_000_000.0
+    clock = [now]
+    cc = ClientCredentials(
+        ISSUER,
+        "pallas-reads-nomos",
+        "s3cret",
+        fetch=idp.fetch,
+        post=endpoint,
+        clock=lambda: clock[0],
+    )
+    first = cc.token()
+    url, fields = endpoint.asked[0]
+    assert url == f"{ISSUER}/token"
+    assert fields == {
+        "grant_type": "client_credentials",
+        "client_id": "pallas-reads-nomos",
+        "client_secret": "s3cret",
+    }
+    assert jwt.decode(first, options={"verify_signature": False})["client_id"] == (
+        "pallas-reads-nomos"
+    )
+    # Kept until a minute before it expires.
+    clock[0] = now + 3600 - 61
+    assert cc.token() == first and len(endpoint.asked) == 1
+    clock[0] = endpoint.now = now + 3600 - 60
+    second = cc.token()
+    assert second != first and len(endpoint.asked) == 2
+    clock[0] = now + 3600 + 10
+    assert cc.token() == second and len(endpoint.asked) == 2
+
+
+def test_a_refused_client_says_so_without_its_secret(idp):
+    cc = ClientCredentials(
+        ISSUER, "pallas", "s3cret", fetch=idp.fetch, post=TokenEndpoint(idp, 401)
+    )
+    with pytest.raises(AuthError, match="refused client pallas a token \\(HTTP 401\\)") as e:
+        cc.token()
+    assert "s3cret" not in str(e.value)
+    no_token = ClientCredentials(ISSUER, "pallas", "s", fetch=idp.fetch, post=lambda u, f: {})
+    with pytest.raises(AuthError, match="no access token"):
+        no_token.token()
+
+
+def test_nomos_is_read_with_a_client_token_when_one_is_configured_else_the_static_one(
+    idp, monkeypatch
+):
+    from pallas import auth, catalogfeed
+    from pallas.model import PallasError
+
+    endpoint = TokenEndpoint(idp)
+    endpoint.now = time.time()
+    monkeypatch.setattr(auth, "fetch_json", idp.fetch)
+    monkeypatch.setattr(auth, "post_form", endpoint)
+    monkeypatch.setattr(catalogfeed, "_CLIENTS", {})
+    sent = []
+
+    class Answer:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return b'{"type": "end"}\n'
+
+    def urlopen(request, timeout):
+        sent.append(request.get_header("Authorization"))
+        return Answer()
+
+    monkeypatch.setattr(catalogfeed.httpsafe, "urlopen", urlopen)
+    base = {"PALLAS_NOMOS_URL": "https://nomos.example.test", "PALLAS_NOMOS_TOKEN": "static"}
+    assert catalogfeed.HttpFeed.from_env(base).snapshot() == [{"type": "end"}]
+    assert sent == ["Bearer static"]
+
+    client = base | {
+        "PALLAS_OIDC_ISSUER": ISSUER,
+        "PALLAS_NOMOS_CLIENT_ID": "pallas-reads-nomos",
+        "PALLAS_NOMOS_CLIENT_SECRET": "s3cret",
+    }
+    catalogfeed.HttpFeed.from_env(client).snapshot()
+    catalogfeed.HttpFeed.from_env(client, "control-results").changes("c1")
+    minted = sent[1].removeprefix("Bearer ")
+    assert jwt.decode(minted, options={"verify_signature": False})["sub"] == (
+        "client-pallas-reads-nomos"
+    )
+    # One token for both feeds and every tick, not one a request.
+    assert sent[2] == sent[1] and len(endpoint.asked) == 1
+    with pytest.raises(PallasError, match="or neither"):
+        catalogfeed.nomos_token(base | {"PALLAS_NOMOS_CLIENT_ID": "x"})
+    with pytest.raises(PallasError, match="PALLAS_OIDC_ISSUER"):
+        catalogfeed.nomos_token({k: v for k, v in client.items() if k != "PALLAS_OIDC_ISSUER"})
+    assert catalogfeed.nomos_token({}) is None

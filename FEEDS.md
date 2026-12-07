@@ -38,6 +38,13 @@ A reader is a service identity from the company's identity provider. It
 sends a bearer token on every request and is granted one feed at a time. A
 feed endpoint accepts no writes.
 
+A reader may use its own client-credentials token. One with no verified
+email, naming a client (`client_id`, or `azp`) that is also its audience, as
+Pocket ID issues them, is the reader `client:<client id>`, and is granted a
+feed as `reader:<feed>` like any other (`pallas grant-role --to
+client:<client id> --role reader:<feed>`). Any other token must be issued for
+`PALLAS_OIDC_AUDIENCE` and names the identity its principal claim says.
+
 ### 1.3 Lines
 
 Every response is a header line, zero or more record lines, and an end

@@ -997,6 +997,8 @@ unexpired; one claim, the verified email by default, names the person.
   identity the governance function has granted that feed. A browser session
   is not such a grant. The expected controls and the criticality tiers are
   served by snapshot and change log; the acknowledgements by snapshot only.
+  A service may also use its own client-credentials token, which names
+  `client:<client id>` (section 14).
 
 ## 11. Deployment and testing
 
@@ -1014,7 +1016,7 @@ unexpired; one claim, the verified email by default, names the person.
 
   | Task | Every | Needs |
   |---|---|---|
-  | `sync-catalog`: Nomos's catalog feed | 15 minutes | `PALLAS_NOMOS_URL` (and `PALLAS_NOMOS_TOKEN`) |
+  | `sync-catalog`: Nomos's catalog feed | 15 minutes | `PALLAS_NOMOS_URL` (and `PALLAS_NOMOS_CLIENT_ID` and `_SECRET`, or `PALLAS_NOMOS_TOKEN`; section 14) |
   | `sync-results`: Nomos's control-results feed | 15 minutes | the same |
   | `lapse-exceptions` | hour | |
   | `fetch`: the watch list, queueing Watch jobs | day | |
@@ -1108,3 +1110,61 @@ happens:
 | Feed transport | Pallas's is the convention for all three siblings; written up in FEED-CONVENTION.md |
 | Shared code | Copied. A piece is extracted the first time the same fix is needed in all three copies |
 | Hosted agents | Both backends built; the governance function decides before production |
+
+## 14. Claude Code in the image, and services' own tokens for feeds, 2026-12-07
+
+**Claude Code is in the image.** The Dockerfile installs it with npm, as
+Horae's does (`--build-arg CLAUDE_CODE=0` leaves it out), and the `pallas`
+user has a home of its own for its settings. The worker passes
+`CLAUDE_CODE_OAUTH_TOKEN` and `PALLAS_AGENT_JOBS_PER_TICK`, so
+`PALLAS_AGENT_BACKEND=claude-code` runs jobs in the container. It is still
+one person's Claude login and for testing only (9.1); the production
+backends are unchanged. The server Claude Code starts for a job is given
+`FASTEMBED_CACHE_PATH` too, so it uses the model already on the volume
+rather than downloading it again. Why: the jobs the worker queues could not
+be run in a deployment without an API key, and testing the agents against a
+real record needs them run where that record is.
+
+**A service reads a feed with a token of its own.** Pocket ID, the
+provider in use, issues client-credentials tokens whose audience is the
+client that asked and nobody else; it refuses to issue one for another
+audience. Such a token cannot meet the audience check (it is not issued for
+`PALLAS_OIDC_AUDIENCE`), so on the feed endpoints only, a token is taken as
+a service's when it is signed by the provider's key, from its issuer, in
+date, carries no verified email, names a client (`client_id`, or `azp`),
+and is issued for that same client. It names `client:<client id>`, and what
+it may read is still the `reader:<feed>` role granted to that name
+(`pallas grant-role --to client:<id>`). Anything else on a feed endpoint is
+checked as before, and a token with a verified email is always a person's.
+The web view and the tool interface do not take these tokens: they still
+need `PALLAS_OIDC_AUDIENCE`. A person's token naming `client:...` is refused on a feed. Why:
+the alternative, a static token per reader, is a secret nobody rotates; the
+provider already holds the clients' credentials and the tokens last an
+hour. Nomos makes the mirror change for its own feeds, with the same names.
+
+**Pallas reads Nomos the same way.** With `PALLAS_NOMOS_CLIENT_ID` and
+`PALLAS_NOMOS_CLIENT_SECRET` set, the worker (and `sync-catalog` and
+`sync-results` at the command line) asks the provider's token endpoint,
+found from `PALLAS_OIDC_ISSUER`'s published configuration, for a token by
+client credentials, sending the secret in the request body. A token is kept
+until a minute before it expires and is shared by both feeds and every
+tick. Without them, `PALLAS_NOMOS_TOKEN` is sent as before. Neither the
+secret nor a token is put in an error or a log.
+
+**Tested** with a stand-in provider: a service token is accepted on a feed
+only with the grant, refused another feed or by another client, refused
+expired or from another issuer, and refused by the web view and the tool
+interface; a person's token on a feed is read as before. A client's token
+is asked for once with the right fields, kept, asked for again a minute
+before it expires, shared by both feeds, and the static token is used
+when no client is configured.
+
+Short of what it could be, and known to be:
+
+- **The rule is the provider's shape.** A self-audienced token is how
+  Pocket ID issues client credentials; a provider that issues them for a
+  requested audience would also pass the ordinary check, and its tokens'
+  name would then be whatever the principal claim says.
+- **Whoever holds a client's secret is that client.** A confidential
+  client's tokens cannot be had without its secret, so the grant is to
+  whoever holds it; give each reader a client of its own.

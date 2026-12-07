@@ -774,7 +774,7 @@ def _run(args) -> None:
                 url = args.url or os.environ.get("PALLAS_NOMOS_URL")
                 if not url:
                     sys.exit("Give --url or set PALLAS_NOMOS_URL, or read files with --snapshot.")
-                feed = HttpFeed(url, os.environ.get("PALLAS_NOMOS_TOKEN"))
+                feed = HttpFeed.from_env(os.environ, base_url=url)
             _show(pull(service, Principal(id=args.as_, human=True), feed))
         case "systems":
             for s in service.list_systems(
@@ -827,7 +827,7 @@ def _run(args) -> None:
                 url = args.url or os.environ.get("PALLAS_NOMOS_URL")
                 if not url:
                     sys.exit("Give --url or set PALLAS_NOMOS_URL, or read files with --snapshot.")
-                feed = HttpFeed(url, os.environ.get("PALLAS_NOMOS_TOKEN"), "control-results")
+                feed = HttpFeed.from_env(os.environ, "control-results", base_url=url)
             # What is read is Nomos's record, applied as the platform reads it.
             _show(pull_results(service, PLATFORM, feed))
         case "results":

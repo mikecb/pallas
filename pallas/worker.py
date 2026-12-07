@@ -37,15 +37,13 @@ class Task:
 def _sync_catalog(service: Service, env: Env) -> Any:
     from .catalogfeed import HttpFeed, pull
 
-    feed = HttpFeed(env["PALLAS_NOMOS_URL"], env.get("PALLAS_NOMOS_TOKEN"))
-    return pull(service, PLATFORM, feed)
+    return pull(service, PLATFORM, HttpFeed.from_env(env))
 
 
 def _sync_results(service: Service, env: Env) -> Any:
     from .catalogfeed import HttpFeed, pull_results
 
-    feed = HttpFeed(env["PALLAS_NOMOS_URL"], env.get("PALLAS_NOMOS_TOKEN"), "control-results")
-    return pull_results(service, PLATFORM, feed)
+    return pull_results(service, PLATFORM, HttpFeed.from_env(env, "control-results"))
 
 
 def _sync_directory(service: Service, env: Env) -> Any:

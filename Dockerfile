@@ -8,6 +8,16 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends git \
     && rm -rf /var/lib/apt/lists/*
 
+# Claude Code, for PALLAS_AGENT_BACKEND=claude-code (one person's login, for
+# testing; STACK 9). Build with --build-arg CLAUDE_CODE=0 to leave it out.
+ARG CLAUDE_CODE=1
+RUN if [ "$CLAUDE_CODE" = "1" ]; then \
+      apt-get update && apt-get install -y --no-install-recommends nodejs npm \
+      && npm install -g @anthropic-ai/claude-code \
+      && npm cache clean --force \
+      && rm -rf /var/lib/apt/lists/* /root/.npm; \
+    fi
+
 ENV UV_COMPILE_BYTECODE=1 \
     UV_NO_CACHE=1 \
     UV_LINK_MODE=copy \
@@ -26,10 +36,12 @@ RUN uv sync --frozen --no-dev --extra embeddings --no-install-project
 COPY pallas ./pallas
 RUN uv sync --frozen --no-dev --extra embeddings --no-editable
 
+# A home of its own: Claude Code keeps its settings there.
 RUN useradd --create-home --uid 1000 pallas \
     && mkdir -p /cache/fastembed /app/.pallas \
     && chown -R pallas:pallas /cache /app/.pallas
 USER pallas
+ENV HOME=/home/pallas
 
 EXPOSE 8080
 ENTRYPOINT ["pallas"]
