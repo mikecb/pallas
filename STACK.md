@@ -986,11 +986,12 @@ unexpired; one claim, the verified email by default, names the person.
   machine. A token an agent carries is never a person's own sign-in.
 - **The web view** (`pallas web`) signs a person in with the
   authorization-code flow. The session is a signed cookie that lasts eight
-  hours. Approving needs a sign-in no more than 15 minutes old; an older
-  session is sent back to the provider to sign in again. Each approval shows
-  exactly what would be published, and says so if the draft has changed
-  since. Accepting a document records the version the page showed; if a
-  newer one was published meanwhile, the person is asked to read it.
+  hours. Approving needs a sign-in no more than 15 minutes old; with an
+  older one, the page offers a link to sign in again (section 15). Each
+  approval shows exactly what would be published, and says so if the draft
+  has changed since. Accepting a document records the version the page
+  showed; if a newer one was published meanwhile, the person is asked to
+  read it.
 - **Documents are rendered** from Markdown with raw HTML switched off, under
   a content security policy that allows no scripts.
 - **Feeds** are served by the web process to a service whose token names an
@@ -1168,3 +1169,18 @@ Short of what it could be, and known to be:
 - **Whoever holds a client's secret is that client.** A confidential
   client's tokens cannot be had without its secret, so the grant is to
   whoever holds it; give each reader a client of its own.
+
+## 15. Signing in again from a link, 2026-12-07
+
+**A stale sign-in is offered a link, not a redirect.** Where a page has a
+button that needs a sign-in from the last 15 minutes (approving, declining,
+committing an entity change, an adoption or an exception decision, opening or
+closing an audit, setting the tiers) and the session's is older, it shows
+"Sign in again to ..." in its place: a plain link to
+`/login?fresh=1&next=<that page>`. A stale submission sent anyway is refused
+with a page of ours (403, nothing changed) carrying the same link. Why: the
+content security policy's `form-action 'self'` applies to every redirect of
+a form's submission, so the old answer, a 303 to `/login` and on to the
+provider, was stopped by the browser at the provider's door, and Commit did
+nothing at all. A link is a navigation, not a submission, and is not held to
+it. The policy is unchanged.

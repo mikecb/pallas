@@ -23,6 +23,7 @@ from markdown_it import MarkdownIt
 from markupsafe import Markup
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import FormData
 from starlette.middleware import Middleware
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.requests import Request
@@ -70,6 +71,8 @@ table { width:100%; border-collapse:collapse; } th, td { text-align:left; paddin
 button { font:inherit; padding:.45rem .9rem; border-radius:.4rem; border:1px solid var(--line);
   background:var(--card); color:var(--fg); cursor:pointer; }
 button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+a.button { display:inline-block; padding:.45rem .9rem; border-radius:.4rem; background:var(--accent);
+  color:#fff; text-decoration:none; }
 .added { color:var(--ok); } .removed { color:var(--bad); text-decoration:line-through; }
 .doc { overflow-wrap:anywhere; } .doc h1 { font-size:1.25rem; } .doc h2 { font-size:1.05rem; }
 ul.plain { list-style:none; padding:0; margin:0; } ul.plain li { padding:.35rem 0; border-bottom:1px solid var(--line); }
@@ -84,8 +87,15 @@ TEMPLATES = {
 {% if who %}<span class="who">{{ who }} · <a href="/logout">Sign out</a></span>{% endif %}</header>
 <main>{% if flash %}<p class="note">{{ flash }}</p>{% endif %}{% block main %}{% endblock %}</main>
 </body></html>""",
-    "message.html": """{% extends "base.html" %}{% block main %}<h1>{{ title }}</h1>
-<p>{{ message }}</p>{% endblock %}""",
+    "message.html": """{% extends "base.html" %}{% from "macros.html" import again %}
+{% block main %}<h1>{{ title }}</h1>
+<p>{{ message }}</p>{% if sign_in_again %}<p>{{ again(none, sign_in_again) }}</p>{% endif %}{% endblock %}""",
+    # In place of a button that needs a fresh sign-in, when the session's is
+    # older. A link, not a form: the content security policy's form-action
+    # stops a form's submission being redirected to the provider (STACK 15).
+    "macros.html": """{% macro again(verb, next="/approvals") -%}
+<a class="button" href="/login?fresh=1&amp;next={{ next|urlencode }}">Sign in again{% if verb %} to {{ verb }}{% endif %}</a>
+{%- endmacro %}""",
     "guest.html": """{% extends "base.html" %}{% block main %}<h1>Your audits</h1>
 <p>An audit is read through Pallas's tools, or downloaded here as one file. Nothing else on
 these pages is for an auditor.</p>
@@ -156,7 +166,7 @@ or with the reference drafted from what Pallas holds.</p>{% endif %}
 {% elif d.text %}<div class="card doc">{{ body }}</div>
 {% else %}<p class="muted">Nothing is published yet.</p>{% endif %}
 {% if d.has_draft %}<p class="muted">A draft of the next version is in progress.</p>{% endif %}{% endblock %}""",
-    "tiers.html": """{% extends "base.html" %}{% block main %}<h1>Criticality tiers</h1>
+    "tiers.html": """{% extends "base.html" %}{% from "macros.html" import again %}{% block main %}<h1>Criticality tiers</h1>
 <p class="muted">A system's owner asserts its tier in Nomos, against this wording. Changing it
 changes no system's tier: owners are asked to assert again against the new version.</p>
 {% if not t.confirmed %}<p class="note">This is the starting wording. It is not published until the governance function confirms it.</p>{% endif %}
@@ -172,24 +182,26 @@ changes no system's tier: owners are asked to assert again against the new versi
 <p><label>Rules across the tiers, one to a line<br><textarea name="rules" rows="3" cols="80">{{ t.tiers[0].rules|join("\n") }}</textarea></label></p>
 <p><label>In force from <input type="date" name="effective_from"></label> <span class="muted">(today if left empty)</span></p>
 <p><label>Why<br><input type="text" name="rationale" size="80" required></label></p>
-<p><button class="primary">{% if t.confirmed %}Change{% else %}Confirm{% endif %}</button></p></form></div>{% endif %}
+<p>{% if fresh %}<button class="primary">{% if t.confirmed %}Change{% else %}Confirm{% endif %}</button>
+{% else %}{{ again("change" if t.confirmed else "confirm", "/tiers") }}{% endif %}</p></form></div>{% endif %}
 {% endblock %}""",
-    "audits.html": """{% extends "base.html" %}{% block main %}<h1>Audits</h1>
+    "audits.html": """{% extends "base.html" %}{% from "macros.html" import again %}{% block main %}<h1>Audits</h1>
 <div class="wrap"><table><tr><th>Audit</th><th>Period</th><th>Auditors</th><th>State</th><th>Evidence requests</th><th></th></tr>
 {% for a in audits %}<tr><td>{{ a.name }}</td><td>{{ a.period_from }} to {{ a.period_to }}</td>
 <td>{{ a.auditors|join(", ") }}</td><td>{{ a.state }}{% if a.opened_on %}, opened {{ a.opened_on }}{% endif %}{% if a.closed_on %}, closed {{ a.closed_on }}{% endif %}</td>
 <td>{{ a.open_requests }} open, {{ a.answered_requests }} answered</td>
 <td>{% if a.state in ("open", "closed") %}<a href="/audits/{{ a.audit_id }}/package">Download</a> {% endif %}
-{% if governs and a.state == "open" %}<form class="inline" method="post" action="/audits/{{ a.audit_id }}">
+{% if governs and a.state == "open" %}{% if fresh %}<form class="inline" method="post" action="/audits/{{ a.audit_id }}">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="close">
-<button>Close</button></form>{% endif %}</td></tr>{% else %}
+<button>Close</button></form>{% else %}{{ again("close", "/audits") }}{% endif %}{% endif %}</td></tr>{% else %}
 <tr><td colspan="6" class="muted">There are no audits you can read.</td></tr>{% endfor %}</table></div>
 <p class="muted">An audit's package is read through the tool interface, or downloaded as one zip
 file: each document in full, its lists as CSV, and the SHA-256 of every file. Closing an audit ends its
 auditors' access, and needs a sign-in from the last {{ fresh_minutes }} minutes.</p>{% endblock %}""",
-    "approvals.html": """{% extends "base.html" %}{% block main %}<h1>Approvals</h1>
-<p class="muted">These take effect only when you approve them here, yourself. Approving needs a
-sign-in from the last {{ fresh_minutes }} minutes; you will be asked to sign in again if yours is older.</p>
+    "approvals.html": """{% extends "base.html" %}{% from "macros.html" import again %}{% block main %}<h1>Approvals</h1>
+<p class="muted">These take effect only when you approve them here, yourself. Approving or declining needs a
+sign-in from the last {{ fresh_minutes }} minutes{% if not fresh %}: yours is older, so sign in again to
+decide{% endif %}.</p>
 {% if not approvals and not entity_changes and not adoptions and not exception_decisions and not audits %}<p>Nothing is waiting for you.</p>{% endif %}
 {% for a in audits %}<div class="card"><h2>Open an audit: {{ a.name }}</h2>
 <p class="muted">Prepared by {{ a.drafted_by }}. {{ a.rationale }}</p>
@@ -199,12 +211,12 @@ under the sources below, the results read from Nomos for them, their exceptions,
 They can ask the controls' owners for evidence.</p>
 <p>Sources: {% for s in a.sources %}{{ s }}{% if not loop.last %}; {% endif %}{% endfor %}</p>
 <p>Systems: {% for s in a.systems %}{{ s }}{% if not loop.last %}; {% endif %}{% endfor %}</p>
-<p><form class="inline" method="post" action="/audits/{{ a.audit_id }}">
+<p>{% if fresh %}<form class="inline" method="post" action="/audits/{{ a.audit_id }}">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="approve">
 <button class="primary">Open the audit</button></form>
 <form class="inline" method="post" action="/audits/{{ a.audit_id }}">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="decline">
-<button>Decline</button></form></p></div>{% endfor %}
+<button>Decline</button></form>{% else %}{{ again("open the audit") }}{% endif %}</p></div>{% endfor %}
 {% for d in exception_decisions %}<div class="card">
 <h2>{% if d.decision == "grant" %}Grant an exception{% elif d.decision == "shorten" %}Shorten an exception{% else %}Refuse an exception{% endif %} for {{ d.shows.system_id }}</h2>
 <p class="muted">Asked by {{ d.shows.requested_by }}, for sub-control {{ d.shows.sub_control_id }}, until {{ d.shows.asked_until }}. Prepared by {{ d.drafted_by }}. {{ d.rationale }}</p>
@@ -212,12 +224,13 @@ They can ask the controls' owners for evidence.</p>
 {% if d.stale %}<p class="note">This can no longer be committed: the exception changed after it was prepared.</p>
 {% elif d.decision == "refuse" %}<p><strong>Committing this refuses it.</strong> The control stays expected, with no exception.</p>
 {% else %}<p><strong>Committing this excepts the control until {{ d.until }}.</strong> It stays expected, marked excepted, and lapses on its own after that day.</p>{% endif %}
-<p>{% if not d.stale %}<form class="inline" method="post" action="/exception-decisions/{{ d.id }}">
+<p>{% if not fresh %}{{ again("decline" if d.stale else "commit") }}
+{% else %}{% if not d.stale %}<form class="inline" method="post" action="/exception-decisions/{{ d.id }}">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="approve">
 <button class="primary">Commit</button></form> {% endif %}
 <form class="inline" method="post" action="/exception-decisions/{{ d.id }}">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="decline">
-<button>Decline</button></form></p></div>{% endfor %}
+<button>Decline</button></form>{% endif %}</p></div>{% endfor %}
 {% for a in adoptions %}<div class="card">
 <h2>{% if a.change.type == "adopt_source" %}Adopt {{ a.shows.source }}{% else %}New profile for {{ a.shows.source }}{% endif %}</h2>
 <p class="muted">Prepared by {{ a.drafted_by }}. {{ a.rationale }}</p>
@@ -229,12 +242,13 @@ They can ask the controls' owners for evidence.</p>
 {% if a.shows.systems %}<p>Expected controls: {{ a.shows.effect.gained }} gained, {{ a.shows.effect.lost }} lost, across {{ a.shows.effect.systems_affected }} systems.</p>
 <ul>{% for s in a.shows.systems[:20] %}<li>{{ s.name or s.system_id }}: {% if s.gained %}<span class="added">{{ s.gained }} gained</span>{% endif %} {% if s.lost %}<span class="removed">{{ s.lost }} lost</span>{% endif %}</li>{% endfor %}</ul>
 {% else %}<p>No system's expected controls change.</p>{% endif %}{% endif %}
-<p>{% if not a.stale %}<form class="inline" method="post" action="/adoptions/{{ a.id }}">
+<p>{% if not fresh %}{{ again("decline" if a.stale else "commit") }}
+{% else %}{% if not a.stale %}<form class="inline" method="post" action="/adoptions/{{ a.id }}">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="approve">
 <button class="primary">Commit</button></form> {% endif %}
 <form class="inline" method="post" action="/adoptions/{{ a.id }}">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="decline">
-<button>Decline</button></form></p></div>{% endfor %}
+<button>Decline</button></form>{% endif %}</p></div>{% endfor %}
 {% for c in entity_changes %}<div class="card">
 <h2>{% if c.shows.new %}New legal entity: {{ c.shows.name.after }}{% else %}Legal entity: {{ c.shows.name.before }}{% endif %}</h2>
 <p class="muted">Prepared by {{ c.drafted_by }}. {{ c.rationale }}</p>
@@ -249,12 +263,13 @@ They can ask the controls' owners for evidence.</p>
 {% if c.shows.rules_reading_these_facts %}{{ c.shows.rules_reading_these_facts|length }} scoping rules read these facts.{% endif %}</p>
 {% if c.shows.scoping_that_would_change %}<ul>{% for e in c.shows.scoping_that_would_change %}<li>Rule {{ e.rule_id }} for {{ e.system_id }}: <span class="removed">{{ e.before|replace("_", " ") }}</span> <span class="added">{{ e.after|replace("_", " ") }}</span></li>{% endfor %}</ul>
 {% elif c.shows.rules_reading_these_facts %}<p>No system's scoping changes.</p>{% endif %}{% endif %}
-<p>{% if not c.stale %}<form class="inline" method="post" action="/entity-changes/{{ c.id }}">
+<p>{% if not fresh %}{{ again("decline" if c.stale else "commit") }}
+{% else %}{% if not c.stale %}<form class="inline" method="post" action="/entity-changes/{{ c.id }}">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="approve">
 <button class="primary">Commit</button></form> {% endif %}
 <form class="inline" method="post" action="/entity-changes/{{ c.id }}">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="decline">
-<button>Decline</button></form></p></div>{% endfor %}
+<button>Decline</button></form>{% endif %}</p></div>{% endfor %}
 {% for a in approvals %}<div class="card"><h2>{{ a.title }}</h2>
 <p class="muted">Prepared by {{ a.drafted_by }}. In force from {{ a.effective_from }}.</p>
 {% if a.stale %}<p class="note">This can no longer be approved: the draft changed after it was prepared.</p>
@@ -267,12 +282,13 @@ They can ask the controls' owners for evidence.</p>
 <p>{{ a.shows.changes.unchanged }} statements are unchanged.
 {% if a.shows.asks_audience_again %}{{ a.shows.people_asked }} people will be asked to accept it.{% else %}Nobody will be asked to accept it again.{% endif %}</p>
 {% for k, v in a.shows.meta.items() %}<p>Also changes {{ k|replace("_", " ") }} to {{ v }}.</p>{% endfor %}{% endif %}
-<p>{% if not a.stale %}<form class="inline" method="post" action="/approvals/{{ a.id }}">
+<p>{% if not fresh %}{{ again("decline" if a.stale else "approve") }}
+{% else %}{% if not a.stale %}<form class="inline" method="post" action="/approvals/{{ a.id }}">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="approve">
 <button class="primary">Approve</button></form> {% endif %}
 <form class="inline" method="post" action="/approvals/{{ a.id }}">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="decline">
-<button>Decline</button></form></p></div>{% endfor %}{% endblock %}""",
+<button>Decline</button></form>{% endif %}</p></div>{% endfor %}{% endblock %}""",
 }
 
 
@@ -353,13 +369,22 @@ def create_app(
             flash=request.query_params.get("done"),
             csrf=session["csrf"] if session else "",
             fresh_minutes=FRESH_SECONDS // 60,
+            fresh=bool(session) and is_fresh(session),
             guest=getattr(request.state, "guest", False),
             **context,
         )
         return HTMLResponse(html, status_code=status, headers=HEADERS)
 
-    def message(request: Request, title: str, text: str, status: int) -> HTMLResponse:
-        return page(request, "message.html", status, title=title, message=text)
+    def message(
+        request: Request, title: str, text: str, status: int, sign_in_again: str | None = None
+    ) -> HTMLResponse:
+        return page(
+            request, "message.html", status, title=title, message=text, sign_in_again=sign_in_again
+        )
+
+    def is_fresh(session: dict) -> bool:
+        """Signed in at the provider within the last few minutes."""
+        return clock() - session["auth_time"] <= FRESH_SECONDS
 
     def local(path: str | None) -> str:
         """Only ever send someone back to a page of ours."""
@@ -407,9 +432,15 @@ def create_app(
 
         return wrapped
 
-    def form_of_ours(handler, fresh: bool, back: str = "/approvals"):
+    def form_of_ours(handler, fresh: bool, back: str | Callable[[FormData], str] = "/approvals"):
         """A form sent from this site by a signed-in person; for approving,
-        one who signed in just now."""
+        one who signed in just now.
+
+        A stale session is refused here, with a link to sign in again and
+        come `back`: never redirected to the provider. The content security
+        policy's form-action covers every redirect of a form's submission,
+        so the browser would stop at the provider's door and show nothing
+        (STACK 15). The pages show that link in place of the button anyway."""
 
         def wrapped(request: Request, form):
             session = request.state.session
@@ -420,8 +451,15 @@ def create_app(
                     "The form was not sent from this site. Nothing was changed.",
                     403,
                 )
-            if fresh and clock() - session["auth_time"] > FRESH_SECONDS:
-                return RedirectResponse(f"/login?fresh=1&next={back}", status_code=303)
+            if fresh and not is_fresh(session):
+                return message(
+                    request,
+                    "Sign in again",
+                    f"This needs a sign-in from the last {FRESH_SECONDS // 60} minutes, and yours "
+                    "is older. Nothing was changed.",
+                    403,
+                    sign_in_again=local(back(form) if callable(back) else back),
+                )
             to, done = handler(request, form)
             return RedirectResponse(f"{to}?done={urllib.parse.quote(done)}", status_code=303)
 
@@ -842,7 +880,18 @@ def create_app(
                 methods=["POST"],
             ),
             Route("/audits", audits),
-            Route("/audits/{audit_id}", form_of_ours(decide_audit, fresh=True), methods=["POST"]),
+            Route(
+                "/audits/{audit_id}",
+                form_of_ours(
+                    decide_audit,
+                    fresh=True,
+                    # Closing is done from the list of audits; the rest from approvals.
+                    back=lambda form: (
+                        "/audits" if form.get("decision") == "close" else "/approvals"
+                    ),
+                ),
+                methods=["POST"],
+            ),
             Route("/audits/{audit_id}/package", signed_in(audit_package, guests=True)),
             Route("/tiers", tiers),
             Route("/tiers", form_of_ours(set_tiers, fresh=True, back="/tiers"), methods=["POST"]),
