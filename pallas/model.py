@@ -22,6 +22,9 @@ class Principal(BaseModel):
     id: str
     human: bool = False
     job_id: str | None = None
+    # The agent acting, where one is: the client its token was issued to, or
+    # the token's `act` subject (STACK 16). Recorded on each ledger entry.
+    agent: str | None = None
 
 
 class Op(BaseModel):
@@ -50,6 +53,7 @@ class Entry(BaseModel):
     idempotency_key: str | None = None
     recorded_at: datetime
     job_id: str | None = None
+    agent: str | None = None
 
 
 class Version(BaseModel):

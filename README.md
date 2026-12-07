@@ -641,8 +641,34 @@ on a volume, so it is downloaded once.
 
 ## Connect an agent
 
-The repository's `.mcp.json` lets Claude Code start the server. Say who the
-agent acts for:
+An agent on your own machine reaches Pallas's tool interface over HTTP,
+signed in as acting for you. It needs no database and no shell on the
+server. Register a public client for agents at your identity provider, with
+the device code grant allowed (in Pocket ID, an OIDC client that is public),
+and list it on the server:
+
+```sh
+export PALLAS_OIDC_AGENT_CLIENTS=claude-laptop     # comma-separated; on `pallas serve --http`
+```
+
+Then on your machine, once (`uv tool install .` puts `pallas` on your `PATH`, where
+Claude Code will look for it):
+
+```sh
+pallas agent-login --issuer https://your-idp.example.com --client claude-laptop
+# Open https://your-idp.example.com/device?code=ABCD-EFGH and confirm the code ABCD-EFGH.
+claude mcp add-json pallas --scope user \
+  '{"type":"http","url":"https://governance.example.com/mcp","headersHelper":"pallas agent-token --headers"}'
+```
+
+`pallas agent-token --headers` renews the token when it is near its end, so
+the sign-in lasts as long as the provider's refresh token. Each entry the
+agent writes records you as its principal and the agent client as the
+agent. What only a person may do (approving, adopting, committing) still
+waits for you in the web view.
+
+For development, the repository's `.mcp.json` starts the server on stdio
+against a local database instead. Say who the agent acts for:
 
 ```sh
 PALLAS_PRINCIPAL=alice claude
