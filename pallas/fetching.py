@@ -15,6 +15,9 @@ from . import httpsafe
 from .model import PallasError
 
 LIMIT = 5_000_000  # bytes; a publisher's page or feed, not a download
+# A publisher's catalog or crosswalk, whole: NIST's SP 800-53 catalog is
+# about 10 MB of JSON.
+DOWNLOAD_LIMIT = 64_000_000
 SHOWN = 60  # changed lines an agent is shown from each side
 
 
@@ -28,6 +31,22 @@ def fetch(url: str) -> bytes:
             return response.read(LIMIT + 1)[:LIMIT]
     except OSError as e:
         raise PallasError("conflict", f"could not fetch {url}: {e}") from e
+
+
+def download(url: str) -> bytes:
+    """A file at an https address, whole, or refused: a catalog cut short
+    is not a smaller catalog."""
+    if not url.startswith("https://"):
+        raise PallasError("invalid_input", "only https addresses are fetched", "url")
+    request = urllib.request.Request(url, headers={"User-Agent": "pallas-import"})
+    try:
+        with httpsafe.urlopen(request, timeout=120) as response:
+            content = response.read(DOWNLOAD_LIMIT + 1)
+    except OSError as e:
+        raise PallasError("conflict", f"could not fetch {url}: {e}") from e
+    if len(content) > DOWNLOAD_LIMIT:
+        raise PallasError("invalid_input", f"{url} is larger than {DOWNLOAD_LIMIT} bytes", "url")
+    return content
 
 
 class _Text(HTMLParser):

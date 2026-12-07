@@ -226,6 +226,24 @@ uv run pallas control cc_ac-2
 uv run pallas candidates req_nist_sp800_53_5.2.0_ac-2.1
 ```
 
+An agent can do the loading instead, through the tool interface (see
+[Connect an agent](#connect-an-agent)), once the governance function has put
+the publishers' files on the watch list. Pallas fetches only from there, and
+records the watch's publisher:
+
+```sh
+uv run pallas watch "$base/SP800-53/rev5/json/NIST_SP-800-53_rev5_catalog.json" --as alice \
+    --name "NIST SP 800-53" --publisher NIST --source-key nist_sp800_53 --rationale "Its catalog"
+uv run pallas watch "https://csrc.nist.gov/extensions/nudp/services/json/csf/download?olirids=all" \
+    --as alice --name "NIST CSF 2.0 references" --publisher NIST --rationale "Its crosswalk"
+```
+
+Then ask the agent to import 800-53 and CSF 2.0 (`import_source`; CSF's
+catalog sits on the same host as 800-53's, so it is named by `url` on the
+first watch), seed the controls (`seed_controls`) and load the references
+(`import_crosswalk`, `format` `nist-csf2-xlsx`). Adopting a version stays
+yours.
+
 Propose a change to a control, and decide it:
 
 ```sh

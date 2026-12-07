@@ -35,6 +35,9 @@ TIERS = {
     "search": "read",
     "list_sources": "read",
     "get_source": "read",
+    "import_source": "write",
+    "import_crosswalk": "write",
+    "seed_controls": "write",
     "get_requirement": "read",
     "get_control": "read",
     "find_mapping_candidates": "read",
@@ -279,6 +282,83 @@ def build_server(
                 depth=None if full_outline else 1,
             )
         )
+
+    @tool()
+    def import_source(
+        watch_id: str,
+        licence: str,
+        rationale: str,
+        idempotency_key: str,
+        url: str | None = None,
+        key: str | None = None,
+        name: str | None = None,
+        version: str | None = None,
+        licence_url: str | None = None,
+        withhold_text: bool = False,
+        dry_run: bool = False,
+    ) -> dict:
+        """For the governance function: import one version of a source from
+        the OSCAL catalog a watched publisher publishes. Pallas fetches the
+        file itself, from the watch's address or `url` on the same host; the
+        publisher recorded is the watch's. `key` (e.g. nist_sp800_53) defaults
+        to the watch's source; `version` to the file's own. `licence` names
+        the publisher's terms, and `withhold_text` says they do not allow the
+        text to be stored. Nothing is adopted: a new version sits beside the
+        current one, and importing again records only what differs. With
+        `dry_run`, says what would be imported and writes nothing."""
+        from .catalog import Licence
+
+        return call(
+            service.import_watched_source,
+            ME,
+            watch_id,
+            licence=Licence(name=licence, store_text=not withhold_text, url=licence_url),
+            rationale=rationale,
+            idempotency_key=idempotency_key,
+            url=url,
+            key=key,
+            name=name,
+            version=version,
+            dry_run=dry_run,
+        )
+
+    @tool()
+    def import_crosswalk(
+        watch_id: str,
+        from_source: str,
+        to_source: str,
+        rationale: str,
+        idempotency_key: str,
+        url: str | None = None,
+        format: Literal["pallas", "nist-csf2-xlsx"] = "pallas",
+        target: str | None = None,
+    ) -> dict:
+        """For the governance function: record a crosswalk a watched publisher
+        publishes between two imported sources, and the mappings to common
+        controls that follow from it, which apply at once. Pallas fetches the
+        file from the watch's address or `url` on the same host. NIST's CSF
+        2.0 reference workbook is `nist-csf2-xlsx`, with `target` the
+        reference prefix (e.g. 'SP 800-53 Rev 5.2.0')."""
+        return call(
+            service.import_watched_crosswalk,
+            ME,
+            watch_id,
+            from_source=from_source,
+            to_source=to_source,
+            rationale=rationale,
+            idempotency_key=idempotency_key,
+            url=url,
+            format=format,
+            target=target,
+        )
+
+    @tool()
+    def seed_controls(source_id: str, rationale: str, idempotency_key: str) -> dict:
+        """For the governance function: start the common controls from a
+        source, one to each of its controls. They start inactive and unowned,
+        so nothing any system is expected to meet changes; seeding again adds
+        only what is new."""
+        return call(service.seed_controls, ME, source_id, rationale, idempotency_key)
 
     @tool()
     def get_requirement(
