@@ -68,9 +68,16 @@ services:
       <<: *db
       PALLAS_NOMOS_URL: ${PALLAS_NOMOS_URL:-}           # catalog and results, every 15 minutes
       PALLAS_NOMOS_TOKEN: ${PALLAS_NOMOS_TOKEN:-}
-      PALLAS_AGENT_BACKEND: ${PALLAS_AGENT_BACKEND:-}   # claude-api or managed-agents
+      PALLAS_NOMOS_CLIENT_ID: ${PALLAS_NOMOS_CLIENT_ID:-}         # or a token from the identity provider,
+      PALLAS_NOMOS_CLIENT_SECRET: ${PALLAS_NOMOS_CLIENT_SECRET:-} # by client credentials, in its place
+      PALLAS_OIDC_ISSUER: ${PALLAS_OIDC_ISSUER:-}                 # where that token comes from
+      # claude-api or managed-agents; or claude-code, under one person's
+      # Claude login (CLAUDE_CODE_OAUTH_TOKEN), for testing only
+      PALLAS_AGENT_BACKEND: ${PALLAS_AGENT_BACKEND:-}
       PALLAS_AGENT_MODEL: ${PALLAS_AGENT_MODEL:-}
+      PALLAS_AGENT_JOBS_PER_TICK: ${PALLAS_AGENT_JOBS_PER_TICK:-5}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
       PALLAS_WEBHOOK_URL: ${PALLAS_WEBHOOK_URL:-}       # deliver notifications
       PALLAS_PUBLISH_REPO: ${PALLAS_PUBLISH_REPO:-}     # a Git checkout mounted into the container
       PALLAS_DIRECTORY: ${PALLAS_DIRECTORY:-}           # entra, google or okta; add its credentials here

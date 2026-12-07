@@ -2,16 +2,21 @@
 (Nomos FEEDS 2 to 4).
 
 It is the only code that knows how the feed is carried: two endpoints that
-return JSON Lines, a bearer token, a cursor. What the lines mean is the
+return JSON Lines, a bearer token, a cursor. The token is Pallas's own, got
+from the identity provider by client credentials (PALLAS_NOMOS_CLIENT_ID and
+PALLAS_NOMOS_CLIENT_SECRET), or else a static PALLAS_NOMOS_TOKEN. What the lines mean is the
 service's to apply (`Service.sync_catalog`). The first read takes a snapshot
 and follows the changes after its trailer; every later read asks only for
 what came after the cursor last applied."""
 
 from __future__ import annotations
 
+import hashlib
 import json
+import threading
 import urllib.parse
 import urllib.request
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -33,23 +38,70 @@ def parse_lines(text: str, where: str = "feed") -> list[dict[str, Any]]:
     return out
 
 
+# One per client, kept for the life of the process, so that a token is
+# reused across the worker's ticks until it is about to expire.
+_CLIENTS: dict[tuple[str, str, str], Any] = {}
+_CLIENTS_LOCK = threading.Lock()
+
+
+def nomos_token(env: Mapping[str, str]) -> str | Callable[[], str] | None:
+    """What Pallas reads Nomos with: a token got by client credentials when
+    a client is configured, else the static token, if any."""
+    client_id = env.get("PALLAS_NOMOS_CLIENT_ID")
+    secret = env.get("PALLAS_NOMOS_CLIENT_SECRET")
+    if not client_id and not secret:
+        return env.get("PALLAS_NOMOS_TOKEN") or None
+    if not client_id or not secret:
+        raise PallasError(
+            "invalid_input",
+            "set both PALLAS_NOMOS_CLIENT_ID and PALLAS_NOMOS_CLIENT_SECRET, or neither",
+        )
+    issuer = env.get("PALLAS_OIDC_ISSUER")
+    if not issuer:
+        raise PallasError(
+            "invalid_input",
+            "PALLAS_NOMOS_CLIENT_ID needs PALLAS_OIDC_ISSUER, where tokens come from",
+        )
+    from .auth import ClientCredentials
+
+    # A changed secret is a new client: never a token got with the old one.
+    key = (issuer.rstrip("/"), client_id, hashlib.sha256(secret.encode()).hexdigest())
+    with _CLIENTS_LOCK:
+        if key not in _CLIENTS:
+            _CLIENTS[key] = ClientCredentials(issuer, client_id, secret)
+        return _CLIENTS[key].token
+
+
 class HttpFeed:
-    """One of Nomos's feeds over HTTPS."""
+    """One of Nomos's feeds over HTTPS. `token` is a bearer token, or what
+    gives one each time it is asked."""
 
     feed = "catalog"
 
-    def __init__(self, base_url: str, token: str | None = None, feed: str | None = None):
+    def __init__(
+        self,
+        base_url: str,
+        token: str | Callable[[], str] | None = None,
+        feed: str | None = None,
+    ):
         self.base = base_url.rstrip("/")
         self.token = token
         self.feed = feed or self.feed
+
+    @classmethod
+    def from_env(
+        cls, env: Mapping[str, str], feed: str | None = None, base_url: str | None = None
+    ) -> HttpFeed:
+        return cls(base_url or env["PALLAS_NOMOS_URL"], nomos_token(env), feed)
 
     def _get(self, path: str, **query: str) -> list[dict[str, Any]]:
         url = f"{self.base}/feeds/v1/{self.feed}/{path}"
         if query:
             url += "?" + urllib.parse.urlencode(query)
         request = urllib.request.Request(url, headers={"Accept": "application/jsonl"})
-        if self.token:
-            request.add_header("Authorization", f"Bearer {self.token}")
+        token = self.token() if callable(self.token) else self.token
+        if token:
+            request.add_header("Authorization", f"Bearer {token}")
         try:
             with httpsafe.urlopen(request, timeout=TIMEOUT) as response:
                 return parse_lines(response.read().decode(), url)

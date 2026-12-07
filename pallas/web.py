@@ -725,13 +725,14 @@ def create_app(
 
     def feed_reader(request: Request) -> Response | None:
         """Refuse a request for a feed unless it carries a token naming a
-        service granted that feed. A person's browser session is no grant."""
+        service granted that feed: a service's own client-credentials token
+        names `client:<client id>`. A person's browser session is no grant."""
         name = request.path_params["feed"]
         scheme, _, token = request.headers.get("authorization", "").partition(" ")
         try:
             if scheme.lower() != "bearer" or not token:
                 raise AuthError("no token")
-            reader = verifier.principal(verifier.verify(token))
+            reader = verifier.feed_reader(token)
         except AuthError:
             return Response(status_code=401, headers={"WWW-Authenticate": "Bearer"})
         if f"reader:{name}" not in FEED_READERS:

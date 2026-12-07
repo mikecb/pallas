@@ -52,7 +52,7 @@ class Runner(Protocol):
 def server_command(job_id: str) -> dict:
     """How an agent's MCP client starts Pallas's server for one job."""
     env = {"PALLAS_JOB": job_id}
-    for name in ("PALLAS_DATABASE_URL", "PALLAS_EMBEDDER", "HOME", "PATH"):
+    for name in ("PALLAS_DATABASE_URL", "PALLAS_EMBEDDER", "FASTEMBED_CACHE_PATH", "HOME", "PATH"):
         if name in os.environ:
             env[name] = os.environ[name]
     return {"command": sys.executable, "args": ["-m", "pallas.cli", "serve"], "env": env}

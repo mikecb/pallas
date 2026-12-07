@@ -55,6 +55,22 @@ class Idp:
             body, key or self.key, algorithm=alg, headers={k: v for k, v in headers.items() if v}
         )
 
+    def service_token(self, client="nomos-reader", **claims) -> str:
+        """What a client-credentials grant gets from Pocket ID: no person, and
+        an audience of the asking client alone."""
+        return self.token(
+            **{
+                "email": None,
+                "email_verified": None,
+                "aud": [client],
+                "client_id": client,
+                "sub": f"client-{client}",
+                "scope": "",
+                "scp": [],
+            }
+            | claims
+        )
+
 
 def settings(**kw) -> OidcSettings:
     return OidcSettings(

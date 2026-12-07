@@ -280,6 +280,34 @@ def test_the_feed_is_served_to_a_service_granted_it_and_to_nobody_else(browser, 
     )
 
 
+def test_a_service_reads_a_feed_with_its_own_client_token_when_granted(browser, drafted, idp):
+    url = "/feeds/expected-controls/snapshot"
+    service = {"Authorization": f"Bearer {idp.service_token('nomos-reader')}"}
+    # Signed and in date, but nobody has granted client:nomos-reader the feed.
+    assert browser.client.get(url, headers=service).status_code == 403
+    drafted.grant_role(
+        person("gia"), "client:nomos-reader", "reader:expected-controls", "Nomos reads it", "c"
+    )
+    got = browser.client.get(url, headers=service)
+    assert got.status_code == 200 and json.loads(got.text.splitlines()[0])["type"] == "header"
+    # The grant is for that feed and that client only.
+    assert browser.client.get("/feeds/acknowledgements/snapshot", headers=service).status_code == (
+        403
+    )
+    other = {"Authorization": f"Bearer {idp.service_token('someone-else')}"}
+    assert browser.client.get(url, headers=other).status_code == 403
+    # Expired, or from another issuer: not read at all.
+    stale = idp.service_token("nomos-reader", exp=int(time.time()) - 3600)
+    assert browser.client.get(url, headers={"Authorization": f"Bearer {stale}"}).status_code == 401
+    foreign = idp.service_token("nomos-reader", iss="https://evil.example")
+    assert (
+        browser.client.get(url, headers={"Authorization": f"Bearer {foreign}"}).status_code == 401
+    )
+    # It is a token for the feeds: it signs nobody in to the web view.
+    page = browser.client.get("/", headers=service)
+    assert page.status_code in (302, 303, 401) and "nomos-reader" not in page.text
+
+
 def test_the_web_view_will_not_start_without_its_secrets(drafted, idp):
     with pytest.raises(SystemExit, match="SESSION_SECRET"):
         create_app(drafted, settings(session_secret="short"), verifier(idp))

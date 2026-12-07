@@ -356,10 +356,16 @@ what they would then decide for the systems it operates.
 
 ## Systems and scoping
 
-Read the catalog from Nomos (`NOMOS_FEED_TOKENS` there grants the token):
+Read the catalog from Nomos, either with a token of Pallas's own from the
+identity provider, by client credentials (register a confidential client for
+Pallas, and grant it Nomos's feeds there), or with a static token
+(`NOMOS_FEED_TOKENS` there grants it):
 
 ```sh
-export PALLAS_NOMOS_URL=https://nomos.example.com PALLAS_NOMOS_TOKEN=...
+export PALLAS_NOMOS_URL=https://nomos.example.com
+export PALLAS_OIDC_ISSUER=https://id.example.com          # where the token comes from
+export PALLAS_NOMOS_CLIENT_ID=... PALLAS_NOMOS_CLIENT_SECRET=...
+# or: export PALLAS_NOMOS_TOKEN=...
 uv run pallas sync-catalog --as alice      # a snapshot the first time, then the changes
 uv run pallas systems
 ```
@@ -441,7 +447,10 @@ uv run pallas answer-evidence-request evr_... --as dana \
 
 Queue mapping jobs for a source and run them. This uses Claude Code in
 headless mode under this machine's Claude login, with Pallas's tools for the
-role and nothing else:
+role and nothing else. The image has Claude Code too: in Docker, set
+`PALLAS_AGENT_BACKEND=claude-code` and `CLAUDE_CODE_OAUTH_TOKEN` (from
+`claude setup-token`) for the worker. That is one person's login, for testing
+only.
 
 ```sh
 uv run pallas queue-mapping src_nist_csf_2.0 --as alice --limit 2
@@ -529,6 +538,18 @@ uv run pallas grant-role --as alice --to svc-nomos --role reader:acknowledgement
 curl -H "Authorization: Bearer $TOKEN" https://governance.example.com/feeds/acknowledgements/snapshot
 ```
 
+A service can use a token of its own instead, from a confidential client
+registered for it with the provider and the client-credentials grant. Pocket
+ID issues such a token for the client itself; on the feeds, and only there,
+Pallas takes it as `client:<client id>`, so grant the feed to that:
+
+```sh
+uv run pallas grant-role --as alice --to client:2f1c...e9 --role reader:expected-controls \
+    --rationale "Nomos reads the expected controls"
+TOKEN=$(curl -s -d grant_type=client_credentials -d client_id=$ID -d client_secret=$SECRET \
+    https://id.example.com/api/oidc/token | jq -r .access_token)
+```
+
 The expected controls are read the same way, with `reader:expected-controls`:
 a snapshot first, then the changes after the cursor it gave.
 
@@ -563,6 +584,7 @@ hand. It skips what is not configured, and says so:
 
 ```sh
 export PALLAS_NOMOS_URL=https://inventory.example.com    # catalog and results, every 15 minutes
+export PALLAS_NOMOS_CLIENT_ID=... PALLAS_NOMOS_CLIENT_SECRET=...  # read with a token of Pallas's own
 export PALLAS_AGENT_BACKEND=claude-api                   # run agents' jobs
 export PALLAS_PUBLISH_REPO=/srv/policies                 # publish approved versions
 export PALLAS_WEBHOOK_URL=https://hooks.slack.com/...    # deliver notifications

@@ -11,6 +11,8 @@ import json
 import os
 import threading
 import time
+import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -204,6 +206,31 @@ class OidcVerifier:
             raise AuthError("the sign-in response does not match the request")
         return claims
 
+    def feed_reader(self, token: str) -> str:
+        """Who a bearer token on a feed endpoint is for, and on no other.
+
+        A person's token goes the way of every other: issued for
+        PALLAS_OIDC_AUDIENCE, named by the principal claim. A service's token,
+        got by the client-credentials grant, has no verified email and is
+        issued for the client that asked for it (Pocket ID will issue it for
+        no one else): such a token, signed and in date, is accepted here when
+        its audience is that same client, and names `client:<client id>`.
+        Either way, what it may read is the `reader:<feed>` role granted to
+        that name."""
+        try:
+            claims = jwt.decode(token, options={"verify_signature": False})
+        except jwt.PyJWTError:
+            raise AuthError("that is not a signed token") from None
+        if client := self_audienced_client(claims):
+            # The same checks as any token, but for the audience it names.
+            if self_audienced_client(self.verify(token, audience=client)) != client:
+                raise AuthError("the token was not issued for this service")
+            return f"client:{client}"
+        who = self.principal(self.verify(token))
+        if who.startswith("client:"):
+            raise AuthError("a person's token cannot name a service client")
+        return who
+
     def principal(self, claims: dict) -> str:
         """Who the token is for, by the configured claim."""
         claim = self.settings.principal_claim
@@ -213,6 +240,107 @@ class OidcVerifier:
         if claim == "email" and claims.get("email_verified") is False:
             raise AuthError("the identity provider has not verified that email address")
         return who.strip()
+
+
+def has_verified_email(claims: dict) -> bool:
+    email = claims.get("email")
+    return (
+        isinstance(email, str) and bool(email.strip()) and claims.get("email_verified") is not False
+    )
+
+
+def self_audienced_client(claims: dict) -> str | None:
+    """The client a service's own token is for: one with no verified email,
+    naming a client (`client_id`, or `azp`) that is also its audience."""
+    if has_verified_email(claims):
+        return None
+    client = claims.get("client_id") or claims.get("azp")
+    if not isinstance(client, str) or not client.strip():
+        return None
+    aud = claims.get("aud")
+    audiences = [aud] if isinstance(aud, str) else aud if isinstance(aud, list) else []
+    return client if client in audiences else None
+
+
+class ClientCredentials:
+    """A token for Pallas itself, as a client of the identity provider, by the
+    client-credentials grant (RFC 6749 4.4): the one it reads another
+    service's feeds with. The token endpoint is the provider's own, from its
+    published configuration; the secret is sent in the request's body
+    (client_secret_post). A token is kept until a minute before it expires,
+    then another is asked for. Neither the secret nor a token is ever put in
+    an error."""
+
+    def __init__(
+        self,
+        issuer: str,
+        client_id: str,
+        client_secret: str,
+        fetch: Callable[[str], dict] | None = None,
+        post: Callable[[str, dict], dict] | None = None,
+        clock: Callable[[], float] = time.time,
+        margin: float = 60.0,
+    ):
+        settings = OidcSettings(issuer=issuer.rstrip("/"), audience="")
+        self._provider = OidcVerifier(settings, fetch or fetch_json)
+        self.client_id, self._secret = client_id, client_secret
+        self._post = post or post_form
+        self._clock, self._margin = clock, margin
+        self._token: str | None = None
+        self._expires = float("-inf")
+        self._lock = threading.Lock()
+
+    def token(self) -> str:
+        with self._lock:
+            if self._token is None or self._clock() >= self._expires - self._margin:
+                self._token, self._expires = self._mint()
+            return self._token
+
+    def _mint(self) -> tuple[str, float]:
+        endpoint = str(self._provider.config().get("token_endpoint", ""))
+        if not endpoint.startswith("https://") and not endpoint.startswith("http://localhost"):
+            raise AuthError("the identity provider publishes no https token endpoint")
+        fields = {
+            "grant_type": "client_credentials",
+            "client_id": self.client_id,
+            "client_secret": self._secret,
+        }
+        now = self._clock()
+        try:
+            answer = self._post(endpoint, fields)
+        except urllib.error.HTTPError as e:
+            raise AuthError(
+                f"the identity provider refused client {self.client_id} a token (HTTP {e.code})"
+            ) from None
+        except Exception as e:
+            raise AuthError(
+                f"the identity provider could not be asked for a token ({type(e).__name__})"
+            ) from None
+        token = answer.get("access_token") if isinstance(answer, dict) else None
+        if not isinstance(token, str) or not token:
+            raise AuthError("the identity provider's answer has no access token")
+        try:
+            exp = jwt.decode(token, options={"verify_signature": False}).get("exp")
+        except jwt.PyJWTError:
+            exp = None  # not a JWT: what the answer says of its life is all there is
+        if not isinstance(exp, int | float):
+            lifetime = answer.get("expires_in")
+            exp = now + (float(lifetime) if isinstance(lifetime, int | float) else 0)
+        return token, float(exp)
+
+
+def post_form(url: str, fields: dict, timeout: float = 10) -> dict:
+    """POST a form and read the JSON object answered."""
+    data = urllib.parse.urlencode(fields).encode()
+    request = urllib.request.Request(url, data=data, headers={"Accept": "application/json"})
+    with httpsafe.urlopen(request, timeout=timeout) as response:
+        body = response.read(MAX_DOCUMENT + 1)
+    if len(body) > MAX_DOCUMENT:
+        raise AuthError("the identity provider's answer is too large")
+    doc = json.loads(body)
+    if not isinstance(doc, dict):
+        raise AuthError("the identity provider's answer is not a JSON object")
+    return doc
 
 
 def transport_security(settings: OidcSettings):
