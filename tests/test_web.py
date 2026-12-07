@@ -75,6 +75,8 @@ def approval(service, key="a"):
 
 
 OMAR = "omar@example.com"
+# The link shown in place of a button that needs a fresh sign-in.
+AGAIN = 'href="/login?fresh=1&amp;next='
 
 # --- sign-in ---------------------------------------------------------------------------
 
@@ -145,11 +147,20 @@ def test_approving_needs_a_form_of_ours_and_a_sign_in_made_just_now(browser, dra
     assert forged.status_code == 403 and drafted.get_document(DOC)["state"] == "draft"
 
     browser.now += web.FRESH_SECONDS + 1
+    # A stale sign-in is shown a link to sign in again, not the buttons: a form's
+    # submission redirected to the provider is stopped by form-action (STACK 15).
+    page = browser.client.get("/approvals").text
+    assert AGAIN + "/approvals" in page and "Sign in again to approve" in page
+    assert "Approve</button>" not in page and "Decline</button>" not in page
+    # Sent anyway, from a page shown earlier, it is refused here, on this site.
     stale = browser.post(f"/approvals/{aid}", decision="approve")
-    assert stale.headers["location"] == "/login?fresh=1&next=/approvals"
+    assert stale.status_code == 403 and "location" not in stale.headers
+    assert "Nothing was changed" in stale.text and AGAIN + "/approvals" in stale.text
     assert drafted.get_document(DOC)["state"] == "draft"
     to_provider, asked, _ = browser.sign_in("anton", "/login?fresh=1&next=/approvals")
     assert asked["prompt"] == ["login"] and asked["max_age"] == ["0"]
+    page = browser.client.get("/approvals").text
+    assert "Approve</button>" in page and "Sign in again" not in page
     assert browser.post(f"/approvals/{aid}", decision="approve").status_code == 303
     assert drafted.get_document(DOC)["state"] == "published"
 
@@ -157,11 +168,10 @@ def test_approving_needs_a_form_of_ours_and_a_sign_in_made_just_now(browser, dra
 def test_a_provider_that_says_the_sign_in_is_old_does_not_count_as_fresh(browser, drafted):
     aid = approval(drafted)
     browser.sign_in("anton", auth_time=int(browser.now - 3600))
-    assert (
-        browser.post(f"/approvals/{aid}", decision="approve")
-        .headers["location"]
-        .startswith("/login?fresh=1")
-    )
+    assert "Sign in again to approve" in browser.client.get("/approvals").text
+    refused = browser.post(f"/approvals/{aid}", decision="approve")
+    assert refused.status_code == 403 and "location" not in refused.headers
+    assert drafted.get_document(DOC)["state"] == "draft"
 
 
 def test_only_the_approver_sees_and_decides_an_approval(browser, drafted):
@@ -462,8 +472,13 @@ def test_the_tiers_are_confirmed_in_person_and_served_as_a_feed(browser, drafted
     assert "tier_3%20v2" in done.headers["location"] and "tier_1" not in done.headers["location"]
     # Changing them needs a sign-in from the last few minutes.
     b.now += 3600
+    page = b.client.get("/tiers").text
+    assert AGAIN + "/tiers" in page and "Sign in again to change" in page
+    assert "Change</button>" not in page
     stale = b.post("/tiers", rationale="Later", **(form | {"tier_3": "Anything at all."}))
-    assert stale.headers["location"].startswith("/login?fresh=1&next=/tiers")
+    assert stale.status_code == 403 and AGAIN + "/tiers" in stale.text
+    assert "location" not in stale.headers
+    assert "Anything at all." not in b.client.get("/tiers").text
 
     nomos = {"Authorization": f"Bearer {idp.token(email='svc-nomos')}"}
     snap = "/feeds/criticality-tiers/snapshot"

@@ -233,6 +233,7 @@ def test_an_auditor_from_outside_is_shown_no_pages(audit):
 
 
 def test_a_person_opens_and_closes_an_audit_in_the_web_view(held):  # noqa: F811
+    from pallas import web
     from tests.idp import Idp
     from tests.test_web import Browser
 
@@ -259,6 +260,16 @@ def test_a_person_opens_and_closes_an_audit_in_the_web_view(held):  # noqa: F811
 
     listing = browser.client.get("/audits").text
     assert "PCI DSS assessment 2026" in listing and "0 open, 0 answered" in listing
+    assert "Close</button>" in listing
+    # Closing needs a fresh sign-in: a stale one is shown a link back to the audits.
+    browser.now += web.FRESH_SECONDS + 1
+    listing = browser.client.get("/audits").text
+    assert "Close</button>" not in listing and "Sign in again to close" in listing
+    stale = browser.post(f"/audits/{aid}", decision="close")
+    assert stale.status_code == 403 and "location" not in stale.headers
+    assert 'href="/login?fresh=1&amp;next=/audits"' in stale.text
+    assert held.list_audits(agent(ANN)) != []
+    browser.sign_in("gia", "/login?fresh=1&next=/audits")
     assert browser.post(f"/audits/{aid}", decision="close").status_code == 303
     assert held.list_audits(agent(ANN)) == []
     assert "closed" in browser.client.get("/audits").text
