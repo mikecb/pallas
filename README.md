@@ -658,12 +658,16 @@ PALLAS_SESSION_SECRET=...                   # openssl rand -hex 32
 
 ```sh
 docker compose up -d                        # the web view on port 8080
-docker compose exec server pallas bootstrap --as alice --governance alice
+docker compose logs server | grep "setup code"   # then sign in at /claim with it
 docker compose exec server pallas worker-status
 docker compose --profile mcp up -d          # the tools over HTTP too, on port 8000
 ```
 
-Any command above runs the same way, with `docker compose exec server pallas`.
+Until Pallas is set up, the server prints a one-time setup code to its log
+(or takes `PALLAS_SETUP_CODE`, at least 16 characters). The first person to
+sign in at `/claim` with it, signed in within 15 minutes, becomes the first
+member of the governance function (STACK 23); `pallas bootstrap` still does
+the same from a shell. Any command above runs the same way, with `docker compose exec server pallas`.
 The worker's settings (`PALLAS_NOMOS_URL`, `PALLAS_AGENT_BACKEND`, and the
 rest) are passed through from `.env` when set. The embedding model is kept
 on a volume, so it is downloaded once.
