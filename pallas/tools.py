@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import functools
+import inspect
 import os
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -13,6 +14,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from .model import PallasError, Principal
 from .service import Service
+from .store import dry_run as store_dry_run
 
 INSTRUCTIONS = """\
 Pallas is the company's governance record: the frameworks and laws it answers
@@ -95,6 +97,13 @@ TIERS = {
     "raise_evidence_request": "write",
     "answer_evidence_request": "write",
 }
+
+# The tiers whose tools take `dry_run` (STACK 22).
+DRY_RUN_TIERS = {"write", "draft", "decide"}
+DRY_RUN_DOC = (
+    " With `dry_run`, everything is checked and worked out as for real and the"
+    " answer returned, and nothing is kept; ids in it are not held."
+)
 
 # What an auditor from outside the company may call (STACK 10).
 GUEST_TOOLS = {
@@ -198,15 +207,39 @@ def build_server(
 
         def register(fn):
             name = fn.__name__
+            signature = inspect.signature(fn, eval_str=True)
+            # Every write and draft can be tried first (STACK 22): the same
+            # checks and the same answer, and nothing kept.
+            dry = TIERS.get(name) in DRY_RUN_TIERS and "dry_run" not in signature.parameters
 
             @functools.wraps(fn)
-            def guarded(*args, **kwargs):
+            def guarded(*args, dry_run: bool = False, **kwargs):
                 if name not in GUEST_TOOLS and service.is_guest(who()):
                     raise ToolError(
                         "not_permitted_for_tier: an auditor reads only the audits that name them"
                     )
-                return fn(*args, **kwargs)
+                if not dry_run:
+                    return fn(*args, **kwargs)
+                with store_dry_run():
+                    result = fn(*args, **kwargs)
+                if isinstance(result, dict):
+                    return result | {"dry_run": True, "written": False}
+                return result
 
+            if dry:
+                param = inspect.Parameter(
+                    "dry_run", inspect.Parameter.KEYWORD_ONLY, default=False, annotation=bool
+                )
+                params = [
+                    p.replace(kind=inspect.Parameter.KEYWORD_ONLY)
+                    if p.kind is inspect.Parameter.POSITIONAL_OR_KEYWORD
+                    else p
+                    for p in signature.parameters.values()
+                ]
+                guarded.__signature__ = signature.replace(parameters=[*params, param])
+                guarded.__doc__ = (fn.__doc__ or "").rstrip() + DRY_RUN_DOC
+            else:
+                guarded.__signature__ = signature
             return server.tool()(guarded)
 
         return register

@@ -725,6 +725,28 @@ the machine. Set `PALLAS_EMBEDDER=hashing` to do without it.
 2.0 file calls itself 1.2.1. For a source whose text may not be stored, add
 `--withhold-text`.
 
+## Signing in on the command line
+
+Locally, `--as` names who is acting, and whoever holds the database's
+address is trusted to say so. A deployment can ask for more (STACK 20).
+Register a public OIDC client at the provider with the device code grant
+for people's own sign-in (not one listed for agents), and set:
+
+```sh
+export PALLAS_CLI_SIGN_IN=token            # default `as`: trust --as as before
+export PALLAS_OIDC_CLI_CLIENTS=pallas-cli  # sign-in clients whose tokens are a person's own
+export PALLAS_CLI_CLIENT=pallas-cli        # the one `pallas login` uses
+```
+
+Then every command that takes `--as` or `--for` needs a token naming that
+person: `pallas login` gets one by device code and keeps it, renewed, in
+`~/.config/pallas/cli-token.json`, or set `PALLAS_TOKEN`. A token from
+`pallas agent-token` acts as that agent: it can draft and propose, and
+never approve, publish, grant, adopt or decide. Those need your own token,
+from a sign-in at the provider in the last 15 minutes (the token's
+`auth_time`), as in the web view. The database's address stays an
+administrator's secret: this closes the command line, not the database.
+
 ## Tests
 
 ```sh

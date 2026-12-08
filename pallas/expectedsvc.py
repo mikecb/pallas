@@ -25,6 +25,7 @@ from .controls import describe_change
 from .derivation import MANDATORY, World, derive, difference
 from .ingest import ref_order
 from .jobs import PLATFORM
+from .links import approval_link
 from .mixin import Mixin
 from .model import Op, PallasError, Principal
 from .scopingsvc import target_key
@@ -780,6 +781,7 @@ class ExpectedMixin(Mixin):
             result = {
                 "adoption_id": aid,
                 "commit": f"pallas commit-adoption {aid} --as <a person in governance>",
+                "link": approval_link("adoption", aid),
                 **draft,
             }
             entry = tx.append(

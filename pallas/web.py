@@ -203,7 +203,7 @@ auditors' access, and needs a sign-in from the last {{ fresh_minutes }} minutes.
 sign-in from the last {{ fresh_minutes }} minutes{% if not fresh %}: yours is older, so sign in again to
 decide{% endif %}.</p>
 {% if not approvals and not entity_changes and not adoptions and not exception_decisions and not audits %}<p>Nothing is waiting for you.</p>{% endif %}
-{% for a in audits %}<div class="card"><h2>Open an audit: {{ a.name }}</h2>
+{% for a in audits %}<div class="card" id="audit-{{ a.audit_id }}"><h2>Open an audit: {{ a.name }}</h2>
 <p class="muted">Prepared by {{ a.drafted_by }}. {{ a.rationale }}</p>
 <p><strong>Opening this gives {{ a.auditors|join(", ") }} read access, until it is closed,</strong> to the
 documents in force from {{ a.period_from }} to {{ a.period_to }}, the scoping and expected controls of the systems below
@@ -217,7 +217,7 @@ They can ask the controls' owners for evidence.</p>
 <form class="inline" method="post" action="/audits/{{ a.audit_id }}">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="decline">
 <button>Decline</button></form>{% else %}{{ again("open the audit") }}{% endif %}</p></div>{% endfor %}
-{% for d in exception_decisions %}<div class="card">
+{% for d in exception_decisions %}<div class="card" id="exception-decision-{{ d.id }}">
 <h2>{% if d.decision == "grant" %}Grant an exception{% elif d.decision == "shorten" %}Shorten an exception{% else %}Refuse an exception{% endif %} for {{ d.shows.system_id }}</h2>
 <p class="muted">Asked by {{ d.shows.requested_by }}, for sub-control {{ d.shows.sub_control_id }}, until {{ d.shows.asked_until }}. Prepared by {{ d.drafted_by }}. {{ d.rationale }}</p>
 <p><strong>Why:</strong> {{ d.shows.reason }}</p><p><strong>Done instead:</strong> {{ d.shows.instead }}</p>
@@ -231,7 +231,7 @@ They can ask the controls' owners for evidence.</p>
 <form class="inline" method="post" action="/exception-decisions/{{ d.id }}">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="decline">
 <button>Decline</button></form>{% endif %}</p></div>{% endfor %}
-{% for a in adoptions %}<div class="card">
+{% for a in adoptions %}<div class="card" id="adoption-{{ a.id }}">
 <h2>{% if a.change.type == "adopt_source" %}Adopt {{ a.shows.source }}{% else %}New profile for {{ a.shows.source }}{% endif %}</h2>
 <p class="muted">Prepared by {{ a.drafted_by }}. {{ a.rationale }}</p>
 {% if a.stale %}<p class="note">This can no longer be committed: the source's adoption changed after it was prepared.</p>
@@ -249,7 +249,7 @@ They can ask the controls' owners for evidence.</p>
 <form class="inline" method="post" action="/adoptions/{{ a.id }}">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="decline">
 <button>Decline</button></form>{% endif %}</p></div>{% endfor %}
-{% for c in entity_changes %}<div class="card">
+{% for c in entity_changes %}<div class="card" id="entity-change-{{ c.id }}">
 <h2>{% if c.shows.new %}New legal entity: {{ c.shows.name.after }}{% else %}Legal entity: {{ c.shows.name.before }}{% endif %}</h2>
 <p class="muted">Prepared by {{ c.drafted_by }}. {{ c.rationale }}</p>
 {% if c.stale %}<p class="note">This can no longer be committed: the entity changed after it was prepared.</p>
@@ -270,7 +270,7 @@ They can ask the controls' owners for evidence.</p>
 <form class="inline" method="post" action="/entity-changes/{{ c.id }}">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="decline">
 <button>Decline</button></form>{% endif %}</p></div>{% endfor %}
-{% for a in approvals %}<div class="card"><h2>{{ a.title }}</h2>
+{% for a in approvals %}<div class="card" id="approval-{{ a.id }}"><h2>{{ a.title }}</h2>
 <p class="muted">Prepared by {{ a.drafted_by }}. In force from {{ a.effective_from }}.</p>
 {% if a.stale %}<p class="note">This can no longer be approved: the draft changed after it was prepared.</p>
 {% elif a.shows.retire %}<p><strong>Approving this retires the document.</strong>

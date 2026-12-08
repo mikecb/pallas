@@ -27,7 +27,14 @@ def _service() -> Service:
 
 
 def _person(args) -> Principal:
-    return Principal(id=args.as_, human=True)
+    return _who(args, human=True)
+
+
+def _who(args, human: bool) -> Principal:
+    """Who `--as` names. Where the deployment asks for a token (STACK 20),
+    an agent's token makes them its agent, never a person in person."""
+    agent = getattr(args, "agent", None)
+    return Principal(id=args.as_, human=human and agent is None, agent=agent)
 
 
 def _show(value) -> None:
@@ -428,6 +435,11 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--client", help="the agent client's id; default PALLAS_AGENT_CLIENT")
     p.add_argument("--scope", help="what to ask for; default 'openid email profile offline_access'")
     p.add_argument("--file", type=Path, help="where to keep the token")
+    p = command("login", "sign in on this machine as yourself, by device code")
+    p.add_argument("--issuer", help="the identity provider; default PALLAS_OIDC_ISSUER")
+    p.add_argument("--client", help="the sign-in client's id; default PALLAS_CLI_CLIENT")
+    p.add_argument("--scope", help="what to ask for; default 'openid email profile offline_access'")
+    p.add_argument("--file", type=Path, help="where to keep the token")
     p = command("agent-token", "the agent's token, renewed if near its end")
     p.add_argument("--file", type=Path, help="where the token is kept")
     p.add_argument("--headers", action="store_true", help="as JSON headers, for headersHelper")
@@ -479,6 +491,7 @@ def main(argv: list[str] | None = None) -> None:
 
     args = parser.parse_args(argv)
     try:
+        _sign_in(args)
         _run(args)
     except PallasError as e:
         sys.exit(f"{e.code}: {e.message}")
@@ -544,24 +557,42 @@ def _eval(args) -> None:
     _show(evals.summarize(results) | {"results": results})
 
 
-def _agent_login(args) -> None:
-    """Neither needs the database: an agent on a laptop never has it."""
-    from . import agentlogin
+def _sign_in(args) -> None:
+    """Where the deployment asks (PALLAS_CLI_SIGN_IN=token), a command that
+    names a person by `--as` or `--for` needs a token for that person."""
+    from . import clisignin
     from .auth import AuthError
 
-    path = args.file or agentlogin.default_file()
-    secret = os.environ.get("PALLAS_AGENT_CLIENT_SECRET") or None
+    named = [v for v in (getattr(args, "as_", None), getattr(args, "for_", None)) if v]
+    if not named or not clisignin.required():
+        return
+    try:
+        signed = clisignin.check(
+            args.command, named, clisignin.token(), clisignin.verifier_from_env()
+        )
+    except AuthError as e:
+        sys.exit(str(e))
+    args.agent = signed.agent
+
+
+def _agent_login(args) -> None:
+    """None needs the database: an agent on a laptop never has it."""
+    from . import agentlogin, clisignin
+    from .auth import AuthError
+
+    person = args.command == "login"
+    path = args.file or (clisignin.default_file() if person else agentlogin.default_file())
+    prefix = "PALLAS_CLI_CLIENT" if person else "PALLAS_AGENT_CLIENT"
+    secret = os.environ.get(f"{prefix}_SECRET") or None
     try:
         if args.command == "agent-token":
             token = agentlogin.current(path, secret)
             print(json.dumps({"Authorization": f"Bearer {token}"}) if args.headers else token)
             return
         issuer = args.issuer or os.environ.get("PALLAS_OIDC_ISSUER")
-        client = args.client or os.environ.get("PALLAS_AGENT_CLIENT")
+        client = args.client or os.environ.get(prefix)
         if not issuer or not client:
-            sys.exit(
-                "Give --issuer and --client, or set PALLAS_OIDC_ISSUER and PALLAS_AGENT_CLIENT."
-            )
+            sys.exit(f"Give --issuer and --client, or set PALLAS_OIDC_ISSUER and {prefix}.")
         login = agentlogin.DeviceLogin(issuer, client, secret)
         started = login.start(args.scope or agentlogin.DEFAULT_SCOPE)
         link = started.get("verification_uri_complete") or started.get("verification_uri")
@@ -576,7 +607,7 @@ def _agent_login(args) -> None:
 def _run(args) -> None:
     if args.command == "eval":
         return _eval(args)
-    if args.command in ("agent-login", "agent-token"):
+    if args.command in ("agent-login", "agent-token", "login"):
         return _agent_login(args)
     service = _service()
     match args.command:
@@ -703,7 +734,7 @@ def _run(args) -> None:
                     f"{d['title']}  (owner {d['owner']}, review {d['next_review']}{draft})"
                 )
         case "document":
-            who = Principal(id=args.as_, human=True) if args.as_ else None
+            who = _person(args) if args.as_ else None
             _show(service.get_document(args.id, who, args.version))
         case "new-document":
             key = "cli:newdoc:" + hashlib.sha256(args.spec.encode()).hexdigest()[:16]
@@ -763,7 +794,7 @@ def _run(args) -> None:
             key = f"cli:entity:{args.entity or args.key}:{args.rationale}"
             _show(
                 service.draft_entity_change(
-                    Principal(id=args.as_, human=False),
+                    _who(args, human=False),
                     entity_id=args.entity,
                     key=args.key,
                     name=args.name,
@@ -804,7 +835,7 @@ def _run(args) -> None:
             key = f"cli:link:{args.system_id}:{args.entity_id}"
             _show(
                 service.propose_entity_link(
-                    Principal(id=args.as_, human=False),
+                    _who(args, human=False),
                     args.system_id,
                     args.entity_id,
                     evidence=args.evidence,
@@ -822,7 +853,7 @@ def _run(args) -> None:
                 if not url:
                     sys.exit("Give --url or set PALLAS_NOMOS_URL, or read files with --snapshot.")
                 feed = HttpFeed.from_env(os.environ, base_url=url)
-            _show(pull(service, Principal(id=args.as_, human=True), feed))
+            _show(pull(service, _person(args), feed))
         case "systems":
             for s in service.list_systems(
                 owner=args.owner,
@@ -847,7 +878,7 @@ def _run(args) -> None:
             key = f"cli:adopt:{args.source_id}:{json.dumps(profile)}:{args.from_}:{args.rationale}"
             _show(
                 service.draft_source_adoption(
-                    Principal(id=args.as_, human=False),
+                    _who(args, human=False),
                     args.source_id,
                     profile=profile,
                     effective_from=args.from_,
@@ -897,7 +928,7 @@ def _run(args) -> None:
             key = f"cli:exc:{args.system_id}:{args.sub_control_id}:{args.until}:{args.reason}"
             _show(
                 service.request_exception(
-                    Principal(id=args.as_, human=False),
+                    _who(args, human=False),
                     args.system_id,
                     args.sub_control_id,
                     reason=args.reason,
@@ -926,7 +957,7 @@ def _run(args) -> None:
             key = f"cli:exd:{args.exception_id}:{args.decision}:{args.until}:{args.rationale}"
             _show(
                 service.draft_exception_decision(
-                    Principal(id=args.as_, human=False),
+                    _who(args, human=False),
                     args.exception_id,
                     decision=args.decision,
                     until=args.until,
@@ -946,7 +977,7 @@ def _run(args) -> None:
             key = f"cli:audit:{args.name}:{args.period_from}:{args.period_to}"
             _show(
                 service.draft_audit(
-                    Principal(id=args.as_, human=False),
+                    _who(args, human=False),
                     name=args.name,
                     period_from=args.period_from,
                     period_to=args.period_to,
@@ -1022,7 +1053,7 @@ def _run(args) -> None:
             )
             _show(
                 service.propose_scoping_rule(
-                    Principal(id=args.as_, human=False),
+                    _who(args, human=False),
                     source_id=args.source,
                     document_id=args.document,
                     condition=condition,
@@ -1037,7 +1068,7 @@ def _run(args) -> None:
             key = f"cli:decision:{args.system_id}:{args.source}:{args.document}:{args.decision}"
             _show(
                 service.propose_scoping_decision(
-                    Principal(id=args.as_, human=False),
+                    _who(args, human=False),
                     args.system_id,
                     source_id=args.source,
                     document_id=args.document,
