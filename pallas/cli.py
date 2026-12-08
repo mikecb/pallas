@@ -369,6 +369,14 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--publisher", required=True)
     p.add_argument("--source-key", help="the key of the source it is about, e.g. nist_csf")
     p.add_argument("--rationale", required=True)
+    p = command("watch-import", "import a watched catalog on its own when it changes", who=True)
+    p.add_argument("watch_id")
+    p.add_argument("--licence", help="the publisher's terms; leave out to stop importing")
+    p.add_argument("--licence-url")
+    p.add_argument("--withhold-text", action="store_true", help="the terms forbid storing text")
+    p.add_argument("--url", help="the catalog file, on the watch's host; default its address")
+    p.add_argument("--queue-mapping", action="store_true", help="also queue Mapping jobs")
+    p.add_argument("--rationale", required=True)
     command("watches", "the watch list")
     command(
         "fetch", "read every address on the watch list and queue jobs for what changed", who=True
@@ -1111,6 +1119,23 @@ def _run(args) -> None:
                     source_key=args.source_key,
                     rationale=args.rationale,
                     idempotency_key=f"cli:watch:{args.url}",
+                )
+            )
+        case "watch-import":
+            terms = (
+                Licence(name=args.licence, store_text=not args.withhold_text, url=args.licence_url)
+                if args.licence
+                else None
+            )
+            _show(
+                service.set_watch_import(
+                    _person(args),
+                    args.watch_id,
+                    licence=terms,
+                    rationale=args.rationale,
+                    idempotency_key=f"cli:watch-import:{args.watch_id}:{args.licence}:{args.url}",
+                    url=args.url,
+                    queue_mapping=args.queue_mapping,
                 )
             )
         case "watches":

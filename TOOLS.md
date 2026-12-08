@@ -23,7 +23,7 @@ phase 2, `list_entities`, `propose_entity_link`, `draft_entity_change`,
 `propose_scoping_rule`, `propose_scoping_decision`, `draft_source_adoption`,
 `list_expected_controls`, `explain_expected_control` and `what_if`; and, for the
 governance function, `import_source`, `import_crosswalk` and `seed_controls`
-(STACK 17). They are served on stdio by `pallas serve`,
+(STACK 17), and `set_watch_import` and `queue_mapping` (STACK 18). They are served on stdio by `pallas serve`,
 acting for the person named in `PALLAS_PRINCIPAL`, and over HTTP by `pallas
 serve --http` to anyone carrying a token from the company's identity
 provider. A token issued to a client registered for agents
@@ -272,6 +272,8 @@ changed; re-read and retry), `stale_draft`.
 | `get_source` | Read | 1 | One source version: its requirements as an outline, how many are mapped, and where it is in scope. |
 | `get_requirement` | Read | 1 | One requirement: its text or summary, its mappings with their relationships, and what internally meets it. |
 | `import_source` | Write | 4 | For the governance function: import a version of a source from the OSCAL catalog a watched publisher publishes. Pallas fetches it from the watch's address, or another on the same host; the publisher is the watch's. Adopts nothing. `dry_run` writes nothing. |
+| `set_watch_import` | Write | 4 | For the governance function: have Pallas import a watched publisher's OSCAL catalog on its own whenever the file changes, with the licence terms given, from the watch's address or another on the same host, and optionally queue Mapping jobs for the new requirements. No licence turns it off. Adopts nothing. |
+| `queue_mapping` | Write | 4 | For the governance function: cut a source's unmapped requirements into Mapping jobs, a section at a time. Code decides what each job holds; requirements already waiting are left out. |
 | `import_crosswalk` | Write | 4 | For the governance function: record a crosswalk a watched publisher publishes, and the mappings that follow from it. |
 | `seed_controls` | Write | 4 | For the governance function: start the common controls from a source, inactive and unowned. |
 | `compare_source_versions` | Read | 4 | The differences between two versions of a source, by requirement: added, removed, reworded, renumbered. Computed by code. |

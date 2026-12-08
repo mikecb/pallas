@@ -244,6 +244,17 @@ first watch), seed the controls (`seed_controls`) and load the references
 (`import_crosswalk`, `format` `nist-csf2-xlsx`). Adopting a version stays
 yours.
 
+To keep a framework current without asking, set its watch to import: the
+worker then imports the catalog whenever the publisher's file changes, and
+with `--queue-mapping` queues the new requirements for the Mapping agent.
+An agent can do the same with `set_watch_import`, and queue mapping at any
+time with `queue_mapping`:
+
+```sh
+uv run pallas watch-import wat_nist_sp_800_53 --as alice --licence "Public domain" \
+    --queue-mapping --rationale "Keep 800-53 current"
+```
+
 Propose a change to a control, and decide it:
 
 ```sh

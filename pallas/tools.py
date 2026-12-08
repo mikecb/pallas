@@ -36,6 +36,8 @@ TIERS = {
     "list_sources": "read",
     "get_source": "read",
     "import_source": "write",
+    "set_watch_import": "write",
+    "queue_mapping": "write",
     "import_crosswalk": "write",
     "seed_controls": "write",
     "get_requirement": "read",
@@ -351,6 +353,49 @@ def build_server(
             format=format,
             target=target,
         )
+
+    @tool()
+    def set_watch_import(
+        watch_id: str,
+        rationale: str,
+        idempotency_key: str,
+        licence: str | None = None,
+        url: str | None = None,
+        licence_url: str | None = None,
+        withhold_text: bool = False,
+        queue_mapping: bool = False,
+    ) -> dict:
+        """For the governance function: have Pallas import a watched
+        publisher's OSCAL catalog on its own whenever the file changes, as
+        `import_source` would, from the watch's address or `url` on the same
+        host. `licence` names the publisher's terms; leave it out to stop
+        importing. With `queue_mapping`, the new requirements are also cut
+        into Mapping jobs. Nothing is adopted."""
+        from .catalog import Licence
+
+        return call(
+            service.set_watch_import,
+            ME,
+            watch_id,
+            licence=None
+            if licence is None
+            else Licence(name=licence, store_text=not withhold_text, url=licence_url),
+            rationale=rationale,
+            idempotency_key=idempotency_key,
+            url=url,
+            queue_mapping=queue_mapping,
+        )
+
+    @tool()
+    def queue_mapping(
+        source_id: str, rationale: str, idempotency_key: str, limit: int | None = None
+    ) -> dict:
+        """For the governance function: cut a source's unmapped requirements
+        into Mapping jobs, a section at a time, for the Mapping agent. Code
+        decides what each job holds; requirements already mapped or waiting
+        in a job are left out. `limit` caps the jobs queued. Best after the
+        source is seeded and its crosswalks are loaded."""
+        return call(service.queue_mapping, ME, source_id, rationale, idempotency_key, limit)
 
     @tool()
     def seed_controls(source_id: str, rationale: str, idempotency_key: str) -> dict:

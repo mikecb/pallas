@@ -198,3 +198,118 @@ def test_a_download_is_whole_or_refused(monkeypatch):
     monkeypatch.setattr(fetching.httpsafe, "urlopen", lambda *a, **k: Big())
     with pytest.raises(PallasError, match="larger than"):
         fetching.download("https://example.org/x.json")
+
+
+# --- importing on its own, and queuing mapping (STACK 18) ----------------------------
+
+
+def importing_on_its_own(service, who="gia", **kw):
+    args = {
+        "licence": Licence(name="Public domain"),
+        "rationale": "Keep it current",
+        "idempotency_key": "wi1",
+    } | kw
+    return service.set_watch_import(agent(who), "wat_example_catalog", **args)
+
+
+def page(url: str) -> bytes:
+    return b"<p>the publisher's page</p>"
+
+
+def test_a_watched_catalog_is_imported_when_it_changes_and_not_otherwise(watched, fetched):
+    from pallas.jobs import PLATFORM
+
+    set_ = importing_on_its_own(watched, queue_mapping=True)
+    assert set_["import"]["url"] == PAGE and set_["import"]["queue_mapping"]
+    first = watched.fetch_watches(PLATFORM, fetch=page)
+    [done] = first["imported"]
+    assert done["source_id"] == "src_example_1.0" and done["new_version"]
+    assert done["mapping_jobs"], "the new requirements were cut into Mapping jobs"
+    source = watched.get_source("src_example_1.0")
+    assert source["publisher"] == "Example Org" and source["state"] == "ingested"
+    [entry] = [e for e in watched.store.entries() if e.type == "source_ingested"]
+    assert entry.principal == "platform"
+    # The same file again: nothing imported, nothing queued.
+    again = watched.fetch_watches(PLATFORM, fetch=page)
+    assert again["imported"] == [] and again["failed"] == []
+    # A reissue of the file comes in as what differs.
+    FILES[PAGE], before = FILES[PAGE].replace(b"Account", b"Accounts"), FILES[PAGE]
+    try:
+        [reissued] = watched.fetch_watches(PLATFORM, fetch=page)["imported"]
+    finally:
+        FILES[PAGE] = before
+    assert not reissued["new_version"] and reissued["changed"] > 0
+    # Turned off, the file is not read.
+    importing_on_its_own(watched, licence=None, idempotency_key="wi-off")
+    n = len(fetched)
+    assert watched.fetch_watches(PLATFORM, fetch=page)["imported"] == []
+    assert len(fetched) == n
+
+
+def test_a_failed_import_is_reported_and_tried_again(watched, fetched):
+    from pallas.jobs import PLATFORM
+
+    FILES["https://pages.example.org/broken.json"] = b"not a catalog"
+    importing_on_its_own(watched, url="https://pages.example.org/broken.json")
+    out = watched.fetch_watches(PLATFORM, fetch=page)
+    assert out["imported"] == [] and "importing" in out["failed"][0]["why"]
+    assert not watched.list_sources() or all(
+        s["id"] != "src_example_1.0" for s in watched.list_sources()
+    )
+    del FILES["https://pages.example.org/broken.json"]
+
+
+def test_only_the_governance_function_sets_an_import_and_only_from_the_watched_host(watched):
+    with pytest.raises(PallasError) as e:
+        importing_on_its_own(watched, who="dana")
+    assert e.value.code == "not_permitted_for_tier"
+    with pytest.raises(PallasError) as e:
+        importing_on_its_own(watched, url="https://elsewhere.example.net/x.json")
+    assert e.value.field == "url"
+    watched.add_watch(
+        person("gia"),
+        name="A page",
+        publisher="Example Org",
+        url="https://pages.example.org/news",
+        source_key=None,
+        rationale="news",
+        idempotency_key="w2",
+    )
+    with pytest.raises(PallasError, match="no source"):
+        watched.set_watch_import(
+            agent("gia"),
+            "wat_a_page",
+            licence=Licence(name="x"),
+            rationale="r",
+            idempotency_key="k",
+        )
+
+
+def test_an_agent_queues_mapping_through_the_tool_interface(watched):
+    gia = build_server(watched, Principal(id="gia"))
+    importing(watched)
+    out = tool(
+        gia,
+        "queue_mapping",
+        source_id="src_example_1.0",
+        rationale="seeded and crosswalked",
+        idempotency_key="q1",
+    )
+    assert out["jobs"] and out["requirements"] > 0
+    # Asked again with the same key: the same answer, nothing queued twice.
+    again = tool(
+        gia, "queue_mapping", source_id="src_example_1.0", rationale="r", idempotency_key="q1"
+    )
+    assert again == out
+    more = tool(
+        gia, "queue_mapping", source_id="src_example_1.0", rationale="r", idempotency_key="q2"
+    )
+    assert more["jobs"] == []  # all are waiting in jobs already
+    refused(
+        build_server(watched, Principal(id="dana")),
+        "queue_mapping",
+        "not_permitted_for_tier",
+        source_id="src_example_1.0",
+        rationale="r",
+        idempotency_key="q3",
+    )
