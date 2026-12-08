@@ -7,6 +7,7 @@ they sign in themselves."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import threading
@@ -41,12 +42,33 @@ REFRESH_COOLDOWN = 300.0
 # After a read that failed, the wait before the next: short, so that one
 # network blip does not stop sign-in for long, and still a bound.
 RETRY_AFTER_FAILURE = 10.0
+# The most answers from the provider's userinfo endpoint kept at once, each
+# until its token expires (STACK 18).
+USERINFO_CACHE = 1024
 
 
 def fetch_json(url: str, timeout: float = 10) -> dict:
     if not url.startswith("https://") and not url.startswith("http://localhost"):
         raise AuthError("the identity provider's address is not https")
     request = urllib.request.Request(url, headers={"Accept": "application/json"})
+    with httpsafe.urlopen(request, timeout=timeout) as response:
+        body = response.read(MAX_DOCUMENT + 1)
+    if len(body) > MAX_DOCUMENT:
+        raise AuthError("the identity provider's answer is too large")
+    doc = json.loads(body)
+    if not isinstance(doc, dict):
+        raise AuthError("the identity provider's answer is not a JSON object")
+    return doc
+
+
+def fetch_userinfo(url: str, token: str, timeout: float = 10) -> dict:
+    """GET the provider's userinfo endpoint (OpenID Connect Core 5.3) with an
+    access token as the bearer, and read the JSON object answered."""
+    if not url.startswith("https://") and not url.startswith("http://localhost"):
+        raise AuthError("the identity provider's userinfo endpoint is not https")
+    request = urllib.request.Request(
+        url, headers={"Accept": "application/json", "Authorization": f"Bearer {token}"}
+    )
     with httpsafe.urlopen(request, timeout=timeout) as response:
         body = response.read(MAX_DOCUMENT + 1)
     if len(body) > MAX_DOCUMENT:
@@ -108,9 +130,17 @@ class OidcVerifier:
         leeway: float = 30,
         clock: Callable[[], float] = time.monotonic,
         cooldown: float = REFRESH_COOLDOWN,
+        userinfo: Callable[[str, str], dict] = fetch_userinfo,
+        wall: Callable[[], float] = time.time,
     ):
         self.settings, self._fetch, self._leeway = settings, fetch, leeway
         self._clock, self._cooldown = clock, cooldown
+        self._userinfo, self._wall = userinfo, wall
+        # Who an access token without the principal claim is for, as the
+        # userinfo endpoint said: by a hash of the token (never the token),
+        # with the token's expiry.
+        self._who: dict[str, tuple[float, str]] = {}
+        self._who_lock = threading.Lock()
         self._config: dict | None = None
         self._keys: dict[str, jwt.PyJWK] = {}
         # One read of the provider at a time; a caller who waited on another
@@ -253,8 +283,10 @@ class OidcVerifier:
         way the token must name a person; a client's own token, got with no
         person signed in, is refused. The agent is the `act` claim's subject
         where the provider sends one (RFC 8693), and otherwise the client the
-        token was issued to. Only standard claims are read, so any OpenID
-        Connect provider will do."""
+        token was issued to. A provider that leaves the principal claim out
+        of its access tokens, as Pocket ID does, is asked by its userinfo
+        endpoint (STACK 18). Only standard claims and endpoints are used, so
+        any OpenID Connect provider will do."""
         agents = list(self.settings.agent_clients)
         claims = self.verify(token, audience=[self.settings.audience, *agents])
         client = claims.get("azp") or claims.get("client_id")
@@ -267,13 +299,60 @@ class OidcVerifier:
                 raise AuthError("the token was not issued to the agent client it is for")
         if client is not None and claims.get("sub") in (client, f"client-{client}"):
             raise AuthError("a client's own token does not act for a person")
-        who = self.principal(claims)
+        who = self._person(token, claims)
         if who.startswith("client:"):
             raise AuthError("a person's token cannot name a service client")
         act = claims.get("act")
         actor = act.get("sub") if isinstance(act, dict) else None
         agent = actor.strip() if isinstance(actor, str) and actor.strip() else client
         return claims, who, agent
+
+    def _person(self, token: str, claims: dict) -> str:
+        """Who a verified access token is for: by its own principal claim
+        where it carries one, else by the provider's userinfo endpoint,
+        asked with the token, whose `sub` must be the token's."""
+        claim = self.settings.principal_claim
+        own = claims.get(claim)
+        if isinstance(own, str) and own.strip():
+            return self.principal(claims)
+        key = hashlib.sha256(token.encode()).hexdigest()
+        now = self._wall()
+        with self._who_lock:
+            held = self._who.get(key)
+        if held is not None and held[0] > now:
+            return held[1]
+        sub = claims.get("sub")
+        if not isinstance(sub, str) or not sub:
+            raise AuthError(f"the token has no {claim} claim to say who it is for")
+        endpoint = str(self.config().get("userinfo_endpoint", ""))
+        if not endpoint:
+            raise AuthError(f"the token has no {claim} claim to say who it is for")
+        if not endpoint.startswith("https://") and not endpoint.startswith("http://localhost"):
+            raise AuthError("the identity provider's userinfo endpoint is not https")
+        try:
+            info = self._userinfo(endpoint, token)
+        except AuthError:
+            raise
+        except urllib.error.HTTPError as e:
+            raise AuthError(
+                f"the identity provider's userinfo endpoint refused the token (HTTP {e.code})"
+            ) from None
+        except Exception as e:
+            raise AuthError(
+                f"the identity provider's userinfo endpoint could not be asked ({type(e).__name__})"
+            ) from None
+        if info.get("sub") != sub:
+            raise AuthError("the identity provider's userinfo is for someone else")
+        who = self.principal({claim: info.get(claim), "email_verified": info.get("email_verified")})
+        exp = claims.get("exp")
+        until = float(exp) if isinstance(exp, int | float) else now
+        with self._who_lock:
+            for k in [k for k, (t, _) in self._who.items() if t <= now]:
+                del self._who[k]
+            while len(self._who) >= USERINFO_CACHE:
+                del self._who[next(iter(self._who))]
+            self._who[key] = (until, who)
+        return who
 
     def principal(self, claims: dict) -> str:
         """Who the token is for, by the configured claim."""
