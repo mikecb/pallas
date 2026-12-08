@@ -11,7 +11,9 @@ import base64
 import hashlib
 import hmac
 import json
+import os
 import secrets
+import sys
 import time
 import urllib.parse
 import urllib.request
@@ -185,6 +187,14 @@ changes no system's tier: owners are asked to assert again against the new versi
 <p>{% if fresh %}<button class="primary">{% if t.confirmed %}Change{% else %}Confirm{% endif %}</button>
 {% else %}{{ again("change" if t.confirmed else "confirm", "/tiers") }}{% endif %}</p></form></div>{% endif %}
 {% endblock %}""",
+    "claim.html": """{% extends "base.html" %}{% from "macros.html" import again %}{% block main %}<h1>Set up Pallas</h1>
+{% if open %}<p>Pallas has not been set up. Enter the setup code from the server's log (or its
+<code>PALLAS_SETUP_CODE</code>) to become the first member of the governance function, as
+{{ who }}. Everything else is granted from there.</p>
+<form method="post" action="/claim"><input type="hidden" name="csrf" value="{{ csrf }}">
+<p><label>Setup code <input type="text" name="code" size="30" autocomplete="off" required></label></p>
+<p>{% if fresh %}<button class="primary">Set up</button>{% else %}{{ again("set up", "/claim") }}{% endif %}</p></form>
+{% else %}<p>Pallas has been set up. Ask a member of the governance function for a role.</p>{% endif %}{% endblock %}""",
     "audits.html": """{% extends "base.html" %}{% from "macros.html" import again %}{% block main %}<h1>Audits</h1>
 <div class="wrap"><table><tr><th>Audit</th><th>Period</th><th>Auditors</th><th>State</th><th>Evidence requests</th><th></th></tr>
 {% for a in audits %}<tr><td>{{ a.name }}</td><td>{{ a.period_from }} to {{ a.period_to }}</td>
@@ -305,18 +315,42 @@ def exchange_code(token_endpoint: str, fields: dict) -> dict:
         return json.load(response)
 
 
+def first_run_code(
+    service: Service, settings: OidcSettings, given: str | None = None
+) -> str | None:
+    """The code that lets the first person to sign in set Pallas up (STACK 23),
+    or None once it has been. PALLAS_SETUP_CODE where it is set (at least 16
+    characters); otherwise a new one each start, printed to the server's log,
+    which only whoever runs the server can read."""
+    with service.store.reader() as r:
+        if not r.ledger_is_empty():
+            return None
+    code = given or os.environ.get("PALLAS_SETUP_CODE", "").strip()
+    if code and len(code) < 16:
+        raise SystemExit("PALLAS_SETUP_CODE must be at least 16 characters")
+    where = f"{settings.public_url}/claim"
+    if code:
+        print(f"Pallas is not set up: sign in at {where} with PALLAS_SETUP_CODE.", file=sys.stderr)
+        return code
+    code = secrets.token_urlsafe(18)
+    print(f"Pallas is not set up: sign in at {where} with the setup code {code}", file=sys.stderr)
+    return code
+
+
 def create_app(
     service: Service,
     settings: OidcSettings,
     verifier: OidcVerifier | None = None,
     exchange: Callable[[str, dict], dict] = exchange_code,
     clock: Callable[[], float] = time.time,
+    setup_code: str | None = None,
 ) -> Starlette:
     if len(settings.session_secret) < 32:
         raise SystemExit("PALLAS_SESSION_SECRET must be set to at least 32 random characters")
     if not settings.client_id:
         raise SystemExit("PALLAS_OIDC_CLIENT_ID is not set; the web view needs it")
     verifier = verifier or OidcVerifier(settings)
+    claim_code = first_run_code(service, settings, setup_code)
     secure = settings.public_url.startswith("https://")
     env = Environment(loader=DictLoader(TEMPLATES), autoescape=select_autoescape(default=True))
     env.filters["fact"] = lambda v: (
@@ -570,6 +604,24 @@ def create_app(
             title="Waiting on you",
             w=service.list_my_actions(request.state.who),
         )
+
+    # --- the first-run claim (STACK 23) ---
+
+    def unclaimed() -> bool:
+        with service.store.reader() as r:
+            return r.ledger_is_empty()
+
+    @signed_in
+    def claim_page(request: Request):
+        return page(request, "claim.html", title="Set up Pallas", open=unclaimed())
+
+    def claim(request: Request, form):
+        code = str(form.get("code", "")).strip()
+        if claim_code is None or not hmac.compare_digest(code.encode(), claim_code.encode()):
+            raise PallasError("not_permitted_for_tier", "That is not the setup code.")
+        who = request.state.who
+        service.bootstrap(who, who.id)
+        return "/", f"You are the first member of the governance function, {who.id}"
 
     @signed_in
     def documents(request: Request):
@@ -893,6 +945,8 @@ def create_app(
                 methods=["POST"],
             ),
             Route("/audits/{audit_id}/package", signed_in(audit_package, guests=True)),
+            Route("/claim", claim_page),
+            Route("/claim", form_of_ours(claim, fresh=True, back="/claim"), methods=["POST"]),
             Route("/tiers", tiers),
             Route("/tiers", form_of_ours(set_tiers, fresh=True, back="/tiers"), methods=["POST"]),
             Route("/feeds/{feed}/snapshot", feed_snapshot),

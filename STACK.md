@@ -1372,3 +1372,22 @@ is touched on a write's path (notifications are rows, delivered later), so
 nothing escapes the rollback. Ids in a dry run's answer were never held,
 and the idempotency key is not used up.
 
+## 23. Setting Pallas up from the web view, 2026-12-08
+
+**A first-run claim.** A new instance needed `docker compose exec server
+pallas bootstrap`, a shell on the host, to name the first member of the
+governance function. While the ledger is empty, the web view now prints a
+one-time setup code to the server's log at start (`secrets.token_urlsafe`,
+144 bits), or takes `PALLAS_SETUP_CODE` (at least 16 characters, not
+printed). The first person to sign in and send it to `/claim`, from a form of
+ours and with a sign-in in the last 15 minutes, becomes that member, as
+`bootstrap` makes them: the same service call, so it works once and is in
+the ledger as theirs. Why a code from the log: whoever can read the server's
+log runs the server, so it proves the same thing the shell did, without
+one. Once anything is in the ledger no code is made, and `/claim` says Pallas
+has been set up. A code is compared in constant time and a wrong one
+changes nothing.
+
+Also: `PALLAS_PUBLIC_URL` is now in the shared compose settings, so drafts
+made through the tool interface link to the web view (21).
+
