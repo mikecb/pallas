@@ -18,6 +18,7 @@ from .embedding import Embedder, default_embedder
 from .entitysvc import EntitiesMixin
 from .exceptionsvc import ExceptionsMixin
 from .expectedsvc import ExpectedFeedMixin, ExpectedMixin, select
+from .grantsvc import GrantDraftsMixin
 from .impactsvc import ImpactMixin
 from .importsvc import ImportMixin
 from .ingestsvc import IngestMixin
@@ -45,6 +46,7 @@ class Service(
     ExpectedMixin,
     ExpectedFeedMixin,
     ExceptionsMixin,
+    GrantDraftsMixin,
     TiersMixin,
     NotifyMixin,
     ResultsMixin,
@@ -205,6 +207,27 @@ class Service(
             }
             for a in self.list_source_adoptions(principal)
         ]
+        grants = [
+            {
+                "role_grant_id": g["id"],
+                "person": g["person"],
+                "role": g["role"],
+                "drafted_by": g["drafted_by"],
+                "stale": g["stale"],
+                "link": approval_link("role_grant", g["id"]),
+            }
+            for g in self.list_role_grant_drafts(principal)
+        ]
+        tiers = [
+            {
+                "tiers_draft_id": t["id"],
+                "effective_from": t["shows"]["effective_from"],
+                "drafted_by": t["drafted_by"],
+                "stale": t["stale"],
+                "link": approval_link("tiers", t["id"]),
+            }
+            for t in self.list_tier_drafts(principal)
+        ]
         with self.store.reader() as r:
             indexed = self._indexed_actions(r, principal.id)
         return {
@@ -217,6 +240,8 @@ class Service(
             ],
             "entity_changes_to_commit": entities,
             "adoptions_to_commit": adoptions,
+            "role_grants_to_commit": grants,
+            "tier_wording_to_commit": tiers,
             "indexed_documents_to_look_at": indexed,
             **exceptions,
             "count": len(proposals)
@@ -225,6 +250,8 @@ class Service(
             + len(accept)
             + len(entities)
             + len(adoptions)
+            + len(grants)
+            + len(tiers)
             + len(indexed)
             + sum(len(v) for v in exceptions.values()),
         }

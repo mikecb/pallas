@@ -76,6 +76,8 @@ TIERS = {
     "draft_entity_change": "draft",
     "list_systems": "read",
     "list_criticality_tiers": "read",
+    "draft_tiers": "draft",
+    "draft_role_grant": "draft",
     "get_system": "read",
     "get_scoping": "read",
     "list_scoping_rules": "read",
@@ -728,6 +730,59 @@ def build_server(
         governance function; `pending` lists wording confirmed to take
         effect later."""
         return call(lambda: service.list_criticality_tiers(_when(as_of, "as_of")))
+
+    @tool()
+    def draft_tiers(
+        rationale: str,
+        idempotency_key: str,
+        definitions: dict[str, str] | None = None,
+        rules: list[str] | None = None,
+        effective_from: str | None = None,
+    ) -> dict:
+        """As the governance function, prepare confirming or changing the
+        criticality tiers' wording, for a person to commit. `definitions`
+        maps `tier_1`, `tier_2` or `tier_3` to what puts a system in it; the
+        first time, give all three. `rules` replaces the rules across the
+        tiers. `effective_from` is today or later (YYYY-MM-DD). Returns each
+        tier's wording before and after, and a `link` where a person in the
+        governance function commits it. No system's tier changes: owners are
+        asked to assert again against the new wording."""
+        return call(
+            service.draft_tiers,
+            ME,
+            definitions=definitions,
+            rules=rules,
+            effective_from=effective_from,
+            rationale=rationale,
+            idempotency_key=idempotency_key,
+        )
+
+    @tool()
+    def draft_role_grant(
+        person: str,
+        role: Literal[
+            "governance",
+            "audit",
+            "reader:acknowledgements",
+            "reader:criticality-tiers",
+            "reader:expected-controls",
+        ],
+        rationale: str,
+        idempotency_key: str,
+    ) -> dict:
+        """As the governance function, prepare giving `person` (the subject
+        their sign-in names) a role, for a person in the governance function
+        to commit. A `reader:` role lets a service read one feed. Returns the
+        roles they hold before and after, and a `link` where it is
+        committed. Nothing changes until a person does."""
+        return call(
+            service.draft_role_grant,
+            ME,
+            person,
+            role,
+            rationale=rationale,
+            idempotency_key=idempotency_key,
+        )
 
     @tool()
     def get_system(system_id: str, as_of: str | None = None) -> dict:

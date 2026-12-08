@@ -12,6 +12,8 @@ ANCHORS = {
     "entity_change": "entity-change",
     "exception_decision": "exception-decision",
     "audit": "audit",
+    "role_grant": "role-grant",
+    "tiers": "tiers-draft",
 }
 
 

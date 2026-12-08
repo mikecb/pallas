@@ -598,7 +598,9 @@ uv run pallas export-oscal expected/                     # or expected.zip
 
 The criticality tiers are published once a person in the governance
 function confirms their wording, on the web view's Tiers page or here;
-Nomos reads them with `reader:criticality-tiers`.
+Nomos reads them with `reader:criticality-tiers`. An agent can prepare
+the wording (`draft_tiers`) or a role grant (`draft_role_grant`) for a
+person to commit under Approvals.
 
 ```sh
 uv run pallas tiers                                       # the wording, confirmed or not
