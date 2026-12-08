@@ -16,6 +16,7 @@ from .controls import ControlsMixin
 from .docsvc import DocumentsMixin
 from .embedding import Embedder, default_embedder
 from .entitysvc import EntitiesMixin
+from .evalbar import EvalBarMixin
 from .exceptionsvc import ExceptionsMixin
 from .expectedsvc import ExpectedFeedMixin, ExpectedMixin, select
 from .grantsvc import GrantDraftsMixin
@@ -42,6 +43,7 @@ class Service(
     ImpactMixin,
     BriefingMixin,
     EntitiesMixin,
+    EvalBarMixin,
     ScopingMixin,
     ExpectedMixin,
     ExpectedFeedMixin,

@@ -63,6 +63,7 @@ class ImportMixin(Mixin):
         write nothing."""
         with self.store.reader() as r:
             self._require(r, principal, GOVERNANCE)
+            self._require_earned(r, principal, "import_source")
             watch, url = self._watched(r, watch_id, url)
         key = key or watch.get("source_key")
         if not key:
@@ -122,6 +123,7 @@ class ImportMixin(Mixin):
         mappings that follow from it."""
         with self.store.reader() as r:
             self._require(r, principal, GOVERNANCE)
+            self._require_earned(r, principal, "import_crosswalk")
             watch, url = self._watched(r, watch_id, url)
         if format == "nist-csf2-xlsx" and not target:
             raise PallasError("invalid_input", "target is needed for nist-csf2-xlsx", "target")

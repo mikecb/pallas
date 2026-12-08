@@ -534,6 +534,21 @@ uv run pallas eval mapping --repeat 3 --instructions draft.md
 uv run pallas eval crosswalk --oscal-dir . --workbook csf2.xlsx --sample 8
 ```
 
+With `PALLAS_EVAL_BAR` set (a share of checks, such as 0.9), an agent
+applies at once what needs no person (a mapping that changes no expected
+control, an import, seeding) only while its role's latest evaluation, on
+the model the agents run (`PALLAS_AGENT_MODEL`), meets the bar and is no
+older than `PALLAS_EVAL_MAX_AGE_DAYS`. Below it, mappings become proposals
+and imports are left for a person. Record a run where it counts, as a
+person in the governance function:
+
+```sh
+PALLAS_DATABASE_URL=... uv run pallas eval mapping --repeat 3 --backend claude-api \
+    --model claude-opus-5-5 --record --as alice
+```
+
+`list_eval_standing` says where each role stands, and why.
+
 ## Sign-in, the tools over HTTP, and the web view
 
 The commands above use a local connection where you say who is acting. For
