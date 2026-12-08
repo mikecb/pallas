@@ -15,6 +15,11 @@ x-db: &db
   # Letters and digits only: it goes into a URL.
   PALLAS_DATABASE_URL: postgresql://pallas:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/pallas
   PALLAS_EMBEDDER: ${PALLAS_EMBEDDER:-}             # `hashing` to do without the model
+  # Agents apply at once only while their role's evaluation on this model
+  # meets the bar (STACK 25): a share of checks, such as 0.9. Unset, no bar.
+  PALLAS_EVAL_BAR: ${PALLAS_EVAL_BAR:-}
+  PALLAS_EVAL_MAX_AGE_DAYS: ${PALLAS_EVAL_MAX_AGE_DAYS:-90}
+  PALLAS_AGENT_MODEL: ${PALLAS_AGENT_MODEL:-}
 
 x-oidc: &oidc
   PALLAS_OIDC_ISSUER: ${PALLAS_OIDC_ISSUER:?set PALLAS_OIDC_ISSUER to the identity provider}

@@ -80,6 +80,7 @@ class WatchMixin(Mixin):
         rationale = self._text(rationale, "rationale")
         with self.store.transaction() as tx:
             self._require(tx, principal, GOVERNANCE)
+            self._require_earned(tx, principal, "set_watch_import")
             if done := tx.entry_for_key(principal.id, idempotency_key):
                 return done.payload["result"]
             watch, url = self._watched(tx, watch_id, url)

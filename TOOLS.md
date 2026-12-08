@@ -23,7 +23,7 @@ phase 2, `list_entities`, `propose_entity_link`, `draft_entity_change`,
 `propose_scoping_rule`, `propose_scoping_decision`, `draft_source_adoption`,
 `list_expected_controls`, `explain_expected_control` and `what_if`; and, for the
 governance function, `import_source`, `import_crosswalk` and `seed_controls`
-(STACK 17), and `set_watch_import` and `queue_mapping` (STACK 19), and `draft_role_grant` and `draft_tiers` (STACK 24). They are served on stdio by `pallas serve`,
+(STACK 17), and `set_watch_import` and `queue_mapping` (STACK 19), and `draft_role_grant` and `draft_tiers` (STACK 24), and `list_eval_standing` (STACK 25). They are served on stdio by `pallas serve`,
 acting for the person named in `PALLAS_PRINCIPAL`, and over HTTP by `pallas
 serve --http` to anyone carrying a token from the company's identity
 provider. A token issued to a client registered for agents
@@ -264,6 +264,7 @@ changed; re-read and retry), `stale_draft`.
 | Tool | Tier | Phase | Purpose |
 |---|---|---|---|
 | `list_systems` | Read | 2 | Systems from the catalog, filtered by owner, attribute, legal entity, or by the source or control that applies to them. Includes retired systems on request. |
+| `list_eval_standing` | Read | 4 | For each platform agent role, whether its agents may apply at once what needs no person, from its latest evaluation on the model the agents run, and why. |
 | `list_criticality_tiers` | Read | 2 | The three criticality tiers and the current wording of each, as an owner should read them before asserting one in Nomos. |
 | `draft_tiers` | Draft | 2 | For the governance function: confirm or change the tiers' wording. The page shows each tier before and after; no system's tier changes. |
 | `get_system` | Read | 2 | One system: its attributes with whether each is asserted or inferred, its legal entity and whether that link is decided or proposed, the scoping result for every source, a count of expected controls by result, open exceptions, and what it is unscoped for and why. |

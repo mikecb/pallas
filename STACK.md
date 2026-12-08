@@ -1408,3 +1408,31 @@ to be drafted again. Committing writes the same change as
 `set_criticality_tiers`, under the same ledger kind, so Nomos reads it in
 the tiers' feed as before; the feed takes only the tiers' own versions from
 that entry, not the draft's (`grantsvc.py`).
+
+## 25. Auto-apply earned by evaluations, 2026-12-08
+
+**The bar.** DESIGN 7.3 lets an agent apply some changes at once (a mapping
+that alters no expected control; since 17 and 19, an import and seeding).
+That trusts the agent's judgement whether or not anyone has measured it.
+With `PALLAS_EVAL_BAR` set (a share of checks, 0 to 1), a non-human caller
+applies at once only while its role's latest evaluation meets the bar, on
+the model the agents now run (`PALLAS_AGENT_MODEL`, or the runner's
+default), recorded within `PALLAS_EVAL_MAX_AGE_DAYS` (90). The role is the
+job's for a platform agent; for a person's own agent, the role whose work
+it is doing (`evalbar.ROLE_OF`: mapping for a mapping, ingest for an import,
+a crosswalk or seeding, watch for setting up an automatic import). Below the bar a
+mapping that would have applied becomes a proposal to the control's owner,
+with the reason; an import, crosswalk, seeding or setting up an automatic import is
+refused as `not_permitted_for_tier`, for a person to do. A person's own
+acts are never gated, and nothing human-only changes. Unset, there is no
+bar, so an existing deployment behaves as before until its operator sets one.
+
+**Recording a result.** `pallas eval ROLE --record --as PERSON` runs the
+scenarios in the `_eval` database as before, then records the summary
+(mean, runs, by scenario, failed checks, model) in `PALLAS_DATABASE_URL`
+as `eval_result`, the latest per role, in the ledger. Only a person in the
+governance function records one: a role must not vouch for itself, and the
+person chose to trust the result. A different model, or an old result,
+sends the role back to proposals without anyone acting, since a model
+change is exactly when judgement may move. `list_eval_standing` reads
+where each role stands and why (`evalbar.py`).

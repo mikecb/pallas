@@ -468,6 +468,12 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--oscal-dir", type=Path, help="crosswalk: folder with NIST's two catalogs")
     p.add_argument("--workbook", type=Path, help="crosswalk: NIST's CSF 2.0 workbook")
     p.add_argument("--sample", type=int, default=8, help="crosswalk: requirements to hold back")
+    p.add_argument(
+        "--record",
+        action="store_true",
+        help="keep the score in PALLAS_DATABASE_URL, where it decides auto-apply (STACK 25)",
+    )
+    p.add_argument("--as", dest="as_", help="with --record: who records it, in governance")
 
     command("index", "bring the search index up to date")
     p = command(
@@ -519,6 +525,9 @@ def _eval(args) -> None:
     dsn = os.environ.get("PALLAS_EVAL_DATABASE_URL")
     if not dsn:
         sys.exit("Set PALLAS_EVAL_DATABASE_URL to a database whose name ends in _eval.")
+    keep_in = os.environ.get("PALLAS_DATABASE_URL")
+    if args.record and (not args.as_ or not keep_in or args.what == "crosswalk"):
+        sys.exit("--record needs --as and PALLAS_DATABASE_URL, and a role, not crosswalk.")
     # The agent's own server process must open the same record.
     os.environ["PALLAS_DATABASE_URL"] = dsn
     instructions = args.instructions.read_text() if args.instructions else None
@@ -554,7 +563,24 @@ def _eval(args) -> None:
         instructions=instructions,
         progress=say,
     )
-    _show(evals.summarize(results) | {"results": results})
+    summary = evals.summarize(results)
+    _show(summary | {"results": results})
+    if args.record:
+        from . import evalbar
+
+        model = args.model or evalbar.current_model()
+        assert keep_in is not None  # checked above
+        service = Service(Store(keep_in))
+        _show(
+            service.record_eval(
+                _person(args),
+                args.what,
+                model,
+                summary,
+                rationale=f"pallas eval {args.what}, {summary['runs']} runs",
+                idempotency_key=f"cli:eval:{args.what}:{model}:{os.urandom(6).hex()}",
+            )
+        )
 
 
 def _sign_in(args) -> None:

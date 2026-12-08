@@ -43,6 +43,7 @@ IN_PERSON = frozenset(
         "decline-adoption",
         "commit-exception-decision",
         "decline-exception-decision",
+        "eval",  # only with --record, which names a person
     }
 )
 

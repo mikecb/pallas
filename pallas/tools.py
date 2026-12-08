@@ -76,6 +76,7 @@ TIERS = {
     "draft_entity_change": "draft",
     "list_systems": "read",
     "list_criticality_tiers": "read",
+    "list_eval_standing": "read",
     "draft_tiers": "draft",
     "draft_role_grant": "draft",
     "get_system": "read",
@@ -265,6 +266,15 @@ def build_server(
         """Who you are acting for: identity, roles, the common controls owned,
         and what you may not do. Call this first."""
         return call(service.whoami, ME)
+
+    @tool()
+    def list_eval_standing() -> dict:
+        """For each platform agent role, whether its agents may apply at once
+        what needs no person (a mapping that changes no expected control, an
+        import, seeding): only while its latest evaluation, on the model the
+        agents now run, meets the bar. A role below it proposes instead, and
+        an import or seeding is left for a person. Says why for each."""
+        return call(lambda: service.list_eval_standing())
 
     @tool()
     def list_my_actions() -> dict:

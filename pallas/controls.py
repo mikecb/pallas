@@ -205,6 +205,7 @@ class ControlsMixin(Mixin):
         rationale = self._text(rationale, "rationale")
         with self.store.transaction() as tx:
             self._require(tx, principal, GOVERNANCE)
+            self._require_earned(tx, principal, "seed_controls")
             if done := tx.entry_for_key(principal.id, idempotency_key):
                 return done.payload["result"]
             source = tx.get("source", source_id)
@@ -483,6 +484,11 @@ class ControlsMixin(Mixin):
                     else f"{source.get('name')} {source.get('version')} is not adopted, so no "
                     "system's expected controls change."
                 )
+            if not binding:
+                earned, why = self._earned(tx, principal, "propose_mapping")
+                if not earned:
+                    binding = True
+                    reason = f"{reason} {why} So it waits for the control's owner."
             return self._settle(
                 tx,
                 principal,
