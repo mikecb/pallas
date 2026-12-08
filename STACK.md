@@ -1255,10 +1255,8 @@ smaller catalog.
 in (the source id, version, and requirements added, changed and removed)
 and writes nothing.
 
-Not yet: queuing Mapping jobs from the tool interface (`pallas
-queue-mapping`), since a source should be seeded and crosswalked first and
-the jobs carry their own keys; and importing on its own when Watch confirms
-a new version at the publisher. Both are next in the plan.
+Queuing Mapping jobs from the tool interface, and importing on its own,
+came next (section 19).
 
 ## 18. Who an agent's token is for, from the provider's userinfo, 2026-12-08
 
@@ -1284,3 +1282,26 @@ time; a refusal is not kept. A failed or refused call refuses the request
 with the endpoint's status or the kind of failure, never the token. The web
 view's sign-in, whose ID token carries the email, and the feeds are
 unchanged.
+
+## 19. Importing on its own, and queuing mapping by the tool interface, 2026-12-08
+
+**A watch can be set to import** (`set_watch_import`, `pallas
+watch-import`): the governance function names the licence terms, and
+optionally another file on the watch's host and whether to queue Mapping
+jobs. The worker's daily `fetch` then downloads that file and, whenever its
+bytes differ from the last import, imports it as `import_source` would:
+the watch's source key and publisher, a new version beside the current one
+or only what differs for a reissue, adopting nothing. With `queue_mapping`
+the new requirements are cut into Mapping jobs. Importing is auto-apply
+(DESIGN 7.3), so the platform may do it (`import_oscal_catalog` and
+`queue_mapping_jobs` now accept the worker's `PLATFORM`, as `fetch_watches`
+does); adopting a version stays a person's. A file that is not a catalog,
+or cannot be fetched, is reported in `failed` and tried again next time.
+What triggers it is the file changing, not Watch's judgement of a page:
+the catalog file is the publisher's own statement of the version, so no
+agent needs to confirm it first. No licence turns it off.
+
+**`queue_mapping`** is the tool for `pallas queue-mapping`, with a
+rationale and idempotency key like every other write: asked again with the
+same key it gives the same answer, and requirements already waiting in a
+job are never queued twice. For the governance function.

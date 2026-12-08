@@ -296,7 +296,7 @@ class JobsMixin(Mixin):
         at a time, a few requirements to a job. Code decides what a job
         holds; the agent never chooses its own scope (STACK 9.2)."""
         with self.store.reader() as r:
-            self._require(r, principal, GOVERNANCE)
+            self._require_or_platform(r, principal, GOVERNANCE)
             source = r.get("source", source_id)
             if source is None:
                 raise PallasError("not_found", f"no source {source_id}")
@@ -340,6 +340,36 @@ class JobsMixin(Mixin):
             for batch in batches
         ]
         return {"source_id": source_id, "jobs": jobs, "requirements": sum(map(len, batches))}
+
+    def queue_mapping(
+        self,
+        principal: Principal,
+        source_id: str,
+        rationale: str,
+        idempotency_key: str,
+        limit: int | None = None,
+    ) -> dict[str, Any]:
+        """`queue_mapping_jobs` for the tool interface, with the rationale
+        and key every write there carries: asked again with the same key, the
+        same answer, and nothing queued twice."""
+        rationale = self._text(rationale, "rationale")
+        with self.store.reader() as r:
+            self._require(r, principal, GOVERNANCE)
+        with self.store.transaction() as tx:
+            if done := tx.entry_for_key(principal.id, idempotency_key):
+                return done.payload["result"]
+        result = self.queue_mapping_jobs(principal, source_id, limit)
+        with self.store.transaction() as tx:
+            if done := tx.entry_for_key(principal.id, idempotency_key):
+                return done.payload["result"]
+            tx.append(
+                "mapping_queued",
+                principal,
+                rationale,
+                payload={"result": result},
+                idempotency_key=idempotency_key,
+            )
+        return result
 
     def queue_review_jobs(self, principal: Principal, within_days: int = 30) -> dict[str, Any]:
         """A review job for each published policy or standard whose review

@@ -7,7 +7,8 @@ from typing import Any
 
 from . import fetching
 from .authority import GOVERNANCE
-from .catalog import slug
+from .catalog import Licence, slug
+from .jobs import PLATFORM
 from .mixin import Mixin
 from .model import Op, PallasError, Principal
 from .store import Reader, new_id
@@ -59,22 +60,142 @@ class WatchMixin(Mixin):
             )
         return result
 
+    def set_watch_import(
+        self,
+        principal: Principal,
+        watch_id: str,
+        *,
+        licence: Licence | None,
+        rationale: str,
+        idempotency_key: str,
+        url: str | None = None,
+        queue_mapping: bool = False,
+    ) -> dict[str, Any]:
+        """Have the worker import a watched publisher's OSCAL catalog on its
+        own, whenever the file changes: the watch's address or `url` on the
+        same host, under the watch's source key and publisher, with these
+        licence terms. With `queue_mapping`, the new requirements are cut
+        into Mapping jobs as well. No licence turns it off. Importing adopts
+        nothing (DESIGN 7.3), so nothing here waits for a person."""
+        rationale = self._text(rationale, "rationale")
+        with self.store.transaction() as tx:
+            self._require(tx, principal, GOVERNANCE)
+            if done := tx.entry_for_key(principal.id, idempotency_key):
+                return done.payload["result"]
+            watch, url = self._watched(tx, watch_id, url)
+            if licence is not None and not watch.get("source_key"):
+                raise PallasError(
+                    "invalid_input", "the watch names no source to import it as", "watch_id"
+                )
+            settings = (
+                None
+                if licence is None
+                else {
+                    "url": url,
+                    "licence": licence.model_dump(),
+                    "queue_mapping": bool(queue_mapping),
+                    "last": None,
+                }
+            )
+            result = {"watch_id": watch_id, "import": settings}
+            tx.append(
+                "watch_import_set",
+                principal,
+                rationale,
+                payload={"result": result},
+                ops=[Op(op="put", kind="watch", id=watch_id, data=watch | {"import": settings})],
+                idempotency_key=idempotency_key,
+            )
+        return result
+
+    def _import_watched(
+        self, wid: str, download: Callable[[str], bytes], out: dict[str, Any]
+    ) -> None:
+        """Import a watch's file if it changed since it was last imported.
+        A failure is reported in `out` and stops nothing else."""
+        with self.store.reader() as r:
+            watch = r.need("watch", wid)
+        settings = watch.get("import")
+        if not settings:
+            return
+        try:
+            content = download(settings["url"])
+            with self.store.transaction() as tx:
+                digest = tx.put_material(content, "application/oscal+json", settings["url"])
+            if settings.get("last") and settings["last"]["material"] == digest:
+                return
+            result = self.import_oscal_catalog(
+                PLATFORM,
+                content,
+                key=watch["source_key"],
+                name=watch["name"],
+                publisher=watch["publisher"],
+                licence=Licence(**settings["licence"]),
+                origin=settings["url"],
+                rationale=f"The file on the watch list changed: {settings['url']}",
+                idempotency_key=f"autoimport:{wid}:{digest}",
+            )
+            done = {"watch_id": wid} | {
+                k: result[k]
+                for k in ("source_id", "version", "new_version", "added", "changed", "removed")
+            }
+            if settings.get("queue_mapping"):
+                done["mapping_jobs"] = self.queue_mapping_jobs(PLATFORM, result["source_id"])[
+                    "jobs"
+                ]
+            with self.store.transaction() as tx:
+                current = tx.need("watch", wid)
+                last = {"material": digest, "source_id": result["source_id"]}
+                last["imported_at"] = self.store.clock().isoformat()
+                tx.append(
+                    "watch_imported",
+                    PLATFORM,
+                    "Imported",
+                    payload={"result": done},
+                    ops=[
+                        Op(
+                            op="put",
+                            kind="watch",
+                            id=wid,
+                            data=current | {"import": settings | {"last": last}},
+                        )
+                    ],
+                )
+            out["imported"].append(done)
+        except PallasError as e:
+            out["failed"].append({"watch_id": wid, "why": f"importing: {e.message}"})
+        except ValueError as e:  # not an OSCAL catalog
+            out["failed"].append({"watch_id": wid, "why": f"importing: {e}"})
+
     def list_watches(self) -> list[dict[str, Any]]:
         with self.store.reader() as r:
             return [{"id": i, **w} for i, w in r.list("watch")]
 
     def fetch_watches(
-        self, principal: Principal, fetch: Callable[[str], bytes] = fetching.fetch
+        self,
+        principal: Principal,
+        fetch: Callable[[str], bytes] = fetching.fetch,
+        download: Callable[[str], bytes] | None = None,
     ) -> dict[str, Any]:
         """Read every address on the watch list. What is new is kept whole;
         where the words changed since last time, a job is queued for an
         agent to say whether it matters. The first reading of an address is
-        only kept: there is nothing yet to compare it with."""
+        only kept: there is nothing yet to compare it with. A watch set to
+        import (`set_watch_import`) has its file imported whenever it
+        changed."""
         with self.store.reader() as r:
             self._require_or_platform(r, principal, GOVERNANCE)
             watches = r.list("watch")
-        out: dict[str, Any] = {"fetched": 0, "unchanged": 0, "failed": [], "jobs": []}
+        out: dict[str, Any] = {
+            "fetched": 0,
+            "unchanged": 0,
+            "failed": [],
+            "jobs": [],
+            "imported": [],
+        }
         for wid, watch in watches:
+            if watch.get("import"):
+                self._import_watched(wid, download or fetching.download, out)
             try:
                 content = fetch(watch["url"])
             except PallasError as e:
@@ -97,7 +218,9 @@ class WatchMixin(Mixin):
                             op="put",
                             kind="watch",
                             id=wid,
-                            data=watch | {"last": {"material": digest, "fetched_at": at}},
+                            # As it is now: importing may have changed it.
+                            data=tx.need("watch", wid)
+                            | {"last": {"material": digest, "fetched_at": at}},
                         )
                     ],
                 )

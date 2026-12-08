@@ -257,7 +257,8 @@ class Service(
         wanted, roots = catalog.requirements(parsed, src, licence)
 
         with self.store.transaction() as tx:
-            self._require(tx, principal, GOVERNANCE)
+            # The worker imports a watched file on its own (STACK 19).
+            self._require_or_platform(tx, principal, GOVERNANCE)
             if done := tx.entry_for_key(principal.id, idempotency_key):
                 return done.payload["result"]
 
