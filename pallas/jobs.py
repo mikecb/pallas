@@ -302,12 +302,20 @@ class JobsMixin(Mixin):
                 raise PallasError("not_found", f"no source {source_id}")
             reqs = dict(r.list("requirement", where={"source_id": source_id}))
             mapped = {m["from"].get("requirement_id") for _, m in r.list("mapping")}
+            jobs = [j for _, j in r.list("job") if j["role"] == "mapping"]
             waiting = {
                 i
-                for _, j in r.list("job")
+                for j in jobs
                 if j["status"] in ("queued", "running")
                 for i in j["context"].get("item_ids", [])
             }
+            # How often each requirement has been put to the agent before. A
+            # batch that ended without a mapping (it failed, or found nothing
+            # to map to) is queued afresh, not answered with the old job.
+            tried: dict[str, int] = {}
+            for j in jobs:
+                for i in j["context"].get("item_ids", []):
+                    tried[i] = tried.get(i, 0) + 1
         sections: dict[str | None, list[str]] = {}
 
         def walk(ids: list[str]) -> None:
@@ -335,7 +343,7 @@ class JobsMixin(Mixin):
                     },
                     "item_ids": batch,
                 },
-                f"mapjob:{batch[0]}:{len(batch)}",
+                f"mapjob:{_digest(' '.join(batch))}:{max(tried.get(i, 0) for i in batch)}",
             )["job_id"]
             for batch in batches
         ]

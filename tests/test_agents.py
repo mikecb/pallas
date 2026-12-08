@@ -88,6 +88,29 @@ def test_a_job_runs_to_its_end_and_what_it_wrote_is_on_its_record(ready):
     assert ready.verify()["consistent"]
 
 
+def test_a_batch_that_ended_unmapped_is_queued_again_as_a_new_job(ready):
+    [first] = ready.queue_mapping_jobs(agent("gia"), B)["jobs"]
+
+    def finds_nothing(call):
+        call(
+            "complete_job",
+            summary="Nothing to map to.",
+            examined=[],
+            findings=[],
+            confidence=0.5,
+            idempotency_key="done",
+        )
+
+    done = run_job(ready, ScriptedRunner(ready, finds_nothing), first)
+    assert done["status"] == "completed"
+    # Still unmapped, so asked again it is a new job, not the finished one.
+    [again] = ready.queue_mapping_jobs(agent("gia"), B)["jobs"]
+    assert again != first
+    assert {j["status"] for j in ready.list_jobs(agent("gia"))} == {"completed", "queued"}
+    # And while that one waits, nothing more is queued.
+    assert ready.queue_mapping_jobs(agent("gia"), B)["jobs"] == []
+
+
 def test_an_agent_that_stops_or_falls_over_leaves_a_failed_job(ready):
     a, b = (
         ready.create_job(agent("gia"), "mapping", "Map.", {"item_ids": [x]}, f"j{x}")["job_id"]
