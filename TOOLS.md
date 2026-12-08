@@ -196,6 +196,12 @@ becomes a proposal, whoever sent it.
   call with the same key returns the original result and records nothing new.
 - `rationale` (write, decide and draft tools, required): a short reason, kept
   in the ledger.
+- `dry_run` (write, decide and draft tools, default false): the call is
+  checked and worked out exactly as for real, refused for the same reasons,
+  and answers as it would, with `"dry_run": true, "written": false`; nothing
+  is kept, and ids in the answer are not held. A later call with the same
+  `idempotency_key` is a first call. Use it to show a person the plan before
+  acting (STACK 22).
 
 **Common outputs.**
 

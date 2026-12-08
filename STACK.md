@@ -1356,3 +1356,19 @@ minutes, and commits. `commit` stays, for local use. The link is built from
 configuration, never from the request, so a caller cannot point it
 elsewhere (`links.py`).
 
+## 22. Every write can be tried first, 2026-12-08
+
+**`dry_run` on every write, decide and draft tool.** An agent could not show
+a person what a call would do without doing it, and an eval could check a
+plan only after it was written. Each tool in those tiers now takes
+`dry_run`; `import_source` keeps its own, which also skips the download's
+import. The tool runs as for real (the same authority checks, the same
+validation, the same answer) inside `store.dry_run()`, under which every
+transaction is rolled back instead of committed, and the answer gains
+`"dry_run": true, "written": false`. Why roll back rather than a separate
+preview path per tool: one mechanism covers every tool, present and future,
+and cannot drift from what the real call does. Nothing outside the database
+is touched on a write's path (notifications are rows, delivered later), so
+nothing escapes the rollback. Ids in a dry run's answer were never held,
+and the idempotency key is not used up.
+

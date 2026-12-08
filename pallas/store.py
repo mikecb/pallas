@@ -16,6 +16,7 @@ import json
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
 from importlib import resources
 from typing import Any
@@ -467,6 +468,20 @@ class Transaction(Reader):
         return digest
 
 
+# Set for the length of a dry run (STACK 22): every transaction begun under
+# it is rolled back instead of committed.
+DRY_RUN: ContextVar[bool] = ContextVar("pallas_dry_run", default=False)
+
+
+@contextmanager
+def dry_run() -> Iterator[None]:
+    token = DRY_RUN.set(True)
+    try:
+        yield
+    finally:
+        DRY_RUN.reset(token)
+
+
 class Store:
     def __init__(self, dsn: str, clock: Clock = utcnow):
         self._dsn = dsn
@@ -503,6 +518,10 @@ class Store:
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute("SELECT pg_advisory_xact_lock(%s)", (_LOCK,))
             yield Transaction(cur, self.clock)
+            if DRY_RUN.get():
+                # A dry run (STACK 22): everything was checked and worked out
+                # as for real, and none of it is kept.
+                conn.rollback()
 
     @contextmanager
     def reader(self, consistent: bool = False) -> Iterator[Reader]:

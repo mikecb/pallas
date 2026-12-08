@@ -362,3 +362,37 @@ def test_a_procedure_is_indexed_through_the_tools(servers):
     assert reg["outcome"] == "applied" and reg["orphan"]
     items = tool(servers["mapper"], "list_documents", kind="procedure")["items"]
     assert [d["state"] for d in items] == ["indexed"]
+
+
+def test_every_write_can_be_tried_first_and_a_dry_run_keeps_nothing(service, servers):
+    from pallas.tools import DRY_RUN_TIERS
+
+    tools = asyncio.run(servers["gia"].list_tools())
+    for t in tools:
+        offered = "dry_run" in t.input_schema["properties"]
+        assert offered == (TIERS[t.name] in DRY_RUN_TIERS), t.name
+        assert "dry_run" not in t.input_schema.get("required", []), t.name
+    s = servers["mapper"]
+    args = dict(
+        requirement_id=B1,
+        common_control_id="cc_ac-1",
+        relationship="subset_of",
+        confidence=0.8,
+        rationale="Approval of new accounts is part of account management.",
+        idempotency_key="job:map:dry",
+    )
+    before = len(service.store.entries())
+    tried = tool(s, "propose_mapping", dry_run=True, **args)
+    assert tried["outcome"] == "applied" and tried["dry_run"] and not tried["written"]
+    assert len(service.store.entries()) == before
+    refs = [m["ref"] for m in tool(s, "get_control", control_id="cc_ac-1")["mappings"]]
+    assert refs == ["AC-1"]
+    # The same key afterwards is a first call, not a replay of the dry run.
+    done = tool(s, "propose_mapping", **args)
+    assert done["outcome"] == "applied" and "dry_run" not in done
+    assert len(service.store.entries()) == before + 1
+    # A dry run is refused for the same reasons as the real call.
+    del args["relationship"]
+    refused(
+        s, "propose_mapping", "invalid_input", dry_run=True, **(args | {"idempotency_key": "k"})
+    )
