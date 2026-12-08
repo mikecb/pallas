@@ -1391,3 +1391,20 @@ changes nothing.
 Also: `PALLAS_PUBLIC_URL` is now in the shared compose settings, so drafts
 made through the tool interface link to the web view (21).
 
+## 24. Role grants and the tiers' wording can be drafted, 2026-12-08
+
+**Two more drafts.** Giving a role and confirming the criticality tiers'
+wording were human-only acts with no draft, so an agent could only tell a
+person which command to type. `draft_role_grant` and `draft_tiers` prepare
+either for a person in the governance function to commit under Approvals,
+with a link (21), the same as the other drafts. Both acts stay human-only
+(DESIGN 7.3): committing needs a person's own sign-in in the last 15
+minutes, and an agent's token is refused. A role-grant draft shows the
+person's roles before and after; it goes stale once they hold the role.
+A tiers draft runs every check `set_criticality_tiers` runs, shows each
+tier's wording before and after, and records the versions it was worked out
+against: if the tiers change before it is committed it cannot be, and has
+to be drafted again. Committing writes the same change as
+`set_criticality_tiers`, under the same ledger kind, so Nomos reads it in
+the tiers' feed as before; the feed takes only the tiers' own versions from
+that entry, not the draft's (`grantsvc.py`).

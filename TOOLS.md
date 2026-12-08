@@ -23,7 +23,7 @@ phase 2, `list_entities`, `propose_entity_link`, `draft_entity_change`,
 `propose_scoping_rule`, `propose_scoping_decision`, `draft_source_adoption`,
 `list_expected_controls`, `explain_expected_control` and `what_if`; and, for the
 governance function, `import_source`, `import_crosswalk` and `seed_controls`
-(STACK 17), and `set_watch_import` and `queue_mapping` (STACK 19). They are served on stdio by `pallas serve`,
+(STACK 17), and `set_watch_import` and `queue_mapping` (STACK 19), and `draft_role_grant` and `draft_tiers` (STACK 24). They are served on stdio by `pallas serve`,
 acting for the person named in `PALLAS_PRINCIPAL`, and over HTTP by `pallas
 serve --http` to anyone carrying a token from the company's identity
 provider. A token issued to a client registered for agents
@@ -39,8 +39,8 @@ Differences from the catalogue below, as built:
   `new` to start a document. A new document is decided by the governance
   function, since it has no owner until it exists.
 - Every draft a person commits (`draft_document_approval`,
-  `draft_entity_change`, `draft_source_adoption`, `draft_exception_decision`)
-  returns `link`, the web view's Approvals page at that draft's card
+  `draft_entity_change`, `draft_source_adoption`, `draft_exception_decision`,
+  `draft_role_grant`, `draft_tiers`) returns `link`, the web view's Approvals page at that draft's card
   (`PALLAS_PUBLIC_URL`, STACK 21), beside `commit`, the command for local
   use. `list_my_actions` gives the same link for each approval waiting. Hand
   the person the link.
@@ -265,6 +265,7 @@ changed; re-read and retry), `stale_draft`.
 |---|---|---|---|
 | `list_systems` | Read | 2 | Systems from the catalog, filtered by owner, attribute, legal entity, or by the source or control that applies to them. Includes retired systems on request. |
 | `list_criticality_tiers` | Read | 2 | The three criticality tiers and the current wording of each, as an owner should read them before asserting one in Nomos. |
+| `draft_tiers` | Draft | 2 | For the governance function: confirm or change the tiers' wording. The page shows each tier before and after; no system's tier changes. |
 | `get_system` | Read | 2 | One system: its attributes with whether each is asserted or inferred, its legal entity and whether that link is decided or proposed, the scoping result for every source, a count of expected controls by result, open exceptions, and what it is unscoped for and why. |
 | `get_scoping` | Read | 2 | Why a source or document does or does not apply to a system: the rule or decision, the clauses that decided it, and the attribute values they read. |
 | `list_expected_controls` | Read | 2 | The expected controls of a system, or the systems a sub-control is expected of. Each with its common control, basis, effective date, exception, and latest result. |
@@ -313,6 +314,7 @@ changed; re-read and retry), `stale_draft`.
 | `list_entities` | Read | 2 | The legal entities, the facts held about each, and the systems linked to each. Restricted. |
 | `propose_entity_link` | Write | 2 | Say which legal entity operates a system, citing the catalog evidence. Goes to the governance function; nothing is scoped on it until decided. |
 | `draft_entity_change` | Draft | 2 | Add a legal entity or change the facts about one. The page shows every rule that reads the fact and the what-if. |
+| `draft_role_grant` | Draft | 2 | For the governance function: give a person, or a service a `reader:` role for one feed, a role. The page shows their roles before and after. |
 
 ### 2.6 Exceptions
 

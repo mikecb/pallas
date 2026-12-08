@@ -126,6 +126,10 @@ these pages is for an auditor.</p>
 or with the reference drafted from what Pallas holds.</p>{% endif %}
 {% if w.adoptions_to_commit %}<h2>Sources to adopt: to commit in person</h2>
 <p><a href="/approvals">{{ w.adoptions_to_commit|length }} waiting</a>.</p>{% endif %}
+{% if w.role_grants_to_commit %}<h2>Roles to give: to commit in person</h2>
+<p><a href="/approvals">{{ w.role_grants_to_commit|length }} waiting</a>.</p>{% endif %}
+{% if w.tier_wording_to_commit %}<h2>Tiers' wording: to commit in person</h2>
+<p><a href="/approvals">{{ w.tier_wording_to_commit|length }} waiting</a>.</p>{% endif %}
 {% if w.indexed_documents_to_look_at %}<h2>Procedures and guidelines to look at</h2><ul class="plain">
 {% for d in w.indexed_documents_to_look_at %}<li><a href="/documents/{{ d.document_id }}">{{ d.title }}</a>
  <span class="muted">{{ {"missing": "missing from where it is kept", "does_not_match": "does not match the standard above it", "cannot_tell": "cannot be compared with the standard above it"}[d.why] }} since {{ d.since }}{% if d.statements %}: {{ d.statements|join(", ") }}{% endif %}</span>
@@ -212,7 +216,7 @@ auditors' access, and needs a sign-in from the last {{ fresh_minutes }} minutes.
 <p class="muted">These take effect only when you approve them here, yourself. Approving or declining needs a
 sign-in from the last {{ fresh_minutes }} minutes{% if not fresh %}: yours is older, so sign in again to
 decide{% endif %}.</p>
-{% if not approvals and not entity_changes and not adoptions and not exception_decisions and not audits %}<p>Nothing is waiting for you.</p>{% endif %}
+{% if not approvals and not entity_changes and not adoptions and not exception_decisions and not audits and not role_grants and not tier_drafts %}<p>Nothing is waiting for you.</p>{% endif %}
 {% for a in audits %}<div class="card" id="audit-{{ a.audit_id }}"><h2>Open an audit: {{ a.name }}</h2>
 <p class="muted">Prepared by {{ a.drafted_by }}. {{ a.rationale }}</p>
 <p><strong>Opening this gives {{ a.auditors|join(", ") }} read access, until it is closed,</strong> to the
@@ -257,6 +261,35 @@ They can ask the controls' owners for evidence.</p>
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="approve">
 <button class="primary">Commit</button></form> {% endif %}
 <form class="inline" method="post" action="/adoptions/{{ a.id }}">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="decline">
+<button>Decline</button></form>{% endif %}</p></div>{% endfor %}
+{% for g in role_grants %}<div class="card" id="role-grant-{{ g.id }}">
+<h2>Give {{ g.person }} the {{ g.role }} role</h2>
+<p class="muted">Prepared by {{ g.drafted_by }}. {{ g.rationale }}</p>
+{% if g.stale %}<p class="note">This can no longer be committed: {{ g.person }} already holds it.</p>
+{% else %}<p><strong>Committing this gives {{ g.person }} the {{ g.role }} role.</strong>
+Their roles become: {{ g.shows.roles_after|join(", ") }}{% if g.shows.roles_before %} (now {{ g.shows.roles_before|join(", ") }}){% endif %}.</p>{% endif %}
+<p>{% if not fresh %}{{ again("decline" if g.stale else "commit") }}
+{% else %}{% if not g.stale %}<form class="inline" method="post" action="/role-grants/{{ g.id }}">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="approve">
+<button class="primary">Commit</button></form> {% endif %}
+<form class="inline" method="post" action="/role-grants/{{ g.id }}">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="decline">
+<button>Decline</button></form>{% endif %}</p></div>{% endfor %}
+{% for t in tier_drafts %}<div class="card" id="tiers-draft-{{ t.id }}">
+<h2>Criticality tiers' wording, from {{ t.shows.effective_from }}</h2>
+<p class="muted">Prepared by {{ t.drafted_by }}. {{ t.rationale }}</p>
+{% if t.stale %}<p class="note">This can no longer be committed: the tiers changed after it was prepared.</p>
+{% else %}<p><strong>Committing this makes the following the tiers' wording from {{ t.shows.effective_from }}.</strong>
+No system's tier changes; owners are asked to assert again against it.</p>
+<ul>{% for c in t.shows.tiers %}<li>{{ c.tier }} version {{ c.version }}:
+ {% if c.before and c.before.definition != c.after.definition %}<span class="removed">{{ c.before.definition }}</span> {% endif %}<span class="added">{{ c.after.definition }}</span>
+ {% if not c.before or c.before.rules != c.after.rules %}<br>Rules: {{ c.after.rules|join(" ") }}{% endif %}</li>{% endfor %}</ul>{% endif %}
+<p>{% if not fresh %}{{ again("decline" if t.stale else "commit") }}
+{% else %}{% if not t.stale %}<form class="inline" method="post" action="/tier-drafts/{{ t.id }}">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="approve">
+<button class="primary">Commit</button></form> {% endif %}
+<form class="inline" method="post" action="/tier-drafts/{{ t.id }}">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="decline">
 <button>Decline</button></form>{% endif %}</p></div>{% endfor %}
 {% for c in entity_changes %}<div class="card" id="entity-change-{{ c.id }}">
@@ -665,6 +698,8 @@ def create_app(
             adoptions=service.list_source_adoptions(request.state.who),
             exception_decisions=service.list_exception_decisions(request.state.who),
             audits=audits_to_open(request.state.who),
+            role_grants=service.list_role_grant_drafts(request.state.who),
+            tier_drafts=service.list_tier_drafts(request.state.who),
         )
 
     def audits_to_open(who: Principal) -> list[dict]:
@@ -758,6 +793,23 @@ def create_app(
             return "/approvals", f"Done: {out['entity_id']} is changed."
         service.decline_entity_change(request.state.who, cid)
         return "/approvals", "Declined. The entity is as it was."
+
+    def decide_role_grant(request: Request, form):
+        gid = request.path_params["grant_id"]
+        if form.get("decision") == "approve":
+            out = service.commit_role_grant(request.state.who, gid)
+            return "/approvals", f"Done: {out['person']} holds {', '.join(out['roles'])}."
+        service.decline_role_grant(request.state.who, gid)
+        return "/approvals", "Declined. Their roles are as they were."
+
+    def decide_tiers(request: Request, form):
+        tid = request.path_params["draft_id"]
+        if form.get("decision") == "approve":
+            out = service.commit_tiers(request.state.who, tid)
+            changed = ", ".join(f"{c['tier']} v{c['version']}" for c in out["changed"])
+            return "/approvals", f"Done: {changed}, in force from {out['effective_from']}."
+        service.decline_tiers(request.state.who, tid)
+        return "/approvals", "Declined. The tiers are as they were."
 
     def decide_adoption(request: Request, form):
         aid = request.path_params["adoption_id"]
@@ -919,6 +971,16 @@ def create_app(
             Route(
                 "/entity-changes/{change_id}",
                 form_of_ours(decide_entity, fresh=True),
+                methods=["POST"],
+            ),
+            Route(
+                "/role-grants/{grant_id}",
+                form_of_ours(decide_role_grant, fresh=True),
+                methods=["POST"],
+            ),
+            Route(
+                "/tier-drafts/{draft_id}",
+                form_of_ours(decide_tiers, fresh=True),
                 methods=["POST"],
             ),
             Route(

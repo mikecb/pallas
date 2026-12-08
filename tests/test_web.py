@@ -574,3 +574,36 @@ def test_a_setup_code_can_be_given_and_must_be_long(store, idp, capsys, monkeypa
     assert "a-long-enough-setup-code" not in capsys.readouterr().err
     browser.sign_in("gia")
     assert browser.post("/claim", code="a-long-enough-setup-code").status_code == 303
+
+
+def test_a_drafted_role_grant_and_tier_wording_are_committed_in_person(browser, drafted):
+    from pallas.tiersvc import STARTING, STARTING_RULES
+
+    g = drafted.draft_role_grant(
+        agent("gia"), "omar", "audit", rationale="Joins audit.", idempotency_key="g"
+    )
+    t = drafted.draft_tiers(
+        agent("gia"),
+        definitions=dict(STARTING),
+        rules=STARTING_RULES,
+        rationale="As written.",
+        idempotency_key="t",
+    )
+    browser.sign_in("anton")  # not in the governance function
+    assert "omar" not in browser.client.get("/approvals").text
+    refused = browser.post(f"/role-grants/{g['role_grant_id']}", decision="approve")
+    assert refused.status_code != 303 or "Done" not in refused.headers["location"]
+
+    browser.sign_in("gia")
+    home = browser.client.get("/").text
+    assert "Roles to give" in home and "wording: to commit" in home
+    page = browser.client.get("/approvals").text
+    assert f'id="role-grant-{g["role_grant_id"]}"' in page
+    assert "Give omar the audit role" in page and "Joins audit." in page
+    assert f'id="tiers-draft-{t["tiers_draft_id"]}"' in page
+    done = browser.post(f"/role-grants/{g['role_grant_id']}", decision="approve")
+    assert done.status_code == 303 and "omar" in done.headers["location"]
+    done = browser.post(f"/tier-drafts/{t['tiers_draft_id']}", decision="approve")
+    assert done.status_code == 303 and "tier_1" in done.headers["location"]
+    assert drafted.list_criticality_tiers()["confirmed"] is True
+    assert "Nothing is waiting for you" in browser.client.get("/approvals").text

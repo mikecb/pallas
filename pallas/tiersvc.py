@@ -109,7 +109,37 @@ class TiersMixin(Mixin):
         changes every tier, since each carries them. Human-only."""
         self._human(principal)
         rationale = self._text(rationale, "rationale")
+        new_defs, rules, start = self._tier_inputs(definitions, rules, effective_from)
+        with self.store.transaction() as tx:
+            if done := tx.entry_for_key(principal.id, idempotency_key):
+                return done.payload["result"] | {"ledger_ref": [done.id]}
+            self._require(tx, principal, GOVERNANCE)
+            ops, changed = self._tier_ops(tx, new_defs, rules, start)
+            result = {
+                "changed": [{"tier": c["tier"], "version": c["version"]} for c in changed],
+                "effective_from": start.isoformat(),
+            }
+            entry = tx.append(
+                SET,
+                principal,
+                rationale,
+                payload={"result": result},
+                ops=ops,
+                idempotency_key=idempotency_key,
+            )
+        return result | {"ledger_ref": [entry.id]}
+
+    def _tier_inputs(
+        self,
+        definitions: dict[str, str] | None,
+        rules: list[str] | None,
+        effective_from: str | None,
+    ) -> tuple[dict[str, str], list[str] | None, date]:
+        """The wording asked for, checked: the definitions by tier, the
+        rules (None to keep them) and the day it takes effect."""
         definitions = definitions or {}
+        if not isinstance(definitions, dict):
+            raise PallasError("invalid_input", "a definition for each tier", "definitions")
         if unknown := set(definitions) - set(TIERS):
             raise PallasError("invalid_input", f"no tier {sorted(unknown)[0]}", "definitions")
         new_defs = {t: _plain(v, f"definitions.{t}") for t, v in definitions.items()}
@@ -124,60 +154,67 @@ class TiersMixin(Mixin):
             raise PallasError("invalid_input", "a date, YYYY-MM-DD", "effective_from") from None
         if start < today:
             raise PallasError("invalid_input", "today or later", "effective_from")
+        return new_defs, rules, start
 
-        with self.store.transaction() as tx:
-            if done := tx.entry_for_key(principal.id, idempotency_key):
-                return done.payload["result"] | {"ledger_ref": [done.id]}
-            self._require(tx, principal, GOVERNANCE)
-            latest = {}
-            for t in TIERS:
-                versions = [v.data for v in tx.history(KIND, t) if v.data]
-                if versions:
-                    latest[t] = max(versions, key=lambda d: d["version"])
-            if not latest and set(new_defs) != set(TIERS):
-                raise PallasError(
-                    "invalid_input",
-                    "the first time, confirm all three tiers' definitions",
-                    "definitions",
-                )
-            if latest and start.isoformat() < max(d["effective_from"] for d in latest.values()):
-                raise PallasError(
-                    "invalid_input",
-                    "no earlier than the latest version already confirmed",
-                    "effective_from",
-                )
-            ops, changed = [], []
-            for i, t in enumerate(TIERS):
-                before = latest.get(t)
-                after = {
-                    "tier": t,
-                    "rank": i + 1,
-                    "definition": new_defs.get(t) or (before or {})["definition"],
-                    "rules": rules
-                    if rules is not None
-                    else (before["rules"] if before else STARTING_RULES),
-                }
-                if before and all(after[k] == before[k] for k in ("definition", "rules")):
-                    continue
-                after |= {
-                    "version": (before["version"] if before else 0) + 1,
-                    "effective_from": start.isoformat(),
-                }
-                start_at = None if start == today else datetime.combine(start, time(), UTC)
-                ops.append(Op(op="put", kind=KIND, id=t, data=after, start=start_at))
-                changed.append({"tier": t, "version": after["version"]})
-            if not ops:
-                raise PallasError("invalid_input", "that changes nothing", "definitions")
-            result = {"changed": changed, "effective_from": start.isoformat()}
-            entry = tx.append(
-                SET,
-                principal,
-                rationale,
-                payload={"result": result},
-                ops=ops,
-                idempotency_key=idempotency_key,
+    @staticmethod
+    def _latest_tiers(r) -> dict[str, dict[str, Any]]:
+        """The latest version of each tier confirmed, in force or not yet."""
+        latest = {}
+        for t in TIERS:
+            versions = [v.data for v in r.history(KIND, t) if v.data]
+            if versions:
+                latest[t] = max(versions, key=lambda d: d["version"])
+        return latest
+
+    def _tier_ops(
+        self, tx, new_defs: dict[str, str], rules: list[str] | None, start: date
+    ) -> tuple[list[Op], list[dict[str, Any]]]:
+        """The versions a change of wording writes, and each tier it changes
+        with its wording before and after."""
+        today = self.store.clock().date()
+        latest = self._latest_tiers(tx)
+        if not latest and set(new_defs) != set(TIERS):
+            raise PallasError(
+                "invalid_input",
+                "the first time, confirm all three tiers' definitions",
+                "definitions",
             )
-        return result | {"ledger_ref": [entry.id]}
+        if latest and start.isoformat() < max(d["effective_from"] for d in latest.values()):
+            raise PallasError(
+                "invalid_input",
+                "no earlier than the latest version already confirmed",
+                "effective_from",
+            )
+        ops, changed = [], []
+        for i, t in enumerate(TIERS):
+            before = latest.get(t)
+            after = {
+                "tier": t,
+                "rank": i + 1,
+                "definition": new_defs.get(t) or (before or {})["definition"],
+                "rules": rules
+                if rules is not None
+                else (before["rules"] if before else STARTING_RULES),
+            }
+            if before and all(after[k] == before[k] for k in ("definition", "rules")):
+                continue
+            after |= {
+                "version": (before["version"] if before else 0) + 1,
+                "effective_from": start.isoformat(),
+            }
+            start_at = None if start == today else datetime.combine(start, time(), UTC)
+            ops.append(Op(op="put", kind=KIND, id=t, data=after, start=start_at))
+            changed.append(
+                {
+                    "tier": t,
+                    "version": after["version"],
+                    "before": {k: before[k] for k in ("definition", "rules")} if before else None,
+                    "after": {k: after[k] for k in ("definition", "rules")},
+                }
+            )
+        if not ops:
+            raise PallasError("invalid_input", "that changes nothing", "definitions")
+        return ops, changed
 
     # --- the feed (FEEDS 4) ---------------------------------------------------------------
 
@@ -221,10 +258,13 @@ class TiersMixin(Mixin):
         body: list[dict[str, Any]] = []
         last, more = start, False
         for e in entries:
-            if body and len(body) + len(e.ops) > limit:
+            # A change committed from a draft also closes the draft, in the
+            # same entry; only the tiers' own versions are the feed's.
+            ops = [op for op in e.ops if op.kind == KIND]
+            if body and len(body) + len(ops) > limit:
                 more = True
                 break
-            for op in e.ops:
+            for op in ops:
                 body.append(
                     {
                         "type": "change",
