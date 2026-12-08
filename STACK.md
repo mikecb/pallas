@@ -1305,3 +1305,41 @@ agent needs to confirm it first. No licence turns it off.
 rationale and idempotency key like every other write: asked again with the
 same key it gives the same answer, and requirements already waiting in a
 job are never queued twice. For the governance function.
+
+## 20. A sign-in on the command line, where a deployment asks, 2026-12-08
+
+**`--as` needs a token where the deployment says so.** Every command that
+names a person by `--as` or `--for` trusted whoever held the database's
+address to say who they were, so an agent with a shell could be anyone.
+`PALLAS_CLI_SIGN_IN=token` makes each such command need a token from the
+identity provider naming that person (compared without case): in
+`PALLAS_TOKEN`, or kept by `pallas login`. The default stays `as`, so a
+local database and the tests work as before. Why opt-in: Mike chose it
+(2026-12-08) to close the loophole on real deployments without breaking
+local work. Commands that name no one (`init-db`, the worker, `derive`)
+are the platform's and are unchanged.
+
+**Whose token.** `OidcVerifier.cli_token` reads a token issued to an agent
+client, or carrying `act`, exactly as the tool interface does: the agent
+acts for its person, is recorded on each entry, and is never a person in
+person. Any other token must be the person's own: made out to
+`PALLAS_OIDC_AUDIENCE`, or to a client in `PALLAS_OIDC_CLI_CLIENTS` and
+issued to that client (Pocket ID puts the asking client in `aud`). A
+client's own token is refused, and a token without the principal claim is
+looked up by userinfo as in 18. `pallas login` is `agent-login` with the
+sign-in client (`PALLAS_CLI_CLIENT`) and its own file,
+`~/.config/pallas/cli-token.json`.
+
+**In person means recently.** Approving, publishing, granting, bootstrap,
+setting the tiers, deciding, and committing or declining an adoption,
+an entity change or an exception decision (`clisignin.IN_PERSON`, DESIGN
+7.3) need the person's own token with an `auth_time` within 15 minutes, as
+the web view does. A token with no `auth_time` is refused for these. A
+renewed token keeps the sign-in's `auth_time` where the provider sends it.
+A device-code sign-in may reuse the browser's session at the provider, so
+"recent" is the provider's last sign-in, not the command's.
+
+**What it does not do.** Whoever holds the database's address can still
+write to the database directly; that address stays an administrator's
+secret and is never given to an agent.
+

@@ -20,6 +20,13 @@ x-oidc: &oidc
   PALLAS_OIDC_AUDIENCE: ${PALLAS_OIDC_AUDIENCE:?set PALLAS_OIDC_AUDIENCE, what agents' tokens are issued for}
   PALLAS_OIDC_PRINCIPAL_CLAIM: ${PALLAS_OIDC_PRINCIPAL_CLAIM:-email}
   PALLAS_MCP_URL: ${PALLAS_MCP_URL:-http://localhost:8000/mcp}
+  # Clients registered for agents on people's own machines (pallas agent-login).
+  PALLAS_OIDC_AGENT_CLIENTS: ${PALLAS_OIDC_AGENT_CLIENTS:-}
+  # `token` to make every --as on the command line need a sign-in (STACK 20):
+  # run `pallas login` in the container first, with a client listed here.
+  PALLAS_CLI_SIGN_IN: ${PALLAS_CLI_SIGN_IN:-as}
+  PALLAS_OIDC_CLI_CLIENTS: ${PALLAS_OIDC_CLI_CLIENTS:-}
+  PALLAS_CLI_CLIENT: ${PALLAS_CLI_CLIENT:-}
 
 services:
   postgres:
@@ -95,8 +102,6 @@ services:
       - "${PALLAS_MCP_PORT:-8000}:8000"
     environment:
       <<: [*db, *oidc]
-      # Clients registered for agents on people's own machines (pallas agent-login).
-      PALLAS_OIDC_AGENT_CLIENTS: ${PALLAS_OIDC_AGENT_CLIENTS:-}
     volumes:
       - models:/cache/fastembed
 
