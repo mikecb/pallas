@@ -18,6 +18,7 @@ from typing import Any, cast
 
 from . import authority, scoping
 from .authority import AUDIT, DECIDED_BY_GOVERNANCE, GOVERNANCE
+from .links import approval_link
 from .mixin import Mixin
 from .model import Op, PallasError, Principal
 from .scoping import RESULT
@@ -191,6 +192,7 @@ class EntitiesMixin(Mixin):
             result = {
                 "entity_change_id": cid,
                 "commit": f"pallas commit-entity-change {cid} --as <a person in governance>",
+                "link": approval_link("entity_change", cid),
                 **draft,
             }
             entry = tx.append(

@@ -13,6 +13,7 @@ from typing import Any
 from . import authority, documents
 from .authority import DECIDED_BY_GOVERNANCE, GOVERNANCE
 from .catalog import slug
+from .links import approval_link
 from .mixin import Mixin
 from .model import Op, PallasError, Principal
 from .store import Reader, Transaction, new_id
@@ -664,6 +665,7 @@ class DocumentsMixin(Mixin):
             result = {
                 "approval_id": aid,
                 "commit": f"pallas approve {aid} --as {doc['approver']}",
+                "link": approval_link("approval", aid),
                 **approval,
             }
             entry = tx.append(

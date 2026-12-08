@@ -38,9 +38,12 @@ Differences from the catalogue below, as built:
 - `propose_document_change` takes the whole Markdown of the new draft, and
   `new` to start a document. A new document is decided by the governance
   function, since it has no owner until it exists.
-- `draft_document_approval` returns the command a person types to commit,
-  `pallas approve`. With the web view running, the approver finds it under
-  Approvals; the tool does not yet return that link.
+- Every draft a person commits (`draft_document_approval`,
+  `draft_entity_change`, `draft_source_adoption`, `draft_exception_decision`)
+  returns `link`, the web view's Approvals page at that draft's card
+  (`PALLAS_PUBLIC_URL`, STACK 21), beside `commit`, the command for local
+  use. `list_my_actions` gives the same link for each approval waiting. Hand
+  the person the link.
 - `draft_entity_change` shows each fact before and after, the systems the
   entity operates, every scoping rule that reads a changed fact, and each
   rule's answer for each of those systems that would change. It does not

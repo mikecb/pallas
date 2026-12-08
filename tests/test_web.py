@@ -140,6 +140,20 @@ def test_the_approver_sees_exactly_what_will_be_published_and_approves_it(browse
     assert entry.principal == "anton"
 
 
+def test_a_draft_links_to_its_card_on_the_approvals_page(browser, drafted, monkeypatch):
+    monkeypatch.setenv("PALLAS_PUBLIC_URL", "https://pallas.example.test/")
+    a = drafted.draft_document_approval(
+        agent("anton"), DOC, rationale="r", idempotency_key="linked"
+    )
+    link = f"https://pallas.example.test/approvals#approval-{a['approval_id']}"
+    assert a["link"] == link
+    [waiting] = drafted.list_my_actions(agent("anton"))["approvals_to_commit"]
+    assert waiting["link"] == link
+    browser.sign_in("anton")
+    page = browser.client.get("/approvals").text
+    assert f'id="approval-{a["approval_id"]}"' in page
+
+
 def test_approving_needs_a_form_of_ours_and_a_sign_in_made_just_now(browser, drafted):
     aid = approval(drafted)
     browser.sign_in("anton")

@@ -22,6 +22,7 @@ from .impactsvc import ImpactMixin
 from .importsvc import ImportMixin
 from .ingestsvc import IngestMixin
 from .jobs import PLATFORM, JobsMixin
+from .links import approval_link
 from .model import Op, PallasError, Principal
 from .notify import NotifyMixin
 from .resultsvc import ResultsMixin
@@ -175,6 +176,7 @@ class Service(
                 "document_id": a["document_id"],
                 "effective_from": a["effective_from"],
                 "commit": f"pallas approve {a['id']} --as {principal.id}",
+                "link": approval_link("approval", a["id"]),
             }
             for a in self.list_approvals(principal)
         ]

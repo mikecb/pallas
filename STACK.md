@@ -1343,3 +1343,16 @@ A device-code sign-in may reuse the browser's session at the provider, so
 write to the database directly; that address stays an administrator's
 secret and is never given to an agent.
 
+## 21. Every draft links to where it is committed, 2026-12-08
+
+**A link, not a command.** A draft a person commits (a document approval,
+an entity change, a source adoption, an exception decision) returned the
+command to type, `pallas approve ... --as ...`, which needs a shell and the
+database. Each now also returns `link`: `PALLAS_PUBLIC_URL/approvals#<kind>-<id>`,
+the web view's Approvals page scrolled to that draft's card, which carries
+the matching `id`. `list_my_actions` gives it for each approval waiting.
+The person opens it, signs in again if the sign-in is older than 15
+minutes, and commits. `commit` stays, for local use. The link is built from
+configuration, never from the request, so a caller cannot point it
+elsewhere (`links.py`).
+

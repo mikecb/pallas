@@ -20,6 +20,7 @@ from typing import Any
 from . import authority
 from .authority import AUDIT, DECIDED_BY_GOVERNANCE, GOVERNANCE
 from .jobs import PLATFORM
+from .links import approval_link
 from .mixin import Mixin
 from .model import Op, PallasError, Principal
 from .store import Reader, new_id
@@ -310,6 +311,7 @@ class ExceptionsMixin(Mixin):
             result = {
                 "decision_id": did,
                 "commit": f"pallas commit-exception-decision {did} --as <{exc['decides']}>",
+                "link": approval_link("exception_decision", did),
                 **draft,
             }
             entry = tx.append(
