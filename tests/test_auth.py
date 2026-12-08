@@ -290,6 +290,38 @@ def test_an_oversized_or_plain_http_answer_is_refused(monkeypatch):
         auth.fetch_json("http://id.example.test/keys")
 
 
+def test_userinfo_is_asked_with_the_token_as_bearer_and_its_answer_is_bounded(monkeypatch):
+    import io
+
+    from pallas import auth
+
+    class Body(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    sent = []
+
+    def urlopen(request, timeout):
+        sent.append(request)
+        return Body(b'{"sub": "u-1", "email": "gia"}')
+
+    monkeypatch.setattr(auth.httpsafe, "urlopen", urlopen)
+    url = "https://id.example.test/userinfo"
+    assert auth.fetch_userinfo(url, "tok") == {"sub": "u-1", "email": "gia"}
+    assert sent[0].full_url == url and sent[0].get_method() == "GET"
+    assert sent[0].get_header("Authorization") == "Bearer tok"
+    monkeypatch.setattr(
+        auth.httpsafe, "urlopen", lambda *a, **k: Body(b"{" + b" " * auth.MAX_DOCUMENT + b"}")
+    )
+    with pytest.raises(AuthError, match="too large"):
+        auth.fetch_userinfo(url, "tok")
+    with pytest.raises(AuthError, match="not https"):
+        auth.fetch_userinfo("http://id.example.test/userinfo", "tok")
+
+
 # --- services reading feeds, and Pallas reading Nomos ------------------------------------
 
 

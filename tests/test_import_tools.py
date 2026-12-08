@@ -200,7 +200,7 @@ def test_a_download_is_whole_or_refused(monkeypatch):
         fetching.download("https://example.org/x.json")
 
 
-# --- importing on its own, and queuing mapping (STACK 18) ----------------------------
+# --- importing on its own, and queuing mapping (STACK 19) ----------------------------
 
 
 def importing_on_its_own(service, who="gia", **kw):

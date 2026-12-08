@@ -8,9 +8,9 @@ import stat
 import pytest
 
 from pallas import agentlogin
-from pallas.auth import AuthError, McpTokenVerifier, OidcSettings
+from pallas.auth import AuthError, McpTokenVerifier, OidcSettings, OidcVerifier
 from pallas.model import Principal
-from tests.idp import ISSUER, Idp, verifier
+from tests.idp import ISSUER, Idp, settings, verifier
 
 
 @pytest.fixture(scope="module")
@@ -77,6 +77,91 @@ def test_the_act_claim_names_the_agent_where_a_provider_sends_one(idp):
     assert (who, agent) == ("dana", None)
     _, who, agent = v.agent_token(idp.token(email="dana", azp="managed"))
     assert agent == "managed"
+
+
+def pocket_id(idp, **claims) -> str:
+    """What Pocket ID issues to an agent client: an access token naming the
+    person only by `sub`, with no email; its userinfo endpoint has that."""
+    return laptop(idp, **({"email": None, "email_verified": None, "jti": None} | claims))
+
+
+def test_a_token_without_the_email_is_read_by_the_providers_userinfo(idp):
+    v = verifier(idp, agent_clients=("claude-laptop",))
+    token = pocket_id(idp, jti="userinfo-1")
+    idp.people[token] = {"sub": "u-dana", "email": "dana", "email_verified": True}
+    asked = len(idp.asked)
+    claims, who, agent = v.agent_token(token)
+    assert (who, agent) == ("dana", "claude-laptop") and "email" not in claims
+    # Asked once for the token, then remembered until it expires.
+    for _ in range(3):
+        assert v.agent_token(token)[1] == "dana"
+    assert idp.asked[asked:] == [token]
+    # Kept by a hash of the token, never the token itself.
+    assert token not in repr(v._who)
+    # A token carrying the email is read as it always was: no call.
+    asked = len(idp.asked)
+    assert v.agent_token(laptop(idp))[1] == "dana"
+    assert len(idp.asked) == asked
+
+
+def test_userinfo_must_be_for_the_tokens_own_subject_and_verified(idp):
+    v = verifier(idp, agent_clients=("claude-laptop",))
+    other = pocket_id(idp, jti="userinfo-2")
+    idp.people[other] = {"sub": "u-gia", "email": "gia", "email_verified": True}
+    with pytest.raises(AuthError, match="for someone else"):
+        v.agent_token(other)
+    unverified = pocket_id(idp, jti="userinfo-3")
+    idp.people[unverified] = {"sub": "u-dana", "email": "dana", "email_verified": False}
+    with pytest.raises(AuthError, match="not verified"):
+        v.agent_token(unverified)
+    nameless = pocket_id(idp, jti="userinfo-4")
+    idp.people[nameless] = {"sub": "u-dana"}
+    with pytest.raises(AuthError, match="no email claim"):
+        v.agent_token(nameless)
+    servicey = pocket_id(idp, jti="userinfo-5")
+    idp.people[servicey] = {"sub": "u-dana", "email": "client:nomos"}
+    with pytest.raises(AuthError, match="cannot name a service client"):
+        v.agent_token(servicey)
+    # Refused by the endpoint: said by its status alone, and not remembered.
+    unknown = pocket_id(idp, jti="userinfo-6")
+    with pytest.raises(AuthError, match=r"refused the token \(HTTP 401\)") as e:
+        v.agent_token(unknown)
+    assert unknown not in str(e.value)
+    idp.people[unknown] = {"sub": "u-dana", "email": "dana"}
+    assert v.agent_token(unknown)[1] == "dana"
+
+
+def test_userinfo_that_cannot_be_reached_refuses_the_token(idp):
+    def down(url, token):
+        raise OSError(f"connection refused while sending {token}")
+
+    v = OidcVerifier(settings(agent_clients=("claude-laptop",)), fetch=idp.fetch, userinfo=down)
+    token = pocket_id(idp, jti="userinfo-7")
+    with pytest.raises(AuthError, match=r"could not be asked \(OSError\)") as e:
+        v.agent_token(token)
+    assert token not in str(e.value)
+
+
+def test_a_clients_own_token_is_refused_before_userinfo_is_asked(idp):
+    v = verifier(idp, agent_clients=("claude-laptop",))
+    asked = len(idp.asked)
+    service = idp.service_token("claude-laptop")
+    idp.people[service] = {"sub": "client-claude-laptop", "email": "dana"}
+    with pytest.raises(AuthError, match="does not act for a person"):
+        v.agent_token(service)
+    with pytest.raises(AuthError, match="does not act for a person"):
+        v.agent_token(pocket_id(idp, sub="claude-laptop"))
+    assert len(idp.asked) == asked
+    assert asyncio.run(McpTokenVerifier(v).verify_token(service)) is None
+
+
+def test_the_tool_interface_takes_a_pocket_id_token_by_userinfo(idp):
+    check = McpTokenVerifier(verifier(idp, agent_clients=("claude-laptop",)))
+    token = pocket_id(idp, jti="userinfo-8")
+    idp.people[token] = {"sub": "u-dana", "email": "dana", "email_verified": True}
+    access = asyncio.run(check.verify_token(token))
+    assert access.subject == "dana" and access.client_id == "claude-laptop"
+    assert asyncio.run(check.verify_token(pocket_id(idp, jti="userinfo-9"))) is None
 
 
 def test_the_tool_interface_records_the_agent_on_each_entry(idp, store):

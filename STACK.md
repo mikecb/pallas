@@ -1256,9 +1256,34 @@ in (the source id, version, and requirements added, changed and removed)
 and writes nothing.
 
 Queuing Mapping jobs from the tool interface, and importing on its own,
-came next (section 18).
+came next (section 19).
 
-## 18. Importing on its own, and queuing mapping by the tool interface, 2026-12-08
+## 18. Who an agent's token is for, from the provider's userinfo, 2026-12-08
+
+**An access token without the principal claim is looked up.** Pocket ID
+never puts `email` in an access token: what an agent client gets by the
+device grant names the person by `sub` alone, so every request on the tool
+interface was refused. Where a token on the tool interface, verified as
+before, lacks the principal claim (`PALLAS_OIDC_PRINCIPAL_CLAIM`, `email` by
+default), Pallas asks the provider's userinfo endpoint (OpenID Connect Core
+5.3, named `userinfo_endpoint` in its published configuration, https only)
+with that token as the bearer. The answer is taken only if its `sub` is the
+token's own; the principal claim and `email_verified` come from it, held to
+the same rules as a token's (`email_verified` false is refused). A client's
+own token is refused before anything is asked, and `client:` names and the
+agent recorded are as in 16. A token that carries the claim is read as
+before, with no call. Why: userinfo is the standard way to learn who an
+access token is for, so any provider still does; requiring `email` in the
+token would have ruled out the provider in use.
+
+**Asked once a token.** The answer is kept, by a SHA-256 hash of the token
+and never the token, until the token expires, for at most 1024 tokens at a
+time; a refusal is not kept. A failed or refused call refuses the request
+with the endpoint's status or the kind of failure, never the token. The web
+view's sign-in, whose ID token carries the email, and the feeds are
+unchanged.
+
+## 19. Importing on its own, and queuing mapping by the tool interface, 2026-12-08
 
 **A watch can be set to import** (`set_watch_import`, `pallas
 watch-import`): the governance function names the licence terms, and

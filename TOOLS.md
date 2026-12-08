@@ -23,7 +23,7 @@ phase 2, `list_entities`, `propose_entity_link`, `draft_entity_change`,
 `propose_scoping_rule`, `propose_scoping_decision`, `draft_source_adoption`,
 `list_expected_controls`, `explain_expected_control` and `what_if`; and, for the
 governance function, `import_source`, `import_crosswalk` and `seed_controls`
-(STACK 17), and `set_watch_import` and `queue_mapping` (STACK 18). They are served on stdio by `pallas serve`,
+(STACK 17), and `set_watch_import` and `queue_mapping` (STACK 19). They are served on stdio by `pallas serve`,
 acting for the person named in `PALLAS_PRINCIPAL`, and over HTTP by `pallas
 serve --http` to anyone carrying a token from the company's identity
 provider. A token issued to a client registered for agents

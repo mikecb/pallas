@@ -694,7 +694,8 @@ claude mcp add-json pallas --scope user \
 the sign-in lasts as long as the provider's refresh token. Each entry the
 agent writes records you as its principal and the agent client as the
 agent. What only a person may do (approving, adopting, committing) still
-waits for you in the web view.
+waits for you in the web view. A provider whose access tokens do not carry
+your email, as Pocket ID's do not, is asked for it at its userinfo endpoint.
 
 For development, the repository's `.mcp.json` starts the server on stdio
 against a local database instead. Say who the agent acts for:
