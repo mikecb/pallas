@@ -17,6 +17,10 @@ class Idp:
         self.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         self.kid = "key-1"
         self.fetched: list[str] = []
+        # The userinfo endpoint: who each access token is for, by the token,
+        # and every token it was asked with.
+        self.people: dict[str, dict] = {}
+        self.asked: list[str] = []
 
     def jwk(self, key=None, kid=None) -> dict:
         public = (key or self.key).public_key()
@@ -34,10 +38,23 @@ class Idp:
                 "jwks_uri": f"{ISSUER}/keys",
                 "authorization_endpoint": f"{ISSUER}/authorize",
                 "token_endpoint": f"{ISSUER}/token",
+                "userinfo_endpoint": f"{ISSUER}/userinfo",
             }
         if url == f"{ISSUER}/keys":
             return {"keys": [self.jwk()]}
         raise OSError(f"unexpected fetch of {url}")
+
+    def userinfo(self, url: str, token: str) -> dict:
+        """OpenID Connect userinfo: what the provider says of the person an
+        access token is for. A token it does not know is refused (401)."""
+        import io
+        import urllib.error
+
+        assert url == f"{ISSUER}/userinfo"
+        self.asked.append(token)
+        if token not in self.people:
+            raise urllib.error.HTTPError(url, 401, "Unauthorized", {}, io.BytesIO())  # type: ignore[arg-type]
+        return self.people[token]
 
     def token(self, key=None, alg="RS256", kid="default", **claims) -> str:
         now = int(time.time())
@@ -90,4 +107,4 @@ def settings(**kw) -> OidcSettings:
 
 
 def verifier(idp: Idp, **kw) -> OidcVerifier:
-    return OidcVerifier(settings(**kw), fetch=idp.fetch)
+    return OidcVerifier(settings(**kw), fetch=idp.fetch, userinfo=idp.userinfo)
