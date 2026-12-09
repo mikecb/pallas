@@ -1436,3 +1436,27 @@ person chose to trust the result. A different model, or an old result,
 sends the role back to proposals without anyone acting, since a model
 change is exactly when judgement may move. `list_eval_standing` reads
 where each role stands and why (`evalbar.py`).
+
+## 26. Enhancements mapped at seeding, and no mapping asked for twice, 2026-12-09
+
+**Enhancements.** Seeding made one common control per top-level control and
+left its enhancements (800-53's AC-2(1) of AC-2, 714 of them in 5.2.0)
+unmapped, for the Mapping agent: some 140 jobs to learn what the publisher's
+own structure already says. Seeding now maps each enhancement to the common
+control seeded from its base, `superset_of`: it builds on the base and asks
+for more, so what it adds is reported as a gap until a sub-control covers
+it. The origin is `seed`, as for the base. An enhancement whose base control
+is already active is left for the owner (`enhancements_left_for_owner`),
+since a mapping there could change what a system is expected to meet
+(DESIGN 7.3). Withdrawn enhancements are left out. Seeding again maps the
+enhancements of a source seeded before this, and adds nothing more after.
+An adopted enhancement is a path of its own to the base control's
+sub-controls: narrowing the base's mapping to some sub-controls leaves the
+enhancement's wide until it is narrowed too, and `explain_expected_control`
+lists it among the paths.
+
+**No mapping asked for twice.** Since #43 a batch that ended unmapped
+is queued afresh. A requirement whose mapping the agent had proposed, and a
+person had not yet decided, counted as unmapped too, so asking again had the
+agent propose it a second time. `queue_mapping` now leaves out requirements
+with an open mapping proposal, as it leaves out those waiting in a job.

@@ -114,7 +114,7 @@ def test_an_agent_maps_a_requirement_from_candidates(servers):
     )
     assert result["outcome"] == "applied" and result["ledger_ref"]
     refs = [m["ref"] for m in tool(s, "get_control", control_id="cc_ac-1")["mappings"]]
-    assert refs == ["AC-1", "ID.AM-01"]
+    assert refs == ["AC-1", "AC-1(1)", "ID.AM-01"]
     again = tool(s, "find_mapping_candidates", requirement_id=B1)
     assert [m["common_control_id"] for m in again["already_mapped"]] == ["cc_ac-1"]
     refused(
@@ -386,7 +386,7 @@ def test_every_write_can_be_tried_first_and_a_dry_run_keeps_nothing(service, ser
     assert tried["outcome"] == "applied" and tried["dry_run"] and not tried["written"]
     assert len(service.store.entries()) == before
     refs = [m["ref"] for m in tool(s, "get_control", control_id="cc_ac-1")["mappings"]]
-    assert refs == ["AC-1"]
+    assert refs == ["AC-1", "AC-1(1)"]
     # The same key afterwards is a first call, not a replay of the dry run.
     done = tool(s, "propose_mapping", **args)
     assert done["outcome"] == "applied" and "dry_run" not in done

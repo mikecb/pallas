@@ -302,6 +302,13 @@ class JobsMixin(Mixin):
                 raise PallasError("not_found", f"no source {source_id}")
             reqs = dict(r.list("requirement", where={"source_id": source_id}))
             mapped = {m["from"].get("requirement_id") for _, m in r.list("mapping")}
+            # A mapping already proposed waits for a person; asking the agent
+            # again would only propose it twice.
+            mapped |= {
+                p["change"]["mapping"]["from"].get("requirement_id")
+                for _, p in r.list("proposal", where={"state": "open"})
+                if p["change"]["type"] == "set_mapping"
+            }
             jobs = [j for _, j in r.list("job") if j["role"] == "mapping"]
             waiting = {
                 i
