@@ -473,6 +473,12 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="keep the score in PALLAS_DATABASE_URL, where it decides auto-apply (STACK 25)",
     )
+    p.add_argument(
+        "--record-from",
+        type=Path,
+        help="record a run saved earlier (the JSON this command printed) instead of running "
+        "one: for a run made where an agent can sign in, kept where Pallas runs; needs --model",
+    )
     p.add_argument("--as", dest="as_", help="with --record: who records it, in governance")
 
     command("index", "bring the search index up to date")
@@ -522,6 +528,8 @@ def _runner(args, service):
 def _eval(args) -> None:
     from . import evals
 
+    if args.record_from:
+        return _record_saved(args)
     dsn = os.environ.get("PALLAS_EVAL_DATABASE_URL")
     if not dsn:
         sys.exit("Set PALLAS_EVAL_DATABASE_URL to a database whose name ends in _eval.")
@@ -568,19 +576,43 @@ def _eval(args) -> None:
     if args.record:
         from . import evalbar
 
-        model = args.model or evalbar.current_model()
         assert keep_in is not None  # checked above
-        service = Service(Store(keep_in))
-        _show(
-            service.record_eval(
-                _person(args),
-                args.what,
-                model,
-                summary,
-                rationale=f"pallas eval {args.what}, {summary['runs']} runs",
-                idempotency_key=f"cli:eval:{args.what}:{model}:{os.urandom(6).hex()}",
-            )
+        _record(args, keep_in, args.model or evalbar.current_model(), summary)
+
+
+def _record(args, dsn: str, model: str, summary: dict) -> None:
+    service = Service(Store(dsn))
+    _show(
+        service.record_eval(
+            _person(args),
+            args.what,
+            model,
+            summary,
+            rationale=f"pallas eval {args.what}, {summary['runs']} runs",
+            idempotency_key=f"cli:eval:{args.what}:{model}:{os.urandom(6).hex()}",
         )
+    )
+
+
+def _record_saved(args) -> None:
+    """Record a run made earlier, perhaps on another machine: the score is
+    worked out again from its runs, never taken from the file's summary,
+    and every run must be one of the role's own scenarios."""
+    from . import evals
+
+    keep_in = os.environ.get("PALLAS_DATABASE_URL")
+    if not (args.as_ and keep_in and args.model) or args.what not in evals.ROLES:
+        sys.exit("--record-from needs a role, --as, --model and PALLAS_DATABASE_URL.")
+    try:
+        results = json.loads(args.record_from.read_text())["results"]
+    except (OSError, ValueError, KeyError, TypeError):
+        sys.exit(f"{args.record_from} is not the output of `pallas eval {args.what}`.")
+    known = {s["file"] for s in evals.load_scenarios(args.what)}
+    if not results or not isinstance(results, list):
+        sys.exit("The file holds no runs.")
+    if stray := {str(r.get("scenario")) for r in results} - known:
+        sys.exit(f"Not {args.what} scenarios: {', '.join(sorted(stray))}")
+    _record(args, keep_in, args.model, evals.summarize(results))
 
 
 def _sign_in(args) -> None:

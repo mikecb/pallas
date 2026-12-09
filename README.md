@@ -549,6 +549,14 @@ PALLAS_DATABASE_URL=... uv run pallas eval mapping --repeat 3 --backend claude-a
     --model claude-opus-5-5 --record --as alice
 ```
 
+A run made on another machine is recorded from the JSON it printed, without
+running it again:
+
+```sh
+PALLAS_DATABASE_URL=... uv run pallas eval mapping --record-from mapping.json \
+    --model claude-opus-5-5 --as alice
+```
+
 `list_eval_standing` says where each role stands, and why.
 
 ## Sign-in, the tools over HTTP, and the web view
