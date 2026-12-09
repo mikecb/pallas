@@ -27,6 +27,7 @@ from .jobs import PLATFORM, JobsMixin
 from .links import approval_link
 from .model import Op, PallasError, Principal
 from .notify import NotifyMixin
+from .proposalsvc import ProposalsMixin, group_of
 from .resultsvc import ResultsMixin
 from .scopingsvc import ScopingMixin
 from .store import Reader, Store
@@ -56,6 +57,7 @@ class Service(
     AuditAgentMixin,
     ConformanceMixin,
     ImportMixin,
+    ProposalsMixin,
 ):
     def __init__(self, store: Store, embedder: Embedder | None = None):
         self.store = store
@@ -169,6 +171,7 @@ class Service(
             {
                 "proposal_id": p["id"],
                 "summary": p["summary"],
+                "group": group_of(p["change"]["type"]),
                 "proposed_by": p["proposed_by"],
                 "confidence": p["confidence"],
             }

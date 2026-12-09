@@ -5,6 +5,7 @@ import base64
 import io
 import json
 import time
+import urllib.parse
 import zipfile
 from urllib.parse import parse_qs, urlparse
 
@@ -16,6 +17,7 @@ from pallas.web import create_app
 from tests.conftest import agent, person
 from tests.idp import ISSUER, Idp, settings, verifier
 from tests.test_docsvc import DOC, PEOPLE, V1, redraft, start
+from tests.test_expected import estate  # noqa: F401  (a fixture)
 from tests.test_scoping import catalog  # noqa: F401  (a fixture)
 
 
@@ -607,3 +609,195 @@ def test_a_drafted_role_grant_and_tier_wording_are_committed_in_person(browser, 
     assert done.status_code == 303 and "tier_1" in done.headers["location"]
     assert drafted.list_criticality_tiers()["confirmed"] is True
     assert "Nothing is waiting for you" in browser.client.get("/approvals").text
+
+
+# --- proposals (STACK 27) ----------------------------------------------------------------
+
+
+@pytest.fixture
+def proposed(estate):  # noqa: F811
+    """Source A adopted, applying where there is cardholder data. Waiting on
+    governance (gia): a mapping agent's job's mapping of AC-1 to the inactive
+    cc_ac-2, and a change to the scoping rule. Waiting on dana, who owns
+    cc_ac-1: a mapping of AC-2 to it."""
+    from tests.test_controls import AC1, AC2, A, adopt
+
+    service = estate
+    adopt(service, A)
+    context = {"source": {"id": A, "name": "Example Catalog", "version": "1.0"}, "item_ids": [AC1]}
+    job = service.create_job(person("gia"), "mapping", "Map these.", context, "job1")["job_id"]
+    service.start_job(job)
+    m = service.propose_mapping(
+        service.principal_for_job(job),
+        requirement_id=AC1,
+        common_control_id="cc_ac-2",
+        relationship="intersects_with",
+        confidence=0.7,
+        rationale="Both limit <b>who</b> holds an account.",
+        idempotency_key="pm1",
+    )
+    d = service.propose_mapping(
+        agent("mapper"),
+        requirement_id=AC2,
+        common_control_id="cc_ac-1",
+        relationship="subset_of",
+        rationale="Reviewing accounts limits access.",
+        idempotency_key="pm2",
+    )
+    [standing] = service.list_scoping_rules()
+    s = service.propose_scoping_rule(
+        agent("gia"),
+        rule_id=standing["rule_id"],
+        condition={"attr": "system.customer_facing", "is": True},
+        rationale="What customers reach is what the source is about.",
+        idempotency_key="ps1",
+    )
+    assert m["outcome"] == d["outcome"] == s["outcome"] == "proposed"
+    service.ids = {"job": job, "map": m["proposal_id"], "dana": d["proposal_id"]}
+    service.ids |= {"rule": s["proposal_id"]}
+    return service
+
+
+def state(service, pid):
+    return service.get_proposal(pid)["state"]
+
+
+def test_a_mapping_proposal_shows_what_is_needed_to_decide_it(proposed, idp):
+    b = Browser(proposed, idp)
+    b.sign_in("gia")
+    home = b.client.get("/").text
+    assert 'href="/proposals"' in home and "2 waiting" in home
+    assert '<a href="/proposals?kind=mapping">1 in mappings</a>' in home
+    assert "through the tool interface</p>" not in home.split("Proposals to decide")[1][:300]
+
+    page = b.client.get("/proposals").text
+    card = page.split(f'id="proposal-{proposed.ids["map"]}"')[1].split('<div class="card"')[0]
+    # The requirement, in the publisher's words, and the control.
+    assert "Example Catalog 1.0 AC-1" in card and "Account Management" in card
+    assert "Require approval by" in card and "Accounts include individual and shared" in card
+    assert "Least Privilege" in card and "Allow only the access a task needs." in card
+    assert "Not active" in card
+    # The relationship in plain words, the agent's confidence and reasons, and its job.
+    assert "Intersects with</strong>: they overlap; neither covers the other" in card
+    assert "Confidence 70%" in card
+    assert "Both limit &lt;b&gt;who&lt;/b&gt; holds an account." in card and "<b>who" not in card
+    assert f"mapping job {proposed.ids['job']} on Example Catalog 1.0" in card
+    assert "It has not reported yet." in card and "(1 item in it; running)" in card
+    # What is already mapped from it, and what accepting would do.
+    assert "Equal to Account Management" in card and "seeded from this requirement" in card
+    assert "cc_ac-2 is not active, so nothing is expected through it" in card
+    # The owner's proposal is not shown to governance.
+    assert proposed.ids["dana"] not in page
+
+
+def test_a_scoping_rule_proposal_shows_its_effect_on_systems(proposed, idp):
+    b = Browser(proposed, idp)
+    b.sign_in("gia")
+    page = b.client.get("/proposals?kind=scoping").text
+    assert proposed.ids["map"] not in page  # filtered to scoping
+    assert "Change a scoping rule for Example Catalog" in page
+    assert "applies where <strong>system.customer_facing is true</strong>" in page
+    assert "Now it applies where system.data_kinds includes cardholder" in page
+    assert "Example Catalog 1.0 is adopted." in page
+    assert "1 in scope, 1 out of scope, 1 unknown" in page
+    # Payments stops being in scope and loses its control; Lab comes in.
+    assert "2 systems change" in page
+    pay = page.split("<li>Payments")[1].split("</li>")[0]
+    assert '<span class="removed">1 lost</span>' in pay and "in scope" in pay and "unknown" in pay
+    lab = page.split("<li>Lab")[1].split("</li>")[0]
+    assert '<span class="added">1 gained</span>' in lab
+
+
+def test_a_proposal_is_accepted_or_rejected_from_the_page(proposed, idp):
+    b = Browser(proposed, idp)
+    b.sign_in("gia")
+    done = b.post(f"/proposals/{proposed.ids['map']}", decision="accept", rationale="")
+    assert done.status_code == 303 and done.headers["location"].startswith("/proposals?done=")
+    assert "Accepted" in done.headers["location"]
+    assert state(proposed, proposed.ids["map"]) == "accepted"
+    assert proposed.get_proposal(proposed.ids["map"])["decision_rationale"] == (
+        "Accepted in the web view"
+    )
+    assert any(m["ref"] == "AC-1" for m in proposed.get_control("cc_ac-2")["mappings"])
+
+    back = "/proposals?kind=scoping"
+    done = b.post(
+        f"/proposals/{proposed.ids['rule']}", decision="reject", rationale="Not yet", back=back
+    )
+    assert done.headers["location"].startswith("/proposals?kind=scoping&done=Rejected")
+    p = proposed.get_proposal(proposed.ids["rule"])
+    assert (p["state"], p["decision_rationale"], p["decided_by"]) == ("rejected", "Not yet", "gia")
+    assert "Nothing is waiting for you to decide" in b.client.get("/proposals").text
+
+
+def test_several_proposals_are_decided_at_once(proposed, idp):
+    b = Browser(proposed, idp)
+    b.sign_in("gia")
+    nothing = b.post("/proposals", decision="accept")
+    assert "Nothing was ticked" in urllib.parse.unquote(nothing.headers["location"])
+    done = b.client.post(
+        "/proposals",
+        data={
+            "csrf": b.csrf(),
+            "decision": "accept",
+            "ids": [proposed.ids["map"], proposed.ids["rule"]],
+            "rationale": "Checked",
+        },
+    )
+    assert done.status_code == 303 and "Accepted%202%20proposals" in done.headers["location"]
+    for key in ("map", "rule"):
+        assert proposed.get_proposal(proposed.ids[key])["decision_rationale"] == "Checked"
+
+    # All shown, for the owner: one is decided already, and says so.
+    b.sign_in("dana")
+    proposed.decide_proposal(agent("dana"), proposed.ids["dana"], "reject", "No", "d-x")
+    done = b.client.post(
+        "/proposals",
+        data={"csrf": b.csrf(), "decision": "accept_all", "shown": [proposed.ids["dana"]]},
+    )
+    where = urllib.parse.unquote(done.headers["location"])
+    assert "Accepted 0 proposals" in where and "already rejected" in where
+    assert state(proposed, proposed.ids["dana"]) == "rejected"
+
+
+def test_deciding_needs_a_form_of_ours_and_a_say_in_it(proposed, idp):
+    b = Browser(proposed, idp)
+    b.sign_in("gia")
+    forged = b.client.post(
+        f"/proposals/{proposed.ids['map']}", data={"csrf": "guess", "decision": "accept"}
+    )
+    assert forged.status_code == 403 and state(proposed, proposed.ids["map"]) == "open"
+    forged = b.client.post("/proposals", data={"decision": "accept", "ids": proposed.ids["map"]})
+    assert forged.status_code == 403 and state(proposed, proposed.ids["map"]) == "open"
+
+    # Dana sees only what she decides, and cannot decide governance's.
+    b.sign_in("dana")
+    page = b.client.get("/proposals").text
+    assert proposed.ids["dana"] in page and proposed.ids["map"] not in page
+    assert proposed.ids["rule"] not in page
+    refused = b.post(f"/proposals/{proposed.ids['map']}", decision="accept")
+    assert refused.status_code == 400 and "governance function to decide" in refused.text
+    assert state(proposed, proposed.ids["map"]) == "open"
+    # A sign-in older than the approvals' window still decides: this is not human-only.
+    b.now += web.FRESH_SECONDS + 1
+    assert b.post(f"/proposals/{proposed.ids['dana']}", decision="accept").status_code == 303
+    assert state(proposed, proposed.ids["dana"]) == "accepted"
+
+
+def test_a_proposal_decided_elsewhere_is_reported_not_decided_again(proposed, idp):
+    b = Browser(proposed, idp)
+    b.sign_in("gia")
+    proposed.decide_proposal(agent("gia"), proposed.ids["map"], "accept", "By my agent", "k")
+    late = b.post(f"/proposals/{proposed.ids['map']}", decision="reject")
+    where = urllib.parse.unquote(late.headers["location"])
+    assert (
+        late.status_code == 303 and "Nothing was changed" in where and "already accepted" in where
+    )
+    assert state(proposed, proposed.ids["map"]) == "accepted"
+    # Sent twice, the same decision is not an error.
+    b.post(f"/proposals/{proposed.ids['rule']}", decision="accept")
+    again = b.post(f"/proposals/{proposed.ids['rule']}", decision="accept")
+    assert "Accepted" in urllib.parse.unquote(again.headers["location"])
+    assert b.client.get("/proposals/nope").status_code == 405
+    missing = b.post("/proposals/prop_missing", decision="accept")
+    assert missing.status_code == 404
