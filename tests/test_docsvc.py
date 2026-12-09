@@ -510,7 +510,7 @@ def test_a_mapping_from_a_statement_always_waits_for_a_person(mapped):
     )
     assert p["outcome"] == "proposed" and "Access Policy is in force" in p["reason"]
     assert mapped.get_proposal(p["proposal_id"])["summary"] == f"Map {S1} to cc_ac-1 as subset of"
-    assert len(mapped.get_control("cc_ac-1")["mappings"]) == 1
+    assert len(mapped.get_control("cc_ac-1")["mappings"]) == 2  # AC-1 and its enhancement
     mapped.decide_proposal(agent("gia"), p["proposal_id"], "accept", "ok", "d")
     m = next(m for m in mapped.get_control("cc_ac-1")["mappings"] if "statement_id" in m)
     assert (m["ref"], m["source"], m["source_version"]) == ("[S-ACC-001]", "Access Policy", 1)

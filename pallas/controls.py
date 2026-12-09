@@ -201,7 +201,15 @@ class ControlsMixin(Mixin):
         One common control per top-level control of the source that has not
         been withdrawn, with a mapping saying the two are equal. All of them
         start inactive and unowned: they are reference until something that
-        binds the company maps to them. Seeding again adds only what is new."""
+        binds the company maps to them.
+
+        Each enhancement of a control (800-53's AC-2(1) of AC-2) is mapped to
+        the common control seeded from its base, as asking for more than the
+        base: the publisher's own structure says where it belongs, so no agent
+        is needed to find it. An enhancement whose base control is active is
+        left for its owner, since mapping it there could change what a system
+        is expected to meet. Seeding again adds only what is new, including
+        the enhancements' mappings for a source seeded before they were made."""
         rationale = self._text(rationale, "rationale")
         with self.store.transaction() as tx:
             self._require(tx, principal, GOVERNANCE)
@@ -255,7 +263,51 @@ class ControlsMixin(Mixin):
                         },
                     )
                 )
-            result = {"source_id": source_id, "common_controls_added": added}
+            seeded = {
+                rid: cid
+                for rid, cid in ((rid, f"cc_{slug(q['ref'])}") for rid, q in reqs.items())
+                if tx.get("common_control", cid) is not None
+                or any(op.kind == "common_control" and op.id == cid for op in ops)
+            }
+            mapped = {m["from"].get("requirement_id") for _, m in tx.list("mapping")}
+            enhancements = 0
+            left_for_owner = []
+            for rid, q in reqs.items():
+                if q["level"] != "control" or q["withdrawn"] or rid in mapped:
+                    continue
+                base = self._base_control(reqs, rid)
+                if base is None or base == rid or base not in seeded:
+                    continue
+                cid = seeded[base]
+                cc = tx.get("common_control", cid)
+                if cc is not None and cc["active"]:
+                    left_for_owner.append(rid)
+                    continue
+                enhancements += 1
+                ops.append(
+                    Op(
+                        op="put",
+                        kind="mapping",
+                        id=mapping_id(rid, cid),
+                        data={
+                            "from": {"requirement_id": rid},
+                            "common_control_id": cid,
+                            "relationship": "superset_of",
+                            "sub_control_ids": [],
+                            "origin": {"kind": "seed", "source_id": source_id},
+                            "via": [],
+                            "confidence": None,
+                            "rationale": f"An enhancement of {reqs[base]['ref']}: it builds on "
+                            "that control and asks for more.",
+                        },
+                    )
+                )
+            result = {
+                "source_id": source_id,
+                "common_controls_added": added,
+                "enhancements_mapped": enhancements,
+                "enhancements_left_for_owner": len(left_for_owner),
+            }
             if not ops:
                 return result | {"ledger_ref": []}
             entry = tx.append(
@@ -267,6 +319,16 @@ class ControlsMixin(Mixin):
                 idempotency_key=idempotency_key,
             )
         return result | {"ledger_ref": [entry.id]}
+
+    @staticmethod
+    def _base_control(reqs: dict[str, dict[str, Any]], rid: str) -> str | None:
+        """The top-level control a control or its enhancement belongs to:
+        the highest ancestor at the control level, below any group."""
+        base = None
+        at: str | None = rid
+        while at and at in reqs and reqs[at]["level"] == "control":
+            base, at = at, reqs[at]["parent_id"]
+        return base
 
     # --- changes, applied or proposed ----------------------------------------------
 

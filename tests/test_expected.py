@@ -212,6 +212,20 @@ def test_a_narrowed_mapping_reaches_the_sub_controls_it_names(estate):
     if p["outcome"] == "proposed":
         estate.decide_proposal(person("dana"), p["proposal_id"], "accept", "ok", "acc:narrow")
     assert estate.get_control("cc_ac-1")["mappings"][0]["id"] == mid
+    # The seed maps AC-1's enhancement to the same control: a path of its own,
+    # left wide unless it is narrowed as well.
+    assert estate.explain_expected_control("sys_pay", estate.any_sub)["expected"]
+    p = estate.propose_mapping(
+        agent("gia"),
+        requirement_id="req_example_1.0_ac-1.1",
+        common_control_id="cc_ac-1",
+        relationship="superset_of",
+        sub_control_ids=[estate.db_sub],
+        rationale="Only the database part",
+        idempotency_key="narrow-enh",
+    )
+    if p["outcome"] == "proposed":
+        estate.decide_proposal(person("dana"), p["proposal_id"], "accept", "ok", "acc:narrow-enh")
     # Named, so expected even though Payments holds no datastore.
     assert list(expected(estate, "sys_pay")) == [estate.db_sub]
     why = estate.explain_expected_control("sys_pay", estate.any_sub)
@@ -232,9 +246,9 @@ def test_every_path_is_kept_and_explained(estate):
     if p["outcome"] == "proposed":
         estate.decide_proposal(person("dana"), p["proposal_id"], "accept", "ok", "acc:m2")
     why = estate.explain_expected_control("sys_pay", estate.any_sub)
-    assert why["expected"] and why["paths"] == 2
+    assert why["expected"] and why["paths"] == 3
     refs = [x["requirement"]["ref"] for x in why["provenance"]]
-    assert refs == ["AC-1", "AC-2"]
+    assert refs == ["AC-1", "AC-1(1)", "AC-2"]  # AC-1(1) by the seed, as an enhancement
     first = why["provenance"][0]
     assert first["source"] == {"id": A, "name": "Example Catalog", "version": "1.0"}
     assert first["requirement"]["title"] == "Account Management"
@@ -353,12 +367,11 @@ def test_what_if_shows_gains_and_losses_and_writes_nothing(estate):
     assert out["totals"]["net_by_source"] == {"Example Catalog 1.0": 0}
     assert len(estate.store.entries()) == before
 
+    # Every path to it goes: the control's own requirement and its enhancement.
     only = estate.what_if(
         [
-            {
-                "type": "remove_mapping",
-                "mapping_id": estate.get_control("cc_ac-1")["mappings"][0]["id"],
-            }
+            {"type": "remove_mapping", "mapping_id": m["id"]}
+            for m in estate.get_control("cc_ac-1")["mappings"]
         ],
         systems=["sys_pay"],
     )

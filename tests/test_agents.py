@@ -111,6 +111,17 @@ def test_a_batch_that_ended_unmapped_is_queued_again_as_a_new_job(ready):
     assert ready.queue_mapping_jobs(agent("gia"), B)["jobs"] == []
 
 
+def test_a_requirement_whose_mapping_waits_for_a_person_is_not_queued_again(ready, monkeypatch):
+    # Below an evaluation bar, the agent's mappings are proposals, not applied.
+    monkeypatch.setenv("PALLAS_EVAL_BAR", "0.9")
+    [job_id] = ready.queue_mapping_jobs(agent("gia"), B)["jobs"]
+    run_job(ready, ScriptedRunner(ready, good_agent), job_id)
+    assert evals.agent_mappings(ready) == {}
+    assert len(ready.list_proposals(state="open")) == 3
+    # Proposed already, so asking again would only propose them twice.
+    assert ready.queue_mapping_jobs(agent("gia"), B)["jobs"] == []
+
+
 def test_an_agent_that_stops_or_falls_over_leaves_a_failed_job(ready):
     a, b = (
         ready.create_job(agent("gia"), "mapping", "Map.", {"item_ids": [x]}, f"j{x}")["job_id"]

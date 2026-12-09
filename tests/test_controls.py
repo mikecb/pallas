@@ -10,7 +10,7 @@ from pallas import crosswalks
 from pallas.catalog import Licence
 from pallas.crosswalks import Crosswalk, Link
 from pallas.embedding import HashingEmbedder
-from pallas.model import PallasError, Principal
+from pallas.model import Op, PallasError, Principal
 from tests.conftest import agent, person
 from tests.oscal_fixture import catalog as fixture
 from tests.oscal_fixture import other
@@ -81,9 +81,51 @@ def test_the_seed_is_one_inactive_control_per_top_level_control(seeded):
     cc = seeded.get_control("cc_ac-1")
     assert cc["name"] == "Account Management" and cc["family"] == "Access Control"
     assert cc["objective"].startswith("a. Require approval")
-    [m] = cc["mappings"]
-    assert (m["ref"], m["relationship"], m["origin"]["kind"]) == ("AC-1", "equal_to", "seed")
+    # The control itself, and its enhancement as asking for more; the
+    # withdrawn enhancement is left out.
+    assert [(m["ref"], m["relationship"], m["origin"]["kind"]) for m in cc["mappings"]] == [
+        ("AC-1", "equal_to", "seed"),
+        ("AC-1(1)", "superset_of", "seed"),
+    ]
     assert seeded.list_controls(active=True) == []
+
+
+def test_seeding_again_maps_enhancements_a_seed_made_before_them(seeded):
+    # A source seeded before enhancements were mapped: take their mappings away.
+    with seeded.store.transaction() as tx:
+        [(mid, _)] = [
+            (i, m)
+            for i, m in tx.list("mapping")
+            if m["relationship"] == "superset_of" and m["origin"]["kind"] == "seed"
+        ]
+        tx.append("test", agent("gia"), "as before", ops=[Op(op="end", kind="mapping", id=mid)])
+    again = seeded.seed_controls(agent("gia"), A, "Map the enhancements", "seed2")
+    assert (again["common_controls_added"], again["enhancements_mapped"]) == (0, 1)
+    assert len(seeded.get_control("cc_ac-1")["mappings"]) == 2
+    # Nothing more the next time.
+    assert seeded.seed_controls(agent("gia"), A, "again", "seed3")["ledger_ref"] == []
+
+
+def test_an_enhancement_of_an_active_control_is_left_for_its_owner(seeded):
+    with seeded.store.transaction() as tx:
+        [(mid, _)] = [
+            (i, m)
+            for i, m in tx.list("mapping")
+            if m["relationship"] == "superset_of" and m["origin"]["kind"] == "seed"
+        ]
+        cc = tx.get("common_control", "cc_ac-1")
+        tx.append(
+            "test",
+            agent("gia"),
+            "active, with its enhancement unmapped",
+            ops=[
+                Op(op="end", kind="mapping", id=mid),
+                Op(op="put", kind="common_control", id="cc_ac-1", data=cc | {"active": True}),
+            ],
+        )
+    again = seeded.seed_controls(agent("gia"), A, "Map the enhancements", "seed2")
+    assert (again["enhancements_mapped"], again["enhancements_left_for_owner"]) == (0, 1)
+    assert len(seeded.get_control("cc_ac-1")["mappings"]) == 1
 
 
 def test_seeding_again_adds_nothing_and_is_for_governance(seeded):
@@ -274,9 +316,13 @@ def test_a_mapping_from_an_adopted_source_waits_for_the_controls_owner(seeded):
     adopt(seeded, B)
     result = map_(seeded)
     assert result["outcome"] == "proposed" and result["decided_by"] == "dana"
-    assert [m["ref"] for m in seeded.get_control("cc_ac-1")["mappings"]] == ["AC-1"]
+    assert [m["ref"] for m in seeded.get_control("cc_ac-1")["mappings"]] == ["AC-1", "AC-1(1)"]
     seeded.decide_proposal(agent("dana"), result["proposal_id"], "accept", "Yes", "d1")
-    assert {m["ref"] for m in seeded.get_control("cc_ac-1")["mappings"]} == {"AC-1", "ID.AM-01"}
+    assert {m["ref"] for m in seeded.get_control("cc_ac-1")["mappings"]} == {
+        "AC-1",
+        "AC-1(1)",
+        "ID.AM-01",
+    }
 
     gone = seeded.propose_mapping(
         agent("mapper"),
@@ -286,7 +332,7 @@ def test_a_mapping_from_an_adopted_source_waits_for_the_controls_owner(seeded):
     )
     assert gone["outcome"] == "proposed"
     seeded.decide_proposal(agent("dana"), gone["proposal_id"], "accept", "r", "d2")
-    assert [m["ref"] for m in seeded.get_control("cc_ac-1")["mappings"]] == ["AC-1"]
+    assert [m["ref"] for m in seeded.get_control("cc_ac-1")["mappings"]] == ["AC-1", "AC-1(1)"]
 
 
 def test_what_a_mapping_must_say(seeded):

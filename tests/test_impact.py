@@ -76,7 +76,11 @@ def test_what_reads_the_same_is_carried_over_and_the_rest_is_left_for_the_agent(
     ]
     assert [x["ref"] for x in view["added"]] == ["AC-3"]
     assert view["removed"] == [
-        {"ref": "AC-1(1)", "title": "Automated Account Management", "mapped_before": []}
+        {
+            "ref": "AC-1(1)",
+            "title": "Automated Account Management",
+            "mapped_before": [{"common_control_id": "cc_ac-1", "relationship": "superset_of"}],
+        }
     ]
 
     # It maps the new version's changed requirements, and nothing else.

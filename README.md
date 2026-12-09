@@ -211,8 +211,9 @@ uv run pallas requirement req_nist_sp800_53_5.2.0_ac-2
 uv run pallas verify
 ```
 
-Start the common controls from 800-53, then load NIST's own references from
-CSF 2.0 to it (a workbook from NIST's reference tool):
+Start the common controls from 800-53, one per base control, with each
+enhancement (AC-2(1) of AC-2) mapped to its base; then load NIST's own
+references from CSF 2.0 to it (a workbook from NIST's reference tool):
 
 ```sh
 uv run pallas seed-controls src_nist_sp800_53_5.2.0 --as alice \
