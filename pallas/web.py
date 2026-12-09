@@ -17,6 +17,7 @@ import sys
 import time
 import urllib.parse
 import urllib.request
+from collections import Counter
 from collections.abc import Callable
 from datetime import UTC, datetime
 
@@ -36,6 +37,7 @@ from . import httpsafe, oscalexport
 from .auth import AuthError, OidcSettings, OidcVerifier
 from .authority import FEED_READERS, GOVERNANCE, roles
 from .model import PallasError, Principal
+from .proposalsvc import GROUP_NAMES
 from .service import Service
 
 SESSION_COOKIE, LOGIN_COOKIE = "pallas_session", "pallas_login"
@@ -78,6 +80,16 @@ a.button { display:inline-block; padding:.45rem .9rem; border-radius:.4rem; back
 .added { color:var(--ok); } .removed { color:var(--bad); text-decoration:line-through; }
 .doc { overflow-wrap:anywhere; } .doc h1 { font-size:1.25rem; } .doc h2 { font-size:1.05rem; }
 ul.plain { list-style:none; padding:0; margin:0; } ul.plain li { padding:.35rem 0; border-bottom:1px solid var(--line); }
+h3 { font-size:.95rem; margin:.8rem 0 .3rem; color:var(--muted); font-weight:600; }
+.pair { display:grid; grid-template-columns:1fr 1fr; gap:1rem; }
+@media (max-width:44rem) { .pair { grid-template-columns:1fr; } }
+.quote { white-space:pre-line; border-left:3px solid var(--line); padding:.1rem 0 .1rem .7rem; margin:.4rem 0;
+  overflow-wrap:anywhere; }
+textarea { font:inherit; width:100%; padding:.4rem; border:1px solid var(--line); border-radius:.4rem;
+  background:var(--card); color:var(--fg); }
+.kinds a { margin-right:.9rem; } .kinds a.here { color:var(--fg); font-weight:600; text-decoration:none; }
+label.pick { display:block; color:var(--muted); font-size:.9rem; margin-bottom:.3rem; }
+details summary { cursor:pointer; color:var(--accent); }
 """
 
 TEMPLATES = {
@@ -85,7 +97,7 @@ TEMPLATES = {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ title }} · Pallas</title><link rel="stylesheet" href="/static/app.css"></head><body>
 <header><a href="/"><strong>Pallas</strong></a>{% if not guest %}<a href="/documents">Documents</a>
-<a href="/approvals">Approvals</a><a href="/tiers">Tiers</a><a href="/audits">Audits</a>{% endif %}
+<a href="/proposals">Proposals</a><a href="/approvals">Approvals</a><a href="/tiers">Tiers</a><a href="/audits">Audits</a>{% endif %}
 {% if who %}<span class="who">{{ who }} · <a href="/logout">Sign out</a></span>{% endif %}</header>
 <main>{% if flash %}<p class="note">{{ flash }}</p>{% endif %}{% block main %}{% endblock %}</main>
 </body></html>""",
@@ -118,12 +130,16 @@ these pages is for an auditor.</p>
 <p><a href="/approvals">{{ w.exception_decisions_to_commit|length }} waiting</a>.</p>{% endif %}
 {% if w.audits_to_open %}<h2>Audits: to open in person</h2>
 <p><a href="/approvals">{{ w.audits_to_open|length }} waiting</a>.</p>{% endif %}
+{% if w.proposals_to_decide %}<h2>Proposals to decide</h2>
+<p><a href="/proposals">{{ w.proposals_to_decide|length }} waiting</a>:
+{% for g, n in proposal_groups %}<a href="/proposals?kind={{ g }}">{{ n }} in {{ group_names[g]|lower }}</a>{% if not loop.last %}, {% endif %}{% endfor %}.</p>{% endif %}
 {% if w.evidence_requests_to_answer %}<h2>Evidence an auditor asked for</h2><ul class="plain">
 {% for e in w.evidence_requests_to_answer %}<li>{{ e.request }}
  <span class="muted">{{ e.system_name or e.system_id }}{% if e.sub_control_id %}, {{ e.sub_control_id }}{% else %}, {{ e.common_control_id }}{% endif %}</span>
 {% if e.draft_answer %}<br><span class="muted">Pallas holds {{ {"fully": "all of it", "in_part": "part of it", "not": "none of it"}[e.draft_answer.answers] }}:</span> {{ e.draft_answer.note }}{% endif %}</li>{% endfor %}</ul>
 <p class="muted">You or your agent answer these through the tool interface, with where the evidence is held,
-or with the reference drafted from what Pallas holds.</p>{% endif %}
+or with the reference drafted from what Pallas holds. Each audit's requests are counted under
+<a href="/audits">Audits</a>.</p>{% endif %}
 {% if w.adoptions_to_commit %}<h2>Sources to adopt: to commit in person</h2>
 <p><a href="/approvals">{{ w.adoptions_to_commit|length }} waiting</a>.</p>{% endif %}
 {% if w.role_grants_to_commit %}<h2>Roles to give: to commit in person</h2>
@@ -134,16 +150,142 @@ or with the reference drafted from what Pallas holds.</p>{% endif %}
 {% for d in w.indexed_documents_to_look_at %}<li><a href="/documents/{{ d.document_id }}">{{ d.title }}</a>
  <span class="muted">{{ {"missing": "missing from where it is kept", "does_not_match": "does not match the standard above it", "cannot_tell": "cannot be compared with the standard above it"}[d.why] }} since {{ d.since }}{% if d.statements %}: {{ d.statements|join(", ") }}{% endif %}</span>
 {% if d.note %}<br>{{ d.note }}{% endif %}</li>{% endfor %}</ul>
-<p class="muted">Record a review once you have looked; you or your agent do that through the tool interface.</p>{% endif %}
+<p class="muted">Each links to the document. Record a review once you have looked; you or your agent do
+that through the tool interface.</p>{% endif %}
 {% if w.reviews_due %}<h2>Reviews due</h2><ul class="plain">
 {% for d in w.reviews_due %}<li><a href="/documents/{{ d.document_id }}">{{ d.title }}</a>
  <span class="muted">due {{ d.due }}</span></li>{% endfor %}</ul>
-<p class="muted">You or your agent record the outcome through the tool interface.</p>{% endif %}
-{% if w.proposals_to_decide %}<h2>Proposals to decide</h2><ul class="plain">
-{% for p in w.proposals_to_decide %}<li>{{ p.summary }}
- <span class="muted">from {{ p.proposed_by }}</span></li>{% endfor %}</ul>
-<p class="muted">You or your agent decide these through the tool interface.</p>{% endif %}
+<p class="muted">Each links to the document. You or your agent record the outcome through the tool interface.</p>{% endif %}
 {% endblock %}""",
+    # Proposals, each with what is needed to decide it (STACK 27). Deciding one
+    # is not human-only, so it needs no fresh sign-in.
+    "proposal_parts.html": """{% macro effect(e) -%}
+<h3>If accepted</h3>{% if not e.worked_out %}<p>{{ e.why }}</p>
+{% elif e.systems %}<p>{{ e.systems_affected }} system{{ "s" if e.systems_affected != 1 }} change{{ "" if e.systems_affected != 1 else "s" }}:
+{% if e.gained %}<span class="added">{{ e.gained }} expected controls gained</span>{% endif %}
+{% if e.lost %}<span class="removed">{{ e.lost }} lost</span>{% endif %}
+{% if e.changed %}{{ e.changed }} changed{% endif %}</p>
+<ul>{% for s in e.systems[:20] %}<li>{{ s.name or s.system_id }}{% if s.gained or s.lost or s.changed %}:{% endif %}
+{% if s.gained %}<span class="added">{{ s.gained }} gained</span>{% endif %} {% if s.lost %}<span class="removed">{{ s.lost }} lost</span>{% endif %}
+{% if s.changed %}{{ s.changed }} changed{% endif %}
+{% for x in s.scoping %}<br><span class="muted">{{ x.title }}:</span> {% if x.before %}<span class="removed">{{ x.before }}</span> {% endif %}<span class="added">{{ x.after }}</span>{% endfor %}</li>{% endfor %}</ul>
+{% if e.systems|length > 20 %}<p class="muted">And {{ e.systems|length - 20 }} more systems.</p>{% endif %}
+{% else %}<p>No system's expected controls or scoping change.{% for w in e.why_none %} {{ w }}{% endfor %}</p>{% endif %}
+{%- endmacro %}
+{% macro control(c) -%}
+{% if c.missing %}<p class="note">{{ c.id }} is no longer there.</p>{% else %}
+<p><strong>{{ c.name }}</strong> <span class="muted">{{ c.id }}{% if c.family %} · {{ c.family }}{% endif %}</span></p>
+{% if c.objective %}<p class="quote">{{ c.objective }}</p>{% endif %}
+<p class="muted">{% if c.new %}New, and inactive until it is activated.{% elif c.active %}Active, owned by {{ c.owner }}.{% else %}Not active{% if c.owner %}; owner {{ c.owner }}{% endif %}.{% endif %}</p>
+{% if c.sub_controls %}<p>Sub-controls:</p><ul>{% for x in c.sub_controls %}<li>{{ x.statement }} <span class="muted">{{ x.type }}{% if x.relevant_kinds %}, for {{ x.relevant_kinds|join(", ") }}{% endif %}{% if x.named %}; named by this mapping{% endif %}</span></li>{% endfor %}</ul>
+{% elif not c.new %}<p class="muted">It has no sub-controls yet.</p>{% endif %}{% endif %}
+{%- endmacro %}
+{% macro item(f) -%}
+{% if f.missing %}<p class="note">{{ f.id }} is no longer there.</p>
+{% elif f.kind == "statement" %}<p><strong>{{ f.ref }}</strong> <span class="muted">in {{ f.document }}</span></p>
+<p class="quote">{{ f.untrusted_text }}</p>
+{% else %}<p><strong>{{ f.source }} {{ f.ref }}</strong>{% if f.title %} {{ f.title }}{% endif %}</p>
+{% if f.parent %}<p class="muted">Under {{ f.parent.ref }}{% if f.parent.title %} {{ f.parent.title }}{% endif %}.</p>{% endif %}
+{% if f.withdrawn %}<p class="note">The publisher has withdrawn it.</p>{% endif %}
+{% if f.text_withheld %}<p class="muted">The publisher's licence does not let Pallas keep its text.</p>
+{% elif f.untrusted_text %}<p class="quote">{{ f.untrusted_text }}</p>{% endif %}
+{% if f.untrusted_guidance %}<details><summary>The publisher's guidance</summary><p class="quote">{{ f.untrusted_guidance }}</p></details>{% endif %}
+{% if f.untrusted_notes %}<details><summary>The publisher's notes</summary><p class="quote">{{ f.untrusted_notes }}</p></details>{% endif %}
+<p class="muted">{{ f.source }} is {% if f.source_adopted %}adopted{% else %}not adopted{% endif %}.</p>{% endif %}
+{%- endmacro %}
+{% macro changes(d) -%}
+{% if d.text_withheld %}<p class="muted">The text of this draft is shown only to whoever proposed it, whoever decides it, and the governance function.</p>
+{% else %}{% if d.changes %}<p>Against {{ d.against }}: {{ d.changes.added|length }} added, {{ d.changes.changed|length }} changed, {{ d.changes.removed|length }} removed, {{ d.changes.unchanged }} unchanged.</p>
+<ul>{% for c in d.changes.added %}<li class="added">Added: {{ c.text }}</li>{% endfor %}
+{% for c in d.changes.changed %}<li>Changed: <span class="removed">{{ c.before }}</span> <span class="added">{{ c.after }}</span></li>{% endfor %}
+{% for c in d.changes.removed %}<li class="removed">Removed: {{ c.text }}</li>{% endfor %}</ul>
+<details><summary>All {{ d.statements|length }} statements of the proposed draft</summary>{% else %}<h3>Statements</h3>{% endif %}
+{% if d.statements %}<ul>{% for x in d.statements %}<li>{{ x.text }}</li>{% endfor %}</ul>{% else %}<p class="muted">It has no statements yet.</p>{% endif %}
+{% if d.changes %}</details>{% endif %}{% endif %}
+{%- endmacro %}
+{% macro preview(t) -%}
+{{ t.in_scope }} in scope, {{ t.out_of_scope }} out of scope, {{ t.unknown }} unknown{% if t.unknown_for_want_of %} (for want of {% for a, n in t.unknown_for_want_of.items() %}{{ a }}{% if not loop.last %}, {% endif %}{% endfor %}){% endif %}{% if t.provisional %}; {{ t.provisional }} rest on what the catalog inferred{% endif %}
+{%- endmacro %}""",
+    "proposals.html": """{% extends "base.html" %}
+{% from "proposal_parts.html" import effect, control, item, changes, preview %}{% block main %}<h1>Proposals</h1>
+<p class="muted">Changes proposed by agents and people, for you to accept or reject. Accepting one makes the change
+at once; rejecting it changes nothing. A reason is kept with each decision.</p>
+{% if total %}<p class="kinds"><a href="/proposals"{% if not group %} class="here"{% endif %}>All {{ total }}</a>
+{% for g, n in counts %}<a href="/proposals?kind={{ g }}"{% if g == group %} class="here"{% endif %}>{{ names[g] }} {{ n }}</a>{% endfor %}</p>{% endif %}
+{% if not proposals %}<p>Nothing is waiting for you to decide.</p>{% else %}
+<div class="card"><form id="bulk" method="post" action="/proposals"><input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="hidden" name="back" value="{{ back }}">
+{% for p in proposals %}<input type="hidden" name="shown" value="{{ p.id }}">{% endfor %}
+<p><strong>Decide several at once.</strong> Tick the ones below, or take all {{ proposals|length }} shown.</p>
+<p><label>Why, for all of them <span class="muted">(optional)</span><br><textarea name="rationale" rows="2"></textarea></label></p>
+<p><button class="primary" name="decision" value="accept">Accept ticked</button>
+<button name="decision" value="reject">Reject ticked</button>
+<button name="decision" value="accept_all">Accept all {{ proposals|length }} shown</button></p></form></div>
+{% for g in names if g in shown_groups %}<h2>{{ names[g] }}</h2>
+{% for p in proposals if p.group == g %}{% set s = p.shows %}<div class="card" id="proposal-{{ p.id }}">
+<label class="pick"><input type="checkbox" name="ids" value="{{ p.id }}" form="bulk"> Tick to decide with others</label>
+{% if p.change.type in ("set_mapping", "remove_mapping") and not s.gone %}
+<h2>{% if p.change.type == "remove_mapping" %}Remove the mapping of{% else %}Map{% endif %} {{ s.from.ref or s.from.id }} to {{ s.control.name or s.control.id }}</h2>
+<div class="pair"><section><h3>{% if s.from.kind == "statement" %}Statement{% else %}Requirement{% endif %}</h3>{{ item(s.from) }}</section>
+<section><h3>Common control</h3>{{ control(s.control) }}</section></div>
+<h3>Relationship</h3><p><strong>{{ s.relationship.name|capitalize }}</strong>: {{ s.relationship.means }}.
+{% if s.confidence is not none %}<span class="muted">Confidence {{ (s.confidence * 100)|round|int }}%.</span>{% endif %}</p>
+<h3>Already mapped from {{ s.from.ref or s.from.id }}</h3>
+{% if s.already_mapped %}<ul>{% for m in s.already_mapped %}<li>{{ m.relationship.name|capitalize }} {{ m.name or m.common_control_id }} <span class="muted">{{ m.common_control_id }}{% if not m.active %}, not active{% endif %}; {{ m.origin }}</span>
+{% if m.this_one %}<strong>{% if p.change.type == "remove_mapping" %}This is the mapping to remove.{% else %}Accepting replaces this.{% endif %}</strong>{% endif %}</li>{% endfor %}</ul>
+{% else %}<p class="muted">Nothing yet.</p>{% endif %}
+{% if s.also_proposed %}<p class="muted">Also proposed for it: {% for o in s.also_proposed %}<a href="#proposal-{{ o.proposal_id }}">{{ o.relationship }} {{ o.common_control_id }}</a>{% if not loop.last %}, {% endif %}{% endfor %}.</p>{% endif %}
+{% elif p.change.type in ("set_mapping", "remove_mapping") %}<h2>{{ p.summary }}</h2><p class="note">The mapping is no longer there.</p>
+{% elif p.change.type == "scoping_rule" %}
+<h2>{% if s.retire %}Retire a scoping rule for{% elif s.before_in_words %}Change a scoping rule for{% else %}A scoping rule for{% endif %} {{ s.target.title }}</h2>
+{% if s.retire %}<p>The rule says {{ s.target.title }} applies where <strong>{{ s.before_in_words }}</strong>. Retiring it means it no longer decides anything.</p>
+{% else %}<p>{{ s.target.title }} applies where <strong>{{ s.in_words }}</strong>.</p>
+{% if s.before_in_words %}<p class="muted">Now it applies where {{ s.before_in_words }}.</p>{% endif %}{% endif %}
+<p class="muted">{% if s.target.kind == "source" %}{% if s.target.adopted %}{{ s.target.adopted }} is adopted.{% else %}No version of it is adopted yet.{% endif %}{% else %}{% if s.target.in_force %}The document is in force.{% else %}The document is not in force yet.{% endif %}{% endif %}
+ Rule {{ s.rule_id }}.</p>
+{% if s.today %}<p>Over the active systems today, the rule gives: {{ preview(s.today) }}.</p>{% endif %}
+{% if s.today_before %}<p class="muted">As it stands: {{ preview(s.today_before) }}.</p>{% endif %}
+{% elif p.change.type == "scoping_decision" %}
+<h2>{% if s.in_scope is none %}Withdraw the decision on {{ s.target.title }} for {{ s.system.name or s.system.id }}{% else %}{{ s.target.title }} {% if s.in_scope %}applies{% else %}does not apply{% endif %} to {{ s.system.name or s.system.id }}{% endif %}</h2>
+<p class="muted">A decision for one system, in place of the rules. System {{ s.system.id }}.{% if s.before is not none %} It is now decided that it {% if s.before %}applies{% else %}does not apply{% endif %}.{% endif %}</p>
+{% if s.untrusted_reasoning and s.untrusted_reasoning != p.rationale %}<h3>Reasoning, as readers will see it</h3><p class="quote">{{ s.untrusted_reasoning }}</p>{% endif %}
+{% elif p.change.type == "link_entity" %}
+<h2>{{ s.entity.name or s.entity.id }} operates {{ s.system.name or s.system.id }}</h2>
+<p class="muted">{{ s.entity.id }}, {{ s.system.id }}.{% if s.replaces %} In place of {{ s.replaces.name or s.replaces.id }}.{% endif %}</p>
+{% if s.untrusted_evidence %}<h3>Evidence</h3><p class="quote">{{ s.untrusted_evidence }}</p>{% endif %}
+{% elif p.group == "document" %}
+<h2>{% if s.document.new %}Start the {{ s.document.kind }} “{{ s.document.title }}”{% else %}Change the draft of “{{ s.document.title }}”{% endif %}</h2>
+<p class="muted">{{ s.document.kind|capitalize }}{% if s.document.key %} {{ s.document.key }}{% endif %} · owner {{ s.document.owner }} · approver {{ s.document.approver }}
+{% if s.document.parent %} · under {{ s.document.parent }}{% endif %}{% if s.document.audience %} · for {{ s.document.audience }}{% endif %}
+{% if s.document.review_interval_days %} · reviewed every {{ s.document.review_interval_days }} days{% endif %}
+{% if s.document.version %} · version {{ s.document.version }} in force{% endif %}</p>
+{% for m in s.meta %}<p>Also sets {{ m.name }} to {{ m.value }}.</p>{% endfor %}
+{{ changes(s.draft) }}
+<p class="muted">Accepting this changes the draft only. Nothing is in force until the approver approves a version.</p>
+{% elif p.group == "control" %}<h2>{{ p.summary }}</h2>
+<div class="pair"><section><h3>Common control</h3>{{ control(s.control) }}</section>
+<section>{% if s.sub_control %}<h3>Sub-control</h3><p class="quote">{{ s.sub_control.statement }}</p>
+<p class="muted">{{ s.sub_control.type }}{% if s.sub_control.relevant_kinds %}, for {{ s.sub_control.relevant_kinds|join(", ") }}{% endif %} · {{ s.sub_control.id }}</p>{% endif %}
+{% if s.sets %}<h3>Changes</h3><ul>{% for x in s.sets %}<li>{{ x.name|replace("_", " ") }}: <span class="removed">{{ x.before }}</span> <span class="added">{{ x.after }}</span></li>{% endfor %}</ul>{% endif %}
+{% if s.into %}<h3>Split into</h3><ul>{% for x in s.into %}<li>{{ x.statement }} <span class="muted">{{ x.type }}</span></li>{% endfor %}</ul>{% endif %}</section></div>
+{% elif p.change.type == "add_requirements" %}<h2>Add {{ s.requirements|length }} requirements to {{ s.source }}</h2>
+<p class="muted">Read from {% if s.section %}{{ s.section }}, {% endif %}pages {{ s.pages[0] }} to {{ s.pages[1] }}. Check them against the publisher's pages.</p>
+<ul>{% for q in s.requirements %}<li><strong>{{ q.ref }}</strong>{% if q.title %} {{ q.title }}{% endif %} <span class="muted">{% if q.parent_ref %}under {{ q.parent_ref }}, {% endif %}page {{ q.page }}</span>
+{% if q.untrusted_text %}<p class="quote">{{ q.untrusted_text }}</p>{% endif %}</li>{% endfor %}</ul>
+{% else %}<h2>{{ p.summary }}</h2>
+<ul>{% for f in s.fields %}<li>{{ f.name|capitalize }}: {{ f.value }}</li>{% endfor %}</ul>{% endif %}
+<h3>Why it was proposed</h3><p class="quote">{{ p.rationale }}</p>
+<p class="muted">Proposed by {{ s.proposer.id }}{% if s.proposer.job %}, in {{ s.proposer.job.role }} job {{ s.proposer.job.id }}{% if s.proposer.job.source %} on {{ s.proposer.job.source }}{% endif %}{% endif %}.
+{% if p.confidence is not none and p.group != "mapping" %}Confidence {{ (p.confidence * 100)|round|int }}%. {% endif %}For {{ s.decides }} to decide.</p>
+{% if s.proposer.job %}<details><summary>What the job was asked, and what it reported</summary>
+<p>{{ s.proposer.job.question }} <span class="muted">({{ s.proposer.job.item_count }} item{{ "s" if s.proposer.job.item_count != 1 }} in it; {{ s.proposer.job.status }})</span></p>
+{% if s.proposer.job.summary %}<p class="quote">{{ s.proposer.job.summary }}</p>{% else %}<p class="muted">It has not reported yet.</p>{% endif %}</details>{% endif %}
+{{ effect(s.effect) }}
+<form method="post" action="/proposals/{{ p.id }}"><input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="hidden" name="back" value="{{ back }}">
+<p><label>Why <span class="muted">(optional)</span><br><textarea name="rationale" rows="2"></textarea></label></p>
+<p><button class="primary" name="decision" value="accept">Accept</button>
+<button name="decision" value="reject">Reject</button></p></form></div>{% endfor %}{% endfor %}{% endif %}{% endblock %}""",
     "documents.html": """{% extends "base.html" %}{% block main %}<h1>Documents</h1>
 <div class="wrap"><table><tr><th>Document</th><th>Kind</th><th>State</th><th>Owner</th><th>Review</th></tr>
 {% for d in documents %}<tr><td><a href="/documents/{{ d.id }}">{{ d.title }}</a></td><td>{{ d.kind }}</td>
@@ -528,7 +670,8 @@ def create_app(
                     sign_in_again=local(back(form) if callable(back) else back),
                 )
             to, done = handler(request, form)
-            return RedirectResponse(f"{to}?done={urllib.parse.quote(done)}", status_code=303)
+            joint = "&" if "?" in to else "?"
+            return RedirectResponse(f"{to}{joint}done={urllib.parse.quote(done)}", status_code=303)
 
         wrapped.takes_form = True  # type: ignore[attr-defined]
         return signed_in(wrapped)
@@ -631,12 +774,101 @@ def create_app(
 
     @signed_in
     def home(request: Request):
+        w = service.list_my_actions(request.state.who)
+        counted = Counter(p["group"] for p in w["proposals_to_decide"])
         return page(
             request,
             "home.html",
             title="Waiting on you",
-            w=service.list_my_actions(request.state.who),
+            w=w,
+            proposal_groups=[(g, counted[g]) for g in GROUP_NAMES if counted[g]],
+            group_names=GROUP_NAMES,
         )
+
+    # --- proposals (STACK 27) ---
+
+    @signed_in
+    def proposals(request: Request):
+        who = request.state.who
+        group = request.query_params.get("kind") or None
+        if group not in GROUP_NAMES:
+            group = None
+        counted = Counter(p["group"] for p in service.list_my_actions(who)["proposals_to_decide"])
+        shown = service.proposals_to_decide(who, group)
+        return page(
+            request,
+            "proposals.html",
+            title="Proposals",
+            proposals=shown,
+            shown_groups={p["group"] for p in shown},
+            counts=[(g, counted[g]) for g in GROUP_NAMES if counted[g]],
+            total=sum(counted.values()),
+            names=GROUP_NAMES,
+            group=group,
+            back=f"/proposals?kind={group}" if group else "/proposals",
+        )
+
+    DEFAULT_REASON = {
+        "accept": "Accepted in the web view",
+        "reject": "Rejected in the web view",
+    }
+
+    def proposals_page(form) -> str:
+        """Back to the proposals, as they were filtered."""
+        back = str(form.get("back") or "")
+        return back if back.startswith("/proposals") and not back.startswith("//") else "/proposals"
+
+    def decide_one(who: Principal, pid: str, decision: str, rationale: str) -> str | None:
+        """Decide one proposal; None if done, or why it was not."""
+        try:
+            service.decide_proposal(
+                who,
+                pid,
+                decision,
+                rationale or DEFAULT_REASON[decision],
+                f"web:proposal:{pid}:{decision}",
+            )
+        except PallasError as e:
+            if e.code in ("conflict", "not_found", "stale_draft"):
+                return e.message
+            raise
+        return None
+
+    def decide_proposal(request: Request, form):
+        pid = request.path_params["proposal_id"]
+        decision = str(form.get("decision", ""))
+        if decision not in DEFAULT_REASON:
+            raise PallasError("invalid_input", "accept or reject", "decision")
+        summary = service.get_proposal(pid)["summary"]
+        rationale = " ".join(str(form.get("rationale", "")).split())
+        back = proposals_page(form)
+        if why := decide_one(request.state.who, pid, decision, rationale):
+            return back, f"Nothing was changed: {summary}: {why}."
+        done = "Accepted" if decision == "accept" else "Rejected"
+        return back, f"{done}: {summary}."
+
+    def decide_proposals(request: Request, form):
+        decision = str(form.get("decision", ""))
+        if decision == "accept_all":
+            ids, decision = form.getlist("shown"), "accept"
+        else:
+            ids = form.getlist("ids")
+        if decision not in DEFAULT_REASON:
+            raise PallasError("invalid_input", "accept or reject", "decision")
+        back = proposals_page(form)
+        if not ids:
+            return back, "Nothing was ticked. Nothing was changed."
+        rationale = " ".join(str(form.get("rationale", "")).split())
+        missed = []
+        for pid in dict.fromkeys(str(i) for i in ids):
+            if why := decide_one(request.state.who, pid, decision, rationale):
+                missed.append(f"{pid} ({why})")
+        done = len(dict.fromkeys(ids)) - len(missed)
+        verb = "Accepted" if decision == "accept" else "Rejected"
+        text = f"{verb} {done} proposal{'s' if done != 1 else ''}."
+        if missed:
+            text += f" Not {verb.lower()}: {'; '.join(missed)}."
+        return back, text
 
     # --- the first-run claim (STACK 23) ---
 
@@ -964,6 +1196,17 @@ def create_app(
             Route(
                 "/documents/{document_id}/accept",
                 form_of_ours(accept, fresh=False),
+                methods=["POST"],
+            ),
+            Route("/proposals", proposals),
+            Route(
+                "/proposals",
+                form_of_ours(decide_proposals, fresh=False, back=proposals_page),
+                methods=["POST"],
+            ),
+            Route(
+                "/proposals/{proposal_id}",
+                form_of_ours(decide_proposal, fresh=False, back=proposals_page),
                 methods=["POST"],
             ),
             Route("/approvals", approvals),

@@ -1460,3 +1460,52 @@ is queued afresh. A requirement whose mapping the agent had proposed, and a
 person had not yet decided, counted as unmapped too, so asking again had the
 agent propose it a second time. `queue_mapping` now leaves out requirements
 with an open mapping proposal, as it leaves out those waiting in a job.
+
+## 27. Proposals decided in the web view, 2026-12-09
+
+**Why.** Proposals were decided only through the tool interface. The home
+page listed them as lines such as "Map req_nist_csf_2.0_gv.po-01 to cc_pm-1
+as intersects with", which name two things the reader has not seen, and
+offered nothing to press. A person in the governance function, or a
+control's owner, could neither decide there nor learn enough to.
+
+**The page.** `/proposals` lists what `list_proposals(principal)` gives the
+person signed in, grouped by kind (mappings, scoping, documents, controls,
+legal entities, requirements read from text, other) and filterable by it.
+What each card shows is assembled in the service, `proposals_to_decide`
+(`proposalsvc.py`), as `shows`, the way approvals and adoptions are: for a
+mapping, the requirement (source, ref, title, its text, guidance and notes,
+shown escaped as the publisher's words) or the statement and its document;
+the common control with its objective, owner, whether it is active and its
+sub-controls; the relationship in words, read from the requirement to the
+control; the confidence and rationale; who proposed it and the job, with its
+question and summary; what is already mapped from the same requirement and
+by what origin (seed, a published crosswalk, a person), whether accepting
+replaces one, and other open proposals for the same requirement. For a
+scoping rule, the rule in words, the rule it replaces, whether the source is
+adopted, and how the new and old conditions fall across the active systems
+today. A document proposal shows the draft's statements and, for a change
+to a draft, what it adds, changes and removes against the current draft (or
+the published version), withheld as `get_proposal` withholds it. Control,
+entity and ingest proposals show their own fields; anything else shows
+`describe_change` and the change's fields.
+
+**The effect.** Every card says what accepting would do to each system's
+expected controls and scoping: the world as it is and the same world with
+the one change laid over it, derived for every system, as the what-if does,
+with the base derived once for the page. Where nothing changes, it says why
+if the reason is plain (the control is inactive, the source is not
+adopted, the requirement is outside the profile). A draft and requirements
+read from text change nothing until approved or adopted, and say so.
+
+**Deciding.** Accept and Reject on each card, with an optional reason
+("Accepted in the web view" if left empty), and a form to accept or reject
+the ticked ones, or all shown, with one reason. It posts as any form of
+ours, with the CSRF check, but needs no fresh sign-in: deciding a proposal
+is not human-only (DESIGN 7.3). The idempotency key is the proposal and the
+decision, so a form sent twice decides once; one decided meanwhile is
+reported, not decided again. Authority stays in `decide_proposal`.
+
+**Home.** "Proposals to decide" links to the page with counts by kind, and
+`list_my_actions` gives each proposal's group. The other sections that said
+"through the tool interface" now point at the pages that exist for them.

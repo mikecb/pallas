@@ -100,8 +100,9 @@ feed and its OSCAL export, and the feed of criticality tiers are built.
 - **Sign-in.** Through any OpenID Connect provider, as Aletheia does it.
   The tool interface over HTTP takes a bearer token and makes each call as
   whoever it names. A web view lets a person read a document, accept it,
-  and approve a version in person, which needs a sign-in from the last 15
-  minutes. The feeds of expected controls (snapshot and changes) and of
+  decide the proposals waiting on them with what each is about in front of
+  them, and approve a version in person, which needs a sign-in from the
+  last 15 minutes. The feeds of expected controls (snapshot and changes) and of
   acknowledgements (snapshot) are served to a service granted each.
 - **The tool interface.** Over the Model Context Protocol, on stdio or
   HTTP, each call made as the person the agent acts for. An agent can
@@ -573,6 +574,16 @@ used for owners, approvers and people. Put both behind TLS.
 
 The web view is where a person reads a document, accepts it, and approves a
 version. `pallas approve` and `pallas acknowledge` remain for local use.
+
+Its Proposals page lists every open proposal the person signed in may
+decide, grouped by kind, each with what is needed to decide it: for a
+mapping, the requirement in the publisher's words, the common control, what
+the relationship means, the agent's confidence and reasons, the job it came
+from, what is already mapped and what accepting would do to each system's
+expected controls; for a scoping rule, the rule in words and how it would
+fall across the systems. Each is accepted or rejected there, with a reason,
+or several at once. Deciding a proposal is not human-only, so it needs no
+fresh sign-in; an agent can still decide one on its person's instruction.
 
 A service reads a feed with a token from the same provider, once the
 governance function has granted it:
