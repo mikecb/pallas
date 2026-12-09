@@ -107,8 +107,11 @@ def saved_run(tmp_path, runs, summary=None):
 
 
 def test_a_saved_run_is_recorded_from_its_runs_not_its_summary(
-    seeded, barred, tmp_path, monkeypatch
-):  # noqa: F811
+    seeded,  # noqa: F811
+    barred,
+    tmp_path,
+    monkeypatch,
+):
     monkeypatch.setenv("PALLAS_DATABASE_URL", TEST_DSN)
     runs = [
         {"scenario": "01-plain.toml", "score": 1.0, "failed": []},
