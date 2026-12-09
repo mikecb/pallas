@@ -1437,6 +1437,15 @@ sends the role back to proposals without anyone acting, since a model
 change is exactly when judgement may move. `list_eval_standing` reads
 where each role stands and why (`evalbar.py`).
 
+**Recording a run made elsewhere** (2026-12-09). A run needs an agent that
+can sign in, and recording needs the store Pallas runs on and a person; the
+two are rarely on one machine (in a container the agents' login is not
+there). `pallas eval ROLE --record-from FILE --model MODEL --as PERSON`
+records a run saved earlier, the JSON `pallas eval ROLE` printed. The score
+is worked out again from the file's runs, never taken from its summary, and
+every run must be one of the role's own scenarios. The model must be given:
+the file does not say which one it ran, and the result counts only for it.
+
 ## 26. Enhancements mapped at seeding, and no mapping asked for twice, 2026-12-09
 
 **Enhancements.** Seeding made one common control per top-level control and
