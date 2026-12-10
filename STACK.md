@@ -259,6 +259,15 @@ Entities and their links are built ahead of the rules that will read them
   as it is until it is accepted. `entity_of(system)` returns the decided
   entity or nothing, and is what derivation will call.
 
+- A **third party** (DESIGN 4.7) is an entity record with `kind:
+  "third_party"`; one without `kind` is the company's own. Its decided
+  systems are held in its own record (`systems`, each with the system, what
+  it provides and the evidence), so one version of the record is one line
+  of the third-parties feed (FEEDS 5). A proposal `link_third_party` adds,
+  changes or ends one, on the governance function's acceptance; it
+  re-derives nothing. A drafted change to its facts is not made stale by a
+  change to its systems. Its facts are read by no scoping rule yet.
+
 A draft change shows the scoping rules that read the facts it changes and
 what each would then decide for the systems the entity operates (5.2b). A
 commit re-derives every system's expected controls (5.3a).

@@ -3,18 +3,20 @@
 Status: draft v0.3 · 2026-12-03 · companion to [DESIGN.md](DESIGN.md),
 [STACK.md](STACK.md) and [FEED-CONVENTION.md](FEED-CONVENTION.md)
 
-Pallas publishes three feeds. This document is what a reader is written
+Pallas publishes four feeds. This document is what a reader is written
 against. Schema version 1 below is a draft until the first reader exists. Built so
 far: the expected-controls feed, snapshot and change log, over HTTP and by
 `pallas feed expected-controls`, with its OSCAL export (2.6); the
-criticality-tiers feed, snapshot and change log (4.1); and the snapshot of
-the acknowledgements feed. The acknowledgements' change log is not built.
+criticality-tiers feed, snapshot and change log (4.1); the third-parties
+feed, snapshot and change log (5.2); and the snapshot of the
+acknowledgements feed. The acknowledgements' change log is not built.
 
 | Feed | Says | Readers |
 |---|---|---|
 | **Expected controls** | which sub-controls each system is expected to meet, and why | Nomos, Aletheia |
 | **Acknowledgements** | who is required to have accepted which document, and whether they have | Nomos |
 | **Criticality tiers** | what each of the three criticality tiers means | Nomos |
+| **Third parties** | the register of suppliers, the legal facts about each, and the systems that depend on each | Nomos, Aletheia |
 
 All follow the family convention: read-only HTTP, JSON Lines, a snapshot
 and a change log by cursor.
@@ -28,7 +30,8 @@ GET /feeds/<feed>/snapshot[?as_of=<date>][&known_at=<timestamp>]
 GET /feeds/<feed>/changes?after=<cursor>[&limit=<n>]
 ```
 
-`<feed>` is `expected-controls`, `acknowledgements` or `criticality-tiers`. Responses are
+`<feed>` is `expected-controls`, `acknowledgements`, `criticality-tiers` or
+`third-parties`. Responses are
 `application/x-ndjson`, UTF-8, one JSON object per line, and may be
 compressed with gzip.
 
@@ -427,7 +430,58 @@ it rises.
   person (never an agent) in the governance function. It is not a tool
   (TOOLS 6).
 
-## 5. Errors
+## 5. Third parties
+
+One record per third party in the register, ended ones included. The key
+is `third_party`. Pallas holds legal facts only (DESIGN 4.7): nothing here
+says how secure a supplier is or what depending on it costs.
+
+### 5.1 Record
+
+```json
+{
+  "type": "record",
+  "third_party": "ent_acme",
+  "name": "Acme Payments Ltd",
+  "parent": null,
+  "jurisdictions": ["GB"],
+  "data_kinds": ["cardholder", "personal"],
+  "services": ["card processing"],
+  "contract": {"reference": "MSA-2024-17", "start": "2024-03-01", "end": "2027-02-28"},
+  "other_facts": {},
+  "systems": [{"system_id": "sys_payments", "service": "card processing"}],
+  "ended": false,
+  "since_cursor": "212"
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `third_party` | Pallas's identifier, `ent_<key>`. Permanent. |
+| `name` | Its legal name. |
+| `parent` | Another third party it belongs to, or `null`. |
+| `jurisdictions` | Country codes where it is established, or `null`. |
+| `data_kinds` | The kinds of data shared with it, in the catalog's words (`personal`, `cardholder`, `health`, `financial_reporting`), or `null`. |
+| `services` | What it provides, as words, or `null`. |
+| `contract` | The contract's `reference`, `start` and `end` (the day it ends or renews); each `null` where not held. |
+| `other_facts` | Any other fact the governance function has set, by name. |
+| `systems` | Each system decided to depend on it, by Nomos's identifier, with what it provides that system. A proposed link is not here. |
+| `ended` | Whether the relationship has ended. An ended third party stays in the feed. |
+
+### 5.2 As built
+
+- Served by `pallas web` to a service granted `reader:third-parties`,
+  snapshot and changes as in section 1, and by `pallas feed third-parties`.
+- Changes are `opened` (its first line), `changed`, and `ended` (any line
+  whose record is ended). Every line carries the whole record; there is no
+  `cause`. A third party is never closed.
+- A change to its facts is drafted by the governance function and committed
+  by a person in it (`draft_entity_change` with `kind: "third_party"`, then
+  `pallas commit-entity-change`). A system is added to `systems`, changed,
+  or taken off when the governance function accepts a proposal
+  (`propose_third_party_link`).
+
+## 6. Errors
 
 | Status | Meaning |
 |---|---|
@@ -436,7 +490,7 @@ it rises.
 | 404 | No such feed or schema version. |
 | 503 | Derivation is behind (a large re-derivation is running). The `Retry-After` header says when to ask again. A snapshot is never served half-derived. |
 
-## 6. What Pallas reads
+## 7. What Pallas reads
 
 Pallas reads two of Nomos's feeds, through adapters, by the same
 convention: the **catalog** (systems, owners, attributes with whether each
@@ -446,7 +500,7 @@ readers are built (STACK 5.2b, 5.4a). Their formats
 are Nomos's to specify, in its own FEEDS.md. What Pallas needs from each is
 in DESIGN 4.4, 4.5 and 8.3.
 
-## 7. Open points
+## 8. Open points
 
 1. **Batching.** A change to one mapping can open records on thousands of
    systems. Whether the change log should mark such a batch, so a reader can

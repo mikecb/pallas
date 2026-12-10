@@ -44,6 +44,7 @@ GROUPS = {
     "retire_sub_control": "control",
     "split_sub_control": "control",
     "link_entity": "entity",
+    "link_third_party": "entity",
     "add_requirements": "requirements",
 }
 GROUP_NAMES = {
@@ -378,6 +379,21 @@ class ProposalsMixin(Mixin):
             "untrusted_evidence": change.get("evidence"),
         }
 
+    def _shows_link_third_party(
+        self, r: Reader, p: dict[str, Any], listed: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        change = p["change"]
+        system = r.get("system", change["system_id"]) or {}
+        entity = r.get("entity", change["entity_id"]) or {}
+        return {
+            "system": {"id": change["system_id"], "name": system.get("name")},
+            "entity": {"id": change["entity_id"], "name": entity.get("name")},
+            "end": change["end"],
+            "untrusted_service": change.get("service"),
+            "replaces": change.get("replaces"),
+            "untrusted_evidence": change.get("evidence"),
+        }
+
     @staticmethod
     def _draft_shows(
         r: Reader, doc: dict[str, Any] | None, did: str, draft: dict[str, Any]
@@ -631,6 +647,8 @@ class ProposalsMixin(Mixin):
         rep = dataclasses.replace
         if kind in ("create_document", "update_draft"):
             return "A draft binds nothing: no expected control changes until a version is approved."
+        if kind == "link_third_party":
+            return "Which third parties a system depends on changes no expected control."
         if kind == "add_requirements":
             return (
                 "Requirements read from text join a source that is not adopted yet; "

@@ -41,7 +41,7 @@ CAUSES = {
     "add_requirements": "adoption",
 }
 # Changes that cannot alter an expected control: nothing is re-derived.
-INERT = {"create_document", "update_draft"}
+INERT = {"create_document", "update_draft", "link_third_party"}
 
 WHAT_IF_TYPES = (
     "adopt_source",

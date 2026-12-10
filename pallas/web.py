@@ -253,6 +253,11 @@ at once; rejecting it changes nothing. A reason is kept with each decision.</p>
 <h2>{{ s.entity.name or s.entity.id }} operates {{ s.system.name or s.system.id }}</h2>
 <p class="muted">{{ s.entity.id }}, {{ s.system.id }}.{% if s.replaces %} In place of {{ s.replaces.name or s.replaces.id }}.{% endif %}</p>
 {% if s.untrusted_evidence %}<h3>Evidence</h3><p class="quote">{{ s.untrusted_evidence }}</p>{% endif %}
+{% elif p.change.type == "link_third_party" %}
+<h2>{{ s.system.name or s.system.id }} {% if s.end %}no longer depends{% else %}depends{% endif %} on {{ s.entity.name or s.entity.id }}</h2>
+<p class="muted">{{ s.entity.id }}, a third party · {{ s.system.id }}.{% if s.replaces %} Until now for: {{ s.replaces }}.{% endif %}</p>
+{% if s.untrusted_service and not s.end %}<h3>What it provides</h3><p class="quote">{{ s.untrusted_service }}</p>{% endif %}
+{% if s.untrusted_evidence %}<h3>Evidence</h3><p class="quote">{{ s.untrusted_evidence }}</p>{% endif %}
 {% elif p.group == "document" %}
 <h2>{% if s.document.new %}Start the {{ s.document.kind }} “{{ s.document.title }}”{% else %}Change the draft of “{{ s.document.title }}”{% endif %}</h2>
 <p class="muted">{{ s.document.kind|capitalize }}{% if s.document.key %} {{ s.document.key }}{% endif %} · owner {{ s.document.owner }} · approver {{ s.document.approver }}
@@ -435,16 +440,17 @@ No system's tier changes; owners are asked to assert again against it.</p>
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="decline">
 <button>Decline</button></form>{% endif %}</p></div>{% endfor %}
 {% for c in entity_changes %}<div class="card" id="entity-change-{{ c.id }}">
-<h2>{% if c.shows.new %}New legal entity: {{ c.shows.name.after }}{% else %}Legal entity: {{ c.shows.name.before }}{% endif %}</h2>
+<h2>{% if c.shows.kind == "third_party" %}{% if c.shows.new %}New third party: {{ c.shows.name.after }}{% else %}Third party: {{ c.shows.name.before }}{% endif %}{% else %}{% if c.shows.new %}New legal entity: {{ c.shows.name.after }}{% else %}Legal entity: {{ c.shows.name.before }}{% endif %}{% endif %}</h2>
 <p class="muted">Prepared by {{ c.drafted_by }}. {{ c.rationale }}</p>
 {% if c.stale %}<p class="note">This can no longer be committed: the entity changed after it was prepared.</p>
 {% else %}<p><strong>Committing this makes the following true of {{ c.entity_id }}.</strong></p>
 <ul>{% if not c.shows.new and c.shows.name.after != c.shows.name.before %}<li>Renamed to {{ c.shows.name.after }}</li>{% endif %}
 {% if c.shows.parent_id.after != c.shows.parent_id.before %}<li>Its parent becomes {{ c.shows.parent_id.after }}</li>{% endif %}
+{% if c.shows.ended %}<li>{% if c.shows.ended.after %}The relationship ends{% else %}The relationship resumes{% endif %}</li>{% endif %}
 {% for f in c.shows.facts %}<li>{{ f.fact|replace("_", " ") }}:
  {% if f.before is not none %}<span class="removed">{{ f.before|fact }}</span>{% endif %}
  {% if f.after is not none %}<span class="added">{{ f.after|fact }}</span>{% else %}no longer held{% endif %}</li>{% endfor %}</ul>
-<p>It operates {{ c.shows.systems_operated|length }} systems.
+<p>{% if c.shows.kind == "third_party" %}{{ c.shows.systems_depending|length }} systems depend on it.{% else %}It operates {{ c.shows.systems_operated|length }} systems.{% endif %}
 {% if c.shows.rules_reading_these_facts %}{{ c.shows.rules_reading_these_facts|length }} scoping rules read these facts.{% endif %}</p>
 {% if c.shows.scoping_that_would_change %}<ul>{% for e in c.shows.scoping_that_would_change %}<li>Rule {{ e.rule_id }} for {{ e.system_id }}: <span class="removed">{{ e.before|replace("_", " ") }}</span> <span class="added">{{ e.after|replace("_", " ") }}</span></li>{% endfor %}</ul>
 {% elif c.shows.rules_reading_these_facts %}<p>No system's scoping changes.</p>{% endif %}{% endif %}
@@ -1144,6 +1150,8 @@ def create_app(
             as_of, known_at = moment(request, "as_of"), moment(request, "known_at")
             if request.path_params["feed"] == "criticality-tiers":
                 return ndjson(service.criticality_tiers_snapshot(as_of, known_at))
+            if request.path_params["feed"] == "third-parties":
+                return ndjson(service.third_parties_snapshot(as_of, known_at))
             return ndjson(service.expected_controls_snapshot(as_of, known_at))
         except PallasError as e:
             return Response(f"{e.field}: {e.message}\n", status_code=400)
@@ -1155,6 +1163,7 @@ def create_app(
         changes = {
             "expected-controls": service.expected_controls_changes,
             "criticality-tiers": service.criticality_tiers_changes,
+            "third-parties": service.third_parties_changes,
         }.get(request.path_params["feed"])
         if changes is None:
             return Response(status_code=404)  # the acknowledgements' change log is not built

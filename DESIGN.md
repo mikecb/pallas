@@ -1,6 +1,6 @@
 # Pallas — Governance Platform Design
 
-Status: draft v0.8 · 2026-12-02
+Status: draft v0.9 · 2026-12-10
 
 ## 1. Summary
 
@@ -49,8 +49,8 @@ Non-goals (for now)
   and reads back whether each expectation is met (see 8).
 - Blocking business actions. Pallas informs and escalates; it does not gate
   deploys or purchases.
-- Third-party and vendor risk management. Pallas may hold the register of
-  third parties as legal entities (see 13), but does not assess or price
+- Third-party and vendor risk management. Pallas holds the register of
+  third parties as legal entities (4.7), but does not assess or price
   them; that is Nomos's and Aletheia's job.
 - Legal advice. An agent's reading of a regulation is a proposal to the
   governance function, which is accountable for the interpretation.
@@ -90,6 +90,7 @@ Non-goals (for now)
 | **Statement** | One addressable sentence of a document that requires or recommends something. |
 | **System** | A product or system, held as a reference to the catalog, with the attributes that decide applicability read from it. |
 | **Legal entity** | A company or subsidiary, with the facts about it that decide whether a law applies. |
+| **Third party** | A supplier: a second kind of legal entity, with the legal facts about the relationship and the systems that depend on it. |
 | **Scoping decision** | Whether a source or document applies to a system, with the rule or reasoning and the approver. |
 | **Expected control** | A sub-control that a system is expected to meet, with the requirements and statements that produce it. Derived, never entered. |
 | **Exception** | An approved, time-limited departure from an expected control for a named system. |
@@ -319,6 +320,40 @@ the units they belong to, and who is accountable for what. It does not read
 Aletheia's scope tree or Nomos's inventory of people and teams. A system's
 owner comes with the catalog. Where a sibling needs Pallas's records matched
 to its own structure, that matching is configuration on its adapter (8).
+
+### 4.7 Third parties
+
+A third party is a legal entity of a second kind: a supplier, not one of
+the company's own. Pallas holds the register of them and the legal facts
+about each, and nothing else. Whether a supplier is secure, and what
+depending on it costs, are Nomos's and Aletheia's to find out and price.
+
+The facts held about a third party:
+
+- the contract: its reference, and the days it started and ends or renews;
+- the jurisdictions it is established in;
+- the kinds of data shared with it, in the catalog's words (personal,
+  cardholder, health, financial reporting);
+- what it provides.
+
+These are legal facts, so they are set as the company's own entities'
+facts are (4.5): drafted by anyone in the governance function, or its
+agent, and committed by a person in it. A relationship that ends is marked
+ended and stays in the record.
+
+Which systems depend on a third party follows the rule for which entity
+operates a system: whoever has the evidence (a contract, an integration
+the catalog shows) proposes, and the governance function decides. Each
+link names what the supplier provides that system. A third party operates
+none of the company's systems, and none of the company's own entities is
+depended on in this sense; the two links are kept apart.
+
+The register is published as a feed (FEEDS 5), read by Nomos for
+third-party inventory and posture and by Aletheia for third-party risk.
+Neither writes back. The jurisdiction and the data shared also decide
+which frameworks apply to the systems that depend on a third party: a
+scoping rule is to test the facts of a system's suppliers as it tests those
+of its operating entity (5.1). That part is not built yet.
 
 ## 5. Applicability and derivation
 
@@ -565,8 +600,8 @@ how reliably it works.
 The feed is a full snapshot plus a log of changes since any earlier point,
 both readable as of a past date. It is a versioned, documented format, and an
 OSCAL export of the same content is provided for other tools. The formats of
-this feed, the acknowledgement feed and the small feed of criticality tier
-definitions are specified in [FEEDS.md](FEEDS.md); each sibling does the same for what it publishes, and readers are
+this feed, the acknowledgement feed, the small feed of criticality tier
+definitions and the register of third parties (4.7) are specified in [FEEDS.md](FEEDS.md); each sibling does the same for what it publishes, and readers are
 written against those.
 
 ### 8.2 Nomos: checking
@@ -798,6 +833,7 @@ crosswalks are most complete there and it matches Aletheia's pilot domain.
 | Catalog format | OSCAL-shaped, for import and export |
 | Exceptions in the feed | Remain as expected controls, marked excepted |
 | Deployment | One company, internal |
+| Third parties | A second kind of legal entity, holding legal facts only. The governance function sets the facts and decides which systems depend on each; published as a feed. A supplier's jurisdiction and data shared may decide which frameworks apply to the systems that depend on it (Mike, 2026-12-10) |
 
 Assumed, not yet confirmed: Pallas informs and never blocks; the human UI is
 a small web view. The stack is in [STACK.md](STACK.md).
@@ -816,14 +852,10 @@ Neither blocks building.
 
 Not decided; recorded so they are not lost.
 
-3. **Third parties as legal entities.** Register third parties as a second
-   kind of legal entity beside the company's own: a supplier, not a
-   subsidiary. Pallas would hold only the legal facts: the contract, the
-   jurisdiction (which also selects the frameworks that apply), the
-   classification of the data shared with it, and the link to the systems
-   that depend on it, which live in Nomos. This would feed third-party
-   posture in Nomos and third-party risk in Aletheia. How a third party is
-   linked to a system, and who sets each fact, are open.
+3. **Third parties as legal entities.** Taken up in 4.7 (2026-12-10): the
+   link to a system is decided by the governance function on a proposal,
+   as an operating entity's is, and the governance function sets the facts.
+   Rules that scope a system by its suppliers' facts are still to build.
 
 ## 14. References
 
