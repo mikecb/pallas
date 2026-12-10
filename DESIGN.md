@@ -49,7 +49,9 @@ Non-goals (for now)
   and reads back whether each expectation is met (see 8).
 - Blocking business actions. Pallas informs and escalates; it does not gate
   deploys or purchases.
-- Third-party and vendor risk management.
+- Third-party and vendor risk management. Pallas may hold the register of
+  third parties as legal entities (see 13), but does not assess or price
+  them; that is Nomos's and Aletheia's job.
 - Legal advice. An agent's reading of a regulation is a proposal to the
   governance function, which is accountable for the interpretation.
 - Multi-tenancy. One company, deployed internally.
@@ -809,6 +811,19 @@ a small web view. The stack is in [STACK.md](STACK.md).
    consumer.
 
 Neither blocks building.
+
+### Ideas for later
+
+Not decided; recorded so they are not lost.
+
+3. **Third parties as legal entities.** Register third parties as a second
+   kind of legal entity beside the company's own: a supplier, not a
+   subsidiary. Pallas would hold only the legal facts: the contract, the
+   jurisdiction (which also selects the frameworks that apply), the
+   classification of the data shared with it, and the link to the systems
+   that depend on it, which live in Nomos. This would feed third-party
+   posture in Nomos and third-party risk in Aletheia. How a third party is
+   linked to a system, and who sets each fact, are open.
 
 ## 14. References
 
