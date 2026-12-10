@@ -557,7 +557,8 @@ PALLAS_DATABASE_URL=... uv run pallas eval mapping --record-from mapping.json \
     --model claude-opus-5-5 --as alice
 ```
 
-`list_eval_standing` says where each role stands, and why.
+`list_eval_standing` says where each role stands, and why. Results so far are in
+`docs/agent-evals.md`.
 
 ## Sign-in, the tools over HTTP, and the web view
 
