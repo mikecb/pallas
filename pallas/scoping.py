@@ -1,14 +1,26 @@
 """Scoping conditions: held as data, evaluated three-valued (STACK 5.1, 5.2).
 
 A condition is a small tree over the attributes of a system, as the catalog
-publishes them, and the facts of the legal entity that operates it:
+publishes them, the facts of the legal entity that operates it, and the
+facts of the third parties it depends on:
 
     {"all": [{"attr": "system.data_kinds", "contains": "cardholder"},
              {"not": {"attr": "system.retired", "is": true}}]}
 
 `all`, `any` and `not` combine; a leaf compares one attribute with a
 constant by `is` (equal), `in` (one of a list) or `contains` (a set holds
-it). There is nothing else to learn and nothing to parse.
+it). `supplier` holds a condition that some third party the system is
+decided to depend on must meet, and inside it `supplier.<fact>` reads that
+third party's facts, so one supplier meets the whole of it:
+
+    {"supplier": {"all": [{"attr": "supplier.data_kinds", "contains": "personal"},
+                          {"not": {"attr": "supplier.jurisdictions",
+                                   "contains": "DE"}}]}}
+
+There is nothing else to learn and nothing to parse. A system with no
+decided supplier has none that meets a condition: the register of third
+parties is itself decided, so its silence is an answer, unlike the
+catalog's.
 
 Evaluation answers True (in scope), False (out of scope) or None (unknown).
 An attribute the catalog does not have is unknown, never "no", and so is a
@@ -48,7 +60,7 @@ def _where(path: str) -> str:
     return f"condition{path}"
 
 
-def validate(condition: Any, path: str = "") -> list[str]:
+def validate(condition: Any, path: str = "", within_supplier: bool = False) -> list[str]:
     """Check a condition and return the attributes it reads. Refuses, naming
     the place, anything that is not the language."""
     if path.count(".") + path.count("[") > MAX_DEPTH * 2:
@@ -60,11 +72,21 @@ def validate(condition: Any, path: str = "") -> list[str]:
         parts = condition[op]
         if len(condition) != 1 or not isinstance(parts, list) or not parts:
             raise PallasError("invalid_input", f"`{op}` holds a list of conditions", _where(path))
-        return [a for n, p in enumerate(parts) for a in validate(p, f"{path}.{op}[{n}]")]
+        return [
+            a
+            for n, p in enumerate(parts)
+            for a in validate(p, f"{path}.{op}[{n}]", within_supplier)
+        ]
     if "not" in condition:
         if len(condition) != 1:
             raise PallasError("invalid_input", "`not` holds one condition", _where(path))
-        return validate(condition["not"], f"{path}.not")
+        return validate(condition["not"], f"{path}.not", within_supplier)
+    if "supplier" in condition:
+        if len(condition) != 1:
+            raise PallasError("invalid_input", "`supplier` holds one condition", _where(path))
+        if within_supplier:
+            raise PallasError("invalid_input", "a `supplier` is not inside another", _where(path))
+        return validate(condition["supplier"], f"{path}.supplier", True)
     attr = condition.get("attr")
     ops = [k for k in OPERATORS if k in condition]
     if not isinstance(attr, str) or len(ops) != 1 or len(condition) != 2:
@@ -93,10 +115,17 @@ def validate(condition: Any, path: str = "") -> list[str]:
             )
     elif scope == "entity" and FACT.fullmatch(name):
         pass  # facts are not a closed list; a rule for a new law needs no code
+    elif scope == "supplier" and FACT.fullmatch(name):
+        if not within_supplier:
+            raise PallasError(
+                "invalid_input",
+                "supplier.<fact> is read inside a `supplier` condition",
+                _where(f"{path}.attr"),
+            )
     else:
         raise PallasError(
             "invalid_input",
-            "an attribute is system.<name> or entity.<fact>",
+            "an attribute is system.<name>, entity.<fact> or supplier.<fact>",
             _where(f"{path}.attr"),
         )
     scalar = isinstance(value, bool) or (isinstance(value, str) and value.strip())
@@ -136,8 +165,17 @@ class Verdict:
         return sorted({r.attr for r in self.reads if r.value is None})
 
 
-def _lookup(attr: str, system: dict[str, Any], entity: dict[str, Any] | None) -> Read:
+def _lookup(
+    attr: str,
+    system: dict[str, Any],
+    entity: dict[str, Any] | None,
+    supplier: dict[str, Any] | None = None,
+) -> Read:
     scope, _, name = attr.partition(".")
+    if scope == "supplier":
+        fact = ((supplier or {}).get("facts") or {}).get(name)
+        where = f"supplier[{(supplier or {}).get('id')}].{name}"
+        return Read(where, None if fact is None else fact["value"], "decided")
     if scope == "system":
         if name == "retired":
             return Read(attr, system.get("status") == "retired", "observed")
@@ -165,14 +203,30 @@ def _compare(op: str, have: Any, want: Any) -> bool | None:
 
 
 def evaluate(
-    condition: dict[str, Any], system: dict[str, Any], entity: dict[str, Any] | None
+    condition: dict[str, Any],
+    system: dict[str, Any],
+    entity: dict[str, Any] | None,
+    suppliers: list[dict[str, Any]] | None = None,
+    _supplier: dict[str, Any] | None = None,
 ) -> Verdict:
     """In (True), out (False) or unknown (None), by Kleene's logic: `all` is
     out if any part is out, unknown if none is out and one is unknown; `any`
-    the other way about. The reads kept are those the answer rested on."""
+    the other way about. `supplier` is an `any` over the system's decided
+    suppliers, each given with its id and facts. The reads kept are those
+    the answer rested on."""
+    if "supplier" in condition:
+        found = suppliers or []
+        parts = [evaluate(condition["supplier"], system, entity, found, s) for s in found]
+        if hit := [p for p in parts if p.value is True]:
+            return Verdict(True, [r for p in hit for r in p.reads])
+        if unknown := [p for p in parts if p.value is None]:
+            return Verdict(None, [r for p in unknown for r in p.reads])
+        if not parts:
+            return Verdict(False, [Read("suppliers", [], "decided")])
+        return Verdict(False, [r for p in parts for r in p.reads])
     for op in ("all", "any"):
         if op in condition:
-            parts = [evaluate(c, system, entity) for c in condition[op]]
+            parts = [evaluate(c, system, entity, suppliers, _supplier) for c in condition[op]]
             decisive = op == "any"  # True decides an `any`, False an `all`
             if hit := [p for p in parts if p.value is decisive]:
                 return Verdict(decisive, [r for p in hit for r in p.reads])
@@ -180,10 +234,10 @@ def evaluate(
                 return Verdict(None, [r for p in unknown for r in p.reads])
             return Verdict(not decisive, [r for p in parts for r in p.reads])
     if "not" in condition:
-        inner = evaluate(condition["not"], system, entity)
+        inner = evaluate(condition["not"], system, entity, suppliers, _supplier)
         return Verdict(None if inner.value is None else not inner.value, inner.reads)
     (op,) = [k for k in OPERATORS if k in condition]
-    read = _lookup(condition["attr"], system, entity)
+    read = _lookup(condition["attr"], system, entity, _supplier)
     if read.value is None:
         return Verdict(None, [read])
     return Verdict(_compare(op, read.value, condition[op]), [read])
@@ -208,6 +262,8 @@ def words(value: Any) -> str:
         return f"({joined})"
     if "not" in value:
         return f"not {words(value['not'])}"
+    if "supplier" in value:
+        return f"some supplier has {words(value['supplier'])}"
     (op,) = [k for k in OPERATORS if k in value]
     const = value[op]
     shown = ", ".join(const) if isinstance(const, list) else str(const).lower()

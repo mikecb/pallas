@@ -53,6 +53,21 @@ class Scene:
         entity = self.entities.get(eid) if eid else None
         return entity and {"id": eid, **entity}
 
+    def suppliers(self, system_id: str) -> list[dict[str, Any]]:
+        """The third parties the system is decided to depend on, with their
+        facts, in a stable order. An ended relationship is not read."""
+        return suppliers_of(self.entities, system_id)
+
+
+def suppliers_of(entities: dict[str, dict[str, Any]], system_id: str) -> list[dict[str, Any]]:
+    return [
+        {"id": eid, **e}
+        for eid, e in sorted(entities.items())
+        if e.get("kind") == "third_party"
+        and not e.get("ended")
+        and any(x["system_id"] == system_id for x in e.get("systems", []))
+    ]
+
 
 def scope_of(
     system: dict[str, Any],
@@ -62,6 +77,7 @@ def scope_of(
     decision: dict[str, Any] | None,
     *,
     system_id: str,
+    suppliers: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Whether one source or document applies to one system, and why."""
     key = target_key(applies)
@@ -78,7 +94,9 @@ def scope_of(
             "provisional": False,
             "unscoped": False,
         }
-    verdicts = [(rid, scoping.evaluate(x["condition"], system, entity)) for rid, x in mine]
+    verdicts = [
+        (rid, scoping.evaluate(x["condition"], system, entity, suppliers)) for rid, x in mine
+    ]
     value, deciding = scoping.combine(verdicts)
     rules_out = [
         {
@@ -421,8 +439,11 @@ class ScopingMixin(Mixin):
         applies: dict[str, str],
         rules: list[tuple[str, dict[str, Any]]],
         decision: dict[str, Any] | None,
+        suppliers: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
-        return scope_of(system, entity, applies, rules, decision, system_id=system_id)
+        return scope_of(
+            system, entity, applies, rules, decision, system_id=system_id, suppliers=suppliers
+        )
 
     def _scopes_for(
         self, scene: Scene, system_id: str, system: dict[str, Any]
@@ -437,6 +458,7 @@ class ScopingMixin(Mixin):
                 applies,
                 scene.rules,
                 scene.decisions.get((system_id, key)),
+                scene.suppliers(system_id),
             )
             | {"title": scene.titles[key]}
             for key, applies in scene.targets.items()
@@ -550,6 +572,7 @@ class ScopingMixin(Mixin):
                     applies,
                     scene.rules,
                     scene.decisions.get((system_id, key)),
+                    scene.suppliers(system_id),
                 ),
             }
 
@@ -592,7 +615,7 @@ class ScopingMixin(Mixin):
         for sid, s in r.list("system"):
             if s.get("status") == "retired":
                 continue
-            v = scoping.evaluate(condition, s, scene.entity(sid))
+            v = scoping.evaluate(condition, s, scene.entity(sid), scene.suppliers(sid))
             counts[RESULT[v.value]] += 1
             missing.update(v.missing)
             provisional += v.provisional
@@ -614,7 +637,9 @@ class ScopingMixin(Mixin):
             if s.get("status") == "retired":
                 continue
             decision = scene.decisions.get((sid, key))
-            x = self._scope(sid, s, scene.entity(sid), applies, scene.rules, decision)
+            x = self._scope(
+                sid, s, scene.entity(sid), applies, scene.rules, decision, scene.suppliers(sid)
+            )
             counts["unscoped" if x["unscoped"] else x["result"]] += 1
         return {k: counts[k] for k in ("in_scope", "out_of_scope", "unscoped")}
 

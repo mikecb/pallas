@@ -73,6 +73,7 @@ TIERS = {
     "draft_document_approval": "draft",
     "list_entities": "read",
     "propose_entity_link": "write",
+    "propose_third_party_link": "write",
     "draft_entity_change": "draft",
     "list_systems": "read",
     "list_criticality_tiers": "read",
@@ -699,12 +700,15 @@ def build_server(
     # --- legal entities ---
 
     @tool()
-    def list_entities() -> dict:
-        """The company's legal entities: the facts held about each that
-        decide whether a law applies (listed, covered entity, financial
-        entity), the systems each is decided to operate, and the links still
-        proposed. Only for the governance function and audit."""
-        return call(lambda: {"items": service.list_entities(who())})
+    def list_entities(kind: str | None = None) -> dict:
+        """The legal entities: the company's own, with the facts held about
+        each that decide whether a law applies (listed, covered entity,
+        financial entity) and the systems each is decided to operate; and
+        third parties (`kind` `third_party`), suppliers with their legal
+        facts (jurisdictions, kinds of data shared, contract) and the systems
+        that depend on each. Also the links still proposed. `kind` narrows to
+        `own` or `third_party`. Only for the governance function and audit."""
+        return call(lambda: {"items": service.list_entities(who(), kind)})
 
     # --- systems and scoping ---
 
@@ -844,8 +848,12 @@ def build_server(
         data_kinds, hosted_in and serves (sets: `contains`), customer_facing,
         contains_ai and retired (`is` true or false), and criticality (`is` or
         `in` tier_1, tier_2, tier_3); `entity.<fact>` reads a fact of the legal
-        entity that operates it. Goes to the governance function, with how
-        the rule would evaluate today."""
+        entity that operates it. {"supplier": <condition>} holds where some
+        third party the system depends on meets the inner condition, in which
+        `supplier.<fact>` (jurisdictions, data_kinds, services, ...) reads that
+        supplier's facts; a system with no supplier has none that meets it.
+        Goes to the governance function, with how the rule would evaluate
+        today."""
         return call(
             service.propose_scoping_rule,
             ME,
@@ -911,6 +919,35 @@ def build_server(
         )
 
     @tool()
+    def propose_third_party_link(
+        system_id: str,
+        entity_id: str,
+        evidence: str,
+        rationale: str,
+        idempotency_key: str,
+        service_provided: str | None = None,
+        end: bool = False,
+        confidence: float | None = None,
+    ) -> dict:
+        """Say that a system depends on a third party, and what the third
+        party provides it (`service_provided`, required unless `end`).
+        `evidence` is what shows it: the contract, an integration or account
+        the catalog shows, a purchase order. With `end`, say that the system
+        no longer depends on it. Always goes to the governance function."""
+        return call(
+            service.propose_third_party_link,
+            ME,
+            system_id,
+            entity_id,
+            service=service_provided,
+            end=end,
+            evidence=evidence,
+            rationale=rationale,
+            idempotency_key=idempotency_key,
+            confidence=confidence,
+        )
+
+    @tool()
     def draft_entity_change(
         rationale: str,
         idempotency_key: str,
@@ -920,15 +957,21 @@ def build_server(
         parent_id: str | None = None,
         set_facts: dict[str, bool | str | list[str]] | None = None,
         remove_facts: list[str] | None = None,
+        kind: str | None = None,
+        ended: bool | None = None,
     ) -> dict:
         """As the governance function, prepare a new legal entity (`key` and
-        `name`) or a change to one (`entity_id`), for a person to commit. A
-        fact is a name and a value: true or false, a word, or a list of
-        words. The usual names are `listed`, `covered_entity`,
-        `business_associate`, `financial_entity`, `critical_ict_provider`
-        and `jurisdictions`. `rationale` is kept as the reasoning for each
-        fact set. Returns each fact before and after, and how to commit.
-        Nothing changes until a person does."""
+        `name`; `kind` `third_party` for a supplier) or a change to one
+        (`entity_id`), for a person to commit. A fact is a name and a value:
+        true or false, a word, or a list of words. The usual names for the
+        company's own are `listed`, `covered_entity`, `business_associate`,
+        `financial_entity`, `critical_ict_provider` and `jurisdictions`; for
+        a third party, `jurisdictions`, `data_kinds` (personal, cardholder,
+        health, financial_reporting), `services`, `contract` (its reference),
+        `contract_start` and `contract_end` (YYYY-MM-DD). `ended` ends, or
+        resumes, the relationship with a third party. `rationale` is kept as
+        the reasoning for each fact set. Returns each fact before and after,
+        and how to commit. Nothing changes until a person does."""
         return call(
             service.draft_entity_change,
             ME,
@@ -938,6 +981,8 @@ def build_server(
             parent_id=parent_id,
             set_facts=set_facts,
             remove_facts=remove_facts,
+            kind=kind,
+            ended=ended,
             rationale=rationale,
             idempotency_key=idempotency_key,
         )

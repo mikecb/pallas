@@ -115,6 +115,11 @@ feed and its OSCAL export, and the feed of criticality tiers are built.
   only a person in it commits. Which entity operates a system is proposed
   by whoever has the evidence and decided by the governance function, and
   a proposed link counts for nothing until then.
+- **Third parties.** Suppliers, held as a second kind of legal entity with
+  legal facts only: the contract, jurisdictions, the kinds of data shared,
+  what they provide, and the systems that depend on each (decided like an
+  operating entity's link). Published as the `third-parties` feed for Nomos
+  and Aletheia.
 - **Systems and scoping.** Systems are read from Nomos's catalog feed, by
   snapshot and then by cursor, and kept as a copy that is never edited
   here. A source or document applies to a system by a rule (a condition
@@ -380,6 +385,18 @@ The usual names are `listed`, `covered_entity`, `business_associate`,
 are shown only to the governance function and audit. With the web view
 running, a change waiting to be committed is under Approvals.
 
+A third party is drafted the same way, with `--third-party`, and the
+systems that depend on it are proposed and decided:
+
+```sh
+uv run pallas draft-entity-change --as alice --key acme --name "Acme Payments Ltd" \
+    --third-party --fact jurisdictions=GB --fact data_kinds=personal,cardholder \
+    --fact contract=MSA-2024-17 --fact contract_end=2027-02-28 --rationale "New supplier."
+uv run pallas link-third-party sys_payments ent_acme --as sam --service "card processing" \
+    --evidence "Contract MSA-2024-17." --rationale "From the contract."
+uv run pallas entities --as alice --kind third_party
+```
+
 A system is linked only once it has been read from the catalog. Scoping
 rules read the facts of the entity decided to operate a system; a draft
 change to an entity shows the rules that read the facts it changes and
@@ -420,7 +437,16 @@ A condition is a tree of `all`, `any` and `not` over comparisons of one
 attribute with a constant: `contains` for the sets `data_kinds`,
 `hosted_in` and `serves`; `is` for `customer_facing`, `contains_ai` and
 `retired`; `is` or `in` for `criticality`; and any of them for
-`entity.<fact>`. A rule names a source, not a version: it holds for
+`entity.<fact>`. `{"supplier": <condition>}` holds where some third party
+the system depends on meets the inner condition, in which `supplier.<fact>`
+reads that supplier's facts:
+
+```json
+{"supplier": {"all": [{"attr": "supplier.data_kinds", "contains": "personal"},
+                      {"not": {"attr": "supplier.jurisdictions", "contains": "DE"}}]}}
+```
+
+A rule names a source, not a version: it holds for
 whichever version is adopted. A system is unscoped for every adopted source
 and every source or document a rule names, until a rule or a decision says
 in or out.

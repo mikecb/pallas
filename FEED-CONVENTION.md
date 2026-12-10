@@ -73,6 +73,7 @@ doubt), and raises its own internal event for each difference.
 |---|---|---|
 | Expected controls (per system and sub-control) | Pallas | Nomos, Aletheia |
 | Acknowledgements | Pallas | Nomos |
+| Third parties (the register of suppliers) | Pallas | Nomos, Aletheia |
 | Catalog (systems, owners, attributes) | Nomos | Pallas |
 | Control results (per system and sub-control) | Nomos | Pallas, Aletheia |
 | Findings; inventory changes | Nomos | Aletheia |

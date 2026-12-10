@@ -18,6 +18,7 @@ FEED_READERS = {
     "reader:acknowledgements",
     "reader:criticality-tiers",
     "reader:expected-controls",
+    "reader:third-parties",
 }
 ROLES = {GOVERNANCE, AUDIT} | FEED_READERS
 

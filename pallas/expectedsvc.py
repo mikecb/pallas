@@ -38,6 +38,7 @@ CAUSES = {
     "scoping_rule": "scoping",
     "scoping_decision": "scoping",
     "link_entity": "entity",
+    "link_third_party": "entity",
     "add_requirements": "adoption",
 }
 # Changes that cannot alter an expected control: nothing is re-derived.

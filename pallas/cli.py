@@ -166,12 +166,16 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--for", dest="for_")
     command("approve", "approve and publish, in person", who=True).add_argument("approval_id")
 
-    command("entities", "legal entities, their facts and the systems each operates", who=True)
+    p = command("entities", "legal entities, their facts and the systems each operates", who=True)
+    p.add_argument("--kind", choices=["own", "third_party"])
     p = command("draft-entity-change", "prepare a new legal entity or a change to one", who=True)
     p.add_argument("--entity", help="the entity to change, ent_...")
     p.add_argument("--key", help="for a new entity")
     p.add_argument("--name")
     p.add_argument("--parent")
+    p.add_argument("--third-party", action="store_true", help="a new supplier, not our own")
+    p.add_argument("--end", action="store_true", help="the relationship with a third party ends")
+    p.add_argument("--resume", action="store_true", help="an ended relationship resumes")
     p.add_argument(
         "--fact",
         action="append",
@@ -189,6 +193,13 @@ def main(argv: list[str] | None = None) -> None:
     p = command("link-entity", "propose which legal entity operates a system", who=True)
     p.add_argument("system_id")
     p.add_argument("entity_id")
+    p.add_argument("--evidence", required=True)
+    p.add_argument("--rationale", required=True)
+    p = command("link-third-party", "propose that a system depends on a third party", who=True)
+    p.add_argument("system_id")
+    p.add_argument("entity_id")
+    p.add_argument("--service", help="what the third party provides the system")
+    p.add_argument("--end", action="store_true", help="it no longer depends on it")
     p.add_argument("--evidence", required=True)
     p.add_argument("--rationale", required=True)
 
@@ -350,7 +361,10 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--system")
     p.add_argument("--full", action="store_true", help="list every gap, not just the counts")
     p = command("feed", "print a feed's snapshot, or its changes, as JSON Lines")
-    p.add_argument("name", choices=["acknowledgements", "criticality-tiers", "expected-controls"])
+    p.add_argument(
+        "name",
+        choices=["acknowledgements", "criticality-tiers", "expected-controls", "third-parties"],
+    )
     p.add_argument("--after", help="the changes after this cursor (not acknowledgements)")
     p.add_argument("--as-of", dest="as_of", help="the snapshot on a date (not acknowledgements)")
 
@@ -840,7 +854,7 @@ def _run(args) -> None:
         case "approve":
             _show(service.commit_approval(_person(args), args.approval_id))
         case "entities":
-            _show(service.list_entities(_person(args)))
+            _show(service.list_entities(_person(args), args.kind))
         case "draft-entity-change":
             facts = {}
             for item in args.fact:
@@ -859,6 +873,8 @@ def _run(args) -> None:
                     parent_id=args.parent,
                     set_facts=facts,
                     remove_facts=args.remove_fact,
+                    kind="third_party" if args.third_party else None,
+                    ended=True if args.end else (False if args.resume else None),
                     rationale=args.rationale,
                     idempotency_key=key,
                 )
@@ -896,6 +912,20 @@ def _run(args) -> None:
                     _who(args, human=False),
                     args.system_id,
                     args.entity_id,
+                    evidence=args.evidence,
+                    rationale=args.rationale,
+                    idempotency_key=key,
+                )
+            )
+        case "link-third-party":
+            key = f"cli:link-tp:{args.system_id}:{args.entity_id}:{args.end}:{args.service}"
+            _show(
+                service.propose_third_party_link(
+                    _who(args, human=False),
+                    args.system_id,
+                    args.entity_id,
+                    service=args.service,
+                    end=args.end,
                     evidence=args.evidence,
                     rationale=args.rationale,
                     idempotency_key=key,
@@ -1153,6 +1183,13 @@ def _run(args) -> None:
             tiers = args.name == "criticality-tiers"
             if args.name == "acknowledgements":
                 lines = service.acknowledgement_feed()
+            elif args.name == "third-parties":
+                at = datetime.fromisoformat(args.as_of).replace(tzinfo=UTC) if args.as_of else None
+                lines = (
+                    service.third_parties_changes(args.after)
+                    if args.after is not None
+                    else service.third_parties_snapshot(at)
+                )
             elif args.after is not None:
                 changes = tiers and service.criticality_tiers_changes
                 lines = (changes or service.expected_controls_changes)(args.after)

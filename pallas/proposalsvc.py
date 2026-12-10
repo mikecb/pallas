@@ -44,6 +44,7 @@ GROUPS = {
     "retire_sub_control": "control",
     "split_sub_control": "control",
     "link_entity": "entity",
+    "link_third_party": "entity",
     "add_requirements": "requirements",
 }
 GROUP_NAMES = {
@@ -378,6 +379,21 @@ class ProposalsMixin(Mixin):
             "untrusted_evidence": change.get("evidence"),
         }
 
+    def _shows_link_third_party(
+        self, r: Reader, p: dict[str, Any], listed: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        change = p["change"]
+        system = r.get("system", change["system_id"]) or {}
+        entity = r.get("entity", change["entity_id"]) or {}
+        return {
+            "system": {"id": change["system_id"], "name": system.get("name")},
+            "entity": {"id": change["entity_id"], "name": entity.get("name")},
+            "end": change["end"],
+            "untrusted_service": change.get("service"),
+            "replaces": change.get("replaces"),
+            "untrusted_evidence": change.get("evidence"),
+        }
+
     @staticmethod
     def _draft_shows(
         r: Reader, doc: dict[str, Any] | None, did: str, draft: dict[str, Any]
@@ -647,6 +663,17 @@ class ProposalsMixin(Mixin):
                 kept.append((mid, m))
             return rep(world, mappings={**world.mappings, frm: kept})
         scene = world.scene
+        if kind == "link_third_party":
+            entity = scene.entities.get(change["entity_id"])
+            if entity is None:
+                return f"{change['entity_id']} is no longer there."
+            systems = [
+                x for x in entity.get("systems", []) if x["system_id"] != change["system_id"]
+            ]
+            if not change["end"]:
+                systems.append({k: change[k] for k in ("system_id", "service", "evidence")})
+            entities = scene.entities | {change["entity_id"]: entity | {"systems": systems}}
+            return rep(world, scene=rep(scene, entities=entities))
         if kind == "scoping_rule":
             rid = change["rule_id"]
             rules = [(i, x) for i, x in scene.rules if i != rid]

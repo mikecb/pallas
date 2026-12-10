@@ -62,6 +62,13 @@ def describe_change(change: dict[str, Any]) -> str:
     if kind == "link_entity":
         was = f", in place of {change['replaces']}" if change["replaces"] else ""
         return f"Record that {change['entity_id']} operates {change['system_id']}{was}"
+    if kind == "link_third_party":
+        if change["end"]:
+            return f"Record that {change['system_id']} no longer depends on {change['entity_id']}"
+        return (
+            f"Record that {change['system_id']} depends on {change['entity_id']}"
+            f" for {change['service']}"
+        )
     if kind == "scoping_rule":
         target = _target(change["applies"])
         if change["retire"]:

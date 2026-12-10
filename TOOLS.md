@@ -51,7 +51,11 @@ Differences from the catalogue below, as built:
   person in the governance function types to commit, `pallas
   commit-entity-change`; in the web view the change is under Approvals.
 - `propose_entity_link` takes the evidence as words, and refuses a system
-  not read from the catalog. No platform role is offered it yet: the
+  not read from the catalog, and a third party.
+- `propose_third_party_link` takes what the supplier provides
+  (`service_provided`) and the evidence as words, and refuses a system not
+  read from the catalog, an entity that is not a third party, and a third
+  party whose relationship has ended. No platform role is offered it. No platform role is offered it yet: the
   Catalog agent is not built.
 - `list_systems`, `get_system`, `get_scoping`, `propose_scoping_rule` and
   `propose_scoping_decision` are built, and `list_scoping_rules`, which
@@ -312,9 +316,10 @@ changed; re-read and retry), `stale_draft`.
 |---|---|---|---|
 | `propose_scoping_rule` | Write | 2 | Add, change or retire a rule saying when a source or document applies. Goes to the governance function. |
 | `propose_scoping_decision` | Write | 2 | Say that a source does or does not apply to one system where no rule fits, with reasoning. Goes to the governance function. |
-| `list_entities` | Read | 2 | The legal entities, the facts held about each, and the systems linked to each. Restricted. |
+| `list_entities` | Read | 2 | The legal entities, own and third parties (`kind`), the facts held about each, and the systems linked to each. Restricted. |
 | `propose_entity_link` | Write | 2 | Say which legal entity operates a system, citing the catalog evidence. Goes to the governance function; nothing is scoped on it until decided. |
-| `draft_entity_change` | Draft | 2 | Add a legal entity or change the facts about one. The page shows every rule that reads the fact and the what-if. |
+| `draft_entity_change` | Draft | 2 | Add a legal entity or a third party, or change the facts about one, or end a relationship with a third party. The page shows every rule that reads the fact and the what-if. |
+| `propose_third_party_link` | Write | 2 | Say that a system depends on a third party and what it provides, or no longer does, citing the evidence. Goes to the governance function. |
 | `draft_role_grant` | Draft | 2 | For the governance function: give a person, or a service a `reader:` role for one feed, a role. The page shows their roles before and after. |
 
 ### 2.6 Exceptions

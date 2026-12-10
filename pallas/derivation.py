@@ -109,6 +109,7 @@ def derive(world: World, system_id: str) -> Derived:
             scene.rules,
             scene.decisions.get((system_id, key)),
             system_id=system_id,
+            suppliers=scene.suppliers(system_id),
         )
         | {"title": scene.titles[key]}
         for key, applies in scene.targets.items()
