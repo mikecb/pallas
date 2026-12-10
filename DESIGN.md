@@ -352,8 +352,13 @@ The register is published as a feed (FEEDS 5), read by Nomos for
 third-party inventory and posture and by Aletheia for third-party risk.
 Neither writes back. The jurisdiction and the data shared also decide
 which frameworks apply to the systems that depend on a third party: a
-scoping rule is to test the facts of a system's suppliers as it tests those
-of its operating entity (5.1). That part is not built yet.
+scoping rule tests the facts of a system's suppliers as it tests those of
+its operating entity (5.1). A rule asks whether *some* supplier meets a
+condition, so "personal data shared with a supplier established outside
+the EEA" is one supplier meeting both halves. A system with no decided
+supplier has none that meets it: the register is itself decided, so its
+silence is an answer, unlike the catalog's. A supplier's fact that is not
+held is unknown, as an entity's is.
 
 ## 5. Applicability and derivation
 
@@ -362,7 +367,8 @@ of its operating entity (5.1). That part is not built yet.
 A source or document applies to a system by a **rule** or by a **decision**.
 
 - A rule is a condition over system attributes and, where the law turns on
-  it, the attributes of the legal entity that operates the system (4.5): "PCI DSS applies to any system
+  it, the attributes of the legal entity that operates the system (4.5) or
+  of the third parties it depends on (4.7): "PCI DSS applies to any system
   that stores, processes or transmits cardholder data." Rules are approved
   once and then evaluated automatically as systems change.
 - A decision is a recorded judgement for one system where no rule fits, with
@@ -855,7 +861,7 @@ Not decided; recorded so they are not lost.
 3. **Third parties as legal entities.** Taken up in 4.7 (2026-12-10): the
    link to a system is decided by the governance function on a proposal,
    as an operating entity's is, and the governance function sets the facts.
-   Rules that scope a system by its suppliers' facts are still to build.
+   Rules scope a system by its suppliers' facts.
 
 ## 14. References
 

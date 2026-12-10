@@ -647,8 +647,6 @@ class ProposalsMixin(Mixin):
         rep = dataclasses.replace
         if kind in ("create_document", "update_draft"):
             return "A draft binds nothing: no expected control changes until a version is approved."
-        if kind == "link_third_party":
-            return "Which third parties a system depends on changes no expected control."
         if kind == "add_requirements":
             return (
                 "Requirements read from text join a source that is not adopted yet; "
@@ -665,6 +663,17 @@ class ProposalsMixin(Mixin):
                 kept.append((mid, m))
             return rep(world, mappings={**world.mappings, frm: kept})
         scene = world.scene
+        if kind == "link_third_party":
+            entity = scene.entities.get(change["entity_id"])
+            if entity is None:
+                return f"{change['entity_id']} is no longer there."
+            systems = [
+                x for x in entity.get("systems", []) if x["system_id"] != change["system_id"]
+            ]
+            if not change["end"]:
+                systems.append({k: change[k] for k in ("system_id", "service", "evidence")})
+            entities = scene.entities | {change["entity_id"]: entity | {"systems": systems}}
+            return rep(world, scene=rep(scene, entities=entities))
         if kind == "scoping_rule":
             rid = change["rule_id"]
             rules = [(i, x) for i, x in scene.rules if i != rid]

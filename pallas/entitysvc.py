@@ -25,6 +25,7 @@ from .links import approval_link
 from .mixin import Mixin
 from .model import Op, PallasError, Principal
 from .scoping import RESULT
+from .scopingsvc import suppliers_of
 from .store import Reader, new_id
 
 FACT_NAME = re.compile(r"[a-z][a-z0-9_]{0,62}")
@@ -295,7 +296,7 @@ class EntitiesMixin(Mixin):
                     },
                     "facts": facts,
                     "systems_operated" if not third else "systems_depending": systems,
-                    **self._entity_effect(tx, entity_id, before, facts),
+                    **self._entity_effect(tx, entity_id, before, facts, ended),
                 },
             }
             result = {
@@ -315,32 +316,58 @@ class EntitiesMixin(Mixin):
         return result | {"ledger_ref": [entry.id]}
 
     def _entity_effect(
-        self, r: Reader, entity_id: str, before: dict[str, Any], facts: list[dict[str, Any]]
+        self,
+        r: Reader,
+        entity_id: str,
+        before: dict[str, Any],
+        facts: list[dict[str, Any]],
+        ended: bool | None = None,
     ) -> dict[str, Any]:
         """Every scoping rule that reads a changed fact, and what it would then
-        decide for each system the entity operates (DESIGN 4.5)."""
-        changed = {f"entity.{f['fact']}" for f in facts}
-        reading = [
-            (rid, rule)
-            for rid, rule in r.list("scoping_rule")
-            if changed & set(scoping.validate(rule["condition"]))
-        ]
+        decide for each system the entity operates or, for a third party,
+        each system that depends on it (DESIGN 4.5, 4.7)."""
+        third = kind_of(before) == THIRD_PARTY
+        prefix = "supplier." if third else "entity."
+        changed = {f"{prefix}{f['fact']}" for f in facts}
+
+        def reads(rule) -> bool:
+            attrs = set(scoping.validate(rule["condition"]))
+            if third and ended is not None:  # ending one changes every supplier rule
+                return any(a.startswith("supplier.") for a in attrs)
+            return bool(changed & attrs)
+
+        reading = [(rid, rule) for rid, rule in r.list("scoping_rule") if reads(rule)]
         after_facts = {k: v for k, v in before["facts"].items()}
         for f in facts:
             if f["after"] is None:
                 after_facts.pop(f["fact"], None)
             else:
                 after_facts[f["fact"]] = {"value": f["after"]}
-        now = {"id": entity_id, **before}
-        then = {"id": entity_id, **before, "facts": after_facts}
+        entities = dict(r.list("entity"))
+        now = entities | {entity_id: before}
+        then_entity = before | {"facts": after_facts}
+        if ended is not None:
+            then_entity["ended"] = ended
+        then = entities | {entity_id: then_entity}
+        links = dict(r.list("entity_link"))
+        if third:
+            affected = sorted(x["system_id"] for x in before.get("systems", []))
+        else:
+            affected = sorted(s for s, link in links.items() if link["entity_id"] == entity_id)
+
+        def parties(world: dict[str, dict[str, Any]], sid: str):
+            eid = (links.get(sid) or {}).get("entity_id")
+            operator = {"id": eid, **world[eid]} if eid in world else None
+            return operator, suppliers_of(world, sid)
+
         effect = []
-        for sid, link in r.list("entity_link"):
+        for sid in affected if reading else []:
             system = r.get("system", sid)
-            if link["entity_id"] != entity_id or system is None:
+            if system is None:
                 continue
             for rid, rule in reading:
-                was = scoping.evaluate(rule["condition"], system, now).value
-                will = scoping.evaluate(rule["condition"], system, then).value
+                was = scoping.evaluate(rule["condition"], system, *parties(now, sid)).value
+                will = scoping.evaluate(rule["condition"], system, *parties(then, sid)).value
                 if was != will:
                     effect.append(
                         {
@@ -426,8 +453,7 @@ class EntitiesMixin(Mixin):
                     Op(op="put", kind="entity_change", id=change_id, data=c | result),
                 ],
             )
-            if kind_of(after) == OWN:  # a third party's facts are read by no scoping rule
-                self._rederive(tx, {"kind": "entity", "detail": f"Facts of {eid} changed"})
+            self._rederive(tx, {"kind": "entity", "detail": f"Facts of {eid} changed"})
         return result | {"ledger_ref": [entry.id]}
 
     def decline_entity_change(self, principal: Principal, change_id: str) -> dict[str, Any]:

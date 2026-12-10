@@ -437,7 +437,16 @@ A condition is a tree of `all`, `any` and `not` over comparisons of one
 attribute with a constant: `contains` for the sets `data_kinds`,
 `hosted_in` and `serves`; `is` for `customer_facing`, `contains_ai` and
 `retired`; `is` or `in` for `criticality`; and any of them for
-`entity.<fact>`. A rule names a source, not a version: it holds for
+`entity.<fact>`. `{"supplier": <condition>}` holds where some third party
+the system depends on meets the inner condition, in which `supplier.<fact>`
+reads that supplier's facts:
+
+```json
+{"supplier": {"all": [{"attr": "supplier.data_kinds", "contains": "personal"},
+                      {"not": {"attr": "supplier.jurisdictions", "contains": "DE"}}]}}
+```
+
+A rule names a source, not a version: it holds for
 whichever version is adopted. A system is unscoped for every adopted source
 and every source or document a rule names, until a rule or a decision says
 in or out.

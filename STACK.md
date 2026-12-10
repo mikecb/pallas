@@ -264,9 +264,18 @@ Entities and their links are built ahead of the rules that will read them
   systems are held in its own record (`systems`, each with the system, what
   it provides and the evidence), so one version of the record is one line
   of the third-parties feed (FEEDS 5). A proposal `link_third_party` adds,
-  changes or ends one, on the governance function's acceptance; it
-  re-derives nothing. A drafted change to its facts is not made stale by a
-  change to its systems. Its facts are read by no scoping rule yet.
+  changes or ends one, on the governance function's acceptance, and
+  re-derives with cause `entity`. A drafted change to its facts is not
+  made stale by a change to its systems.
+- A scoping condition reads a system's suppliers through `{"supplier":
+  <condition>}`, true when some decided, not-ended supplier meets the
+  inner condition, in which `supplier.<fact>` reads that supplier's facts.
+  It is three-valued like the rest: true if one meets it, unknown if none
+  does and one might, false otherwise, and false with no supplier. A read
+  is named `supplier[<id>].<fact>`, so `missing` says which supplier lacks
+  what. A draft change to a third party shows the rules that read the
+  facts it changes (all supplier rules, when it ends the relationship) and
+  each answer that would change for the systems depending on it.
 
 A draft change shows the scoping rules that read the facts it changes and
 what each would then decide for the systems the entity operates (5.2b). A
@@ -284,7 +293,8 @@ commit re-derives every system's expected controls (5.3a).
   or retires systems re-derives their expected controls in the same
   transaction (5.3a). It has been run against Nomos's own feed server.
 - **Conditions** are `pallas/scoping.py`: validation on write (an attribute
-  of `system` from the catalog's table, or any `entity.<fact>`; the
+  of `system` from the catalog's table, any `entity.<fact>`, or, inside a
+  `supplier` condition, any `supplier.<fact>`; the
   comparison must suit the attribute's type) and Kleene evaluation. A
   result keeps the attribute values it rested on: for `all`, the parts that
   were out, or else the unknown ones; `any` the other way about.

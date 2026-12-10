@@ -38,10 +38,11 @@ CAUSES = {
     "scoping_rule": "scoping",
     "scoping_decision": "scoping",
     "link_entity": "entity",
+    "link_third_party": "entity",
     "add_requirements": "adoption",
 }
 # Changes that cannot alter an expected control: nothing is re-derived.
-INERT = {"create_document", "update_draft", "link_third_party"}
+INERT = {"create_document", "update_draft"}
 
 WHAT_IF_TYPES = (
     "adopt_source",

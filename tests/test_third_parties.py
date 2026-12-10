@@ -120,10 +120,7 @@ def test_a_dependency_is_proposed_by_anyone_and_decided_by_governance(register):
     shown = register.get_proposal(out["proposal_id"])
     with refused("not_permitted_for_tier"):
         register.decide_proposal(agent("sam"), out["proposal_id"], "accept", "Mine", "d0")
-    seq = len(register.store.entries())
     accept(register, out, "d1")
-    # It changes no expected control, so nothing is re-derived.
-    assert not [e for e in register.store.entries()[seq:] if e.type == "rederived"]
     assert shown["summary"].startswith("Record that sys_payments depends")
 
     [tp] = register.third_parties_of("sys_payments")
@@ -269,3 +266,126 @@ def test_third_parties_through_the_tools(register):
     assert out["outcome"] == "proposed"
     names = {t.name for t in asyncio.run(gia.list_tools())}
     assert "propose_third_party_link" in names
+
+
+# --- scoping by a system's suppliers (DESIGN 4.7, 5.1) ----------------------------------
+
+from pallas import scoping  # noqa: E402
+from tests.test_scoping import PCI, A, catalog, scoped, system  # noqa: E402, F401
+
+OUTSIDE_EEA_WITH_PERSONAL_DATA = {
+    "supplier": {
+        "all": [
+            {"attr": "supplier.data_kinds", "contains": "personal"},
+            {"not": {"attr": "supplier.jurisdictions", "contains": "DE"}},
+        ]
+    }
+}
+
+
+def supplier(eid, **facts):
+    return {"id": eid, "facts": {k: {"value": v} for k, v in facts.items()}}
+
+
+def test_one_supplier_must_meet_the_whole_condition():
+    rule = OUTSIDE_EEA_WITH_PERSONAL_DATA
+    pay = system()
+    assert scoping.evaluate(rule, pay, None, []).value is False  # no supplier, none meets it
+    de = supplier("ent_de", data_kinds=["personal"], jurisdictions=["DE"])
+    us = supplier("ent_us", data_kinds=["telemetry"], jurisdictions=["US"])
+    # Personal data goes to one, a non-EEA supplier is the other: neither meets it.
+    assert scoping.evaluate(rule, pay, None, [de, us]).value is False
+    both = supplier("ent_both", data_kinds=["personal"], jurisdictions=["US"])
+    v = scoping.evaluate(rule, pay, None, [de, both])
+    assert v.value is True
+    assert {r.attr for r in v.reads} == {
+        "supplier[ent_both].data_kinds",
+        "supplier[ent_both].jurisdictions",
+    }
+    # A fact not held is unknown, never no.
+    vague = supplier("ent_vague", data_kinds=["personal"])
+    v = scoping.evaluate(rule, pay, None, [de, vague])
+    assert v.value is None and v.missing == ["supplier[ent_vague].jurisdictions"]
+    assert scoping.words(rule).startswith("some supplier has (supplier.data_kinds includes")
+
+
+@pytest.mark.parametrize(
+    "condition",
+    [
+        {"attr": "supplier.jurisdictions", "contains": "US"},  # outside a `supplier`
+        {"supplier": {"supplier": {"attr": "supplier.listed", "is": True}}},
+        {"supplier": {"attr": "supplier.listed", "is": True}, "not": PCI},
+        {"supplier": {"attr": "supplier.Bad", "is": True}},
+    ],
+)
+def test_what_a_supplier_condition_refuses(condition):
+    with refused("invalid_input"):
+        scoping.validate(condition)
+
+
+def test_a_rule_scopes_a_system_by_its_decided_suppliers(scoped):  # noqa: F811
+    d = scoped.draft_entity_change(
+        agent("gia"),
+        key="cloudco",
+        name="CloudCo Inc",
+        kind="third_party",
+        set_facts={"data_kinds": ["personal"]},
+        rationale="New supplier.",
+        idempotency_key="tp",
+    )
+    scoped.commit_entity_change(person("gia"), d["entity_change_id"])
+    rule = scoped.propose_scoping_rule(
+        agent("gia"),
+        source_id=A,
+        condition=OUTSIDE_EEA_WITH_PERSONAL_DATA,
+        rationale="Transfers outside the EEA.",
+        idempotency_key="r1",
+    )
+    scoped.decide_proposal(person("gia"), rule["proposal_id"], "accept", "ok", "a1")
+    assert scoped.get_scoping("sys_pay", source_id=A)["result"] == "out_of_scope"
+
+    link = scoped.propose_third_party_link(
+        agent("sam"),
+        "sys_pay",
+        "ent_cloudco",
+        service="hosting",
+        evidence="Contract C-1.",
+        rationale="r",
+        idempotency_key="l1",
+    )
+    # The proposal shows what it would do; nothing is read from it until decided.
+    [shown] = [
+        p for p in scoped.proposals_to_decide(person("gia")) if p["id"] == link["proposal_id"]
+    ]
+    assert scoped.get_scoping("sys_pay", source_id=A)["result"] == "out_of_scope"
+    scoped.decide_proposal(person("gia"), link["proposal_id"], "accept", "ok", "a2")
+    pay = scoped.get_scoping("sys_pay", source_id=A)
+    assert pay["unscoped"] and pay["missing"] == ["supplier[ent_cloudco].jurisdictions"]
+    assert "cannot yet work out" not in json.dumps(shown["shows"]["effect"])
+
+    # Its jurisdiction, once committed, settles it; the draft shows that first.
+    d = scoped.draft_entity_change(
+        agent("gia"),
+        entity_id="ent_cloudco",
+        set_facts={"jurisdictions": ["US"]},
+        rationale="Incorporated in Delaware.",
+        idempotency_key="j1",
+    )
+    assert d["shows"]["scoping_that_would_change"] == [
+        {
+            "system_id": "sys_pay",
+            "rule_id": rule["rule_id"],
+            "before": "unknown",
+            "after": "in_scope",
+        }
+    ]
+    scoped.commit_entity_change(person("gia"), d["entity_change_id"])
+    assert scoped.get_scoping("sys_pay", source_id=A)["result"] == "in_scope"
+
+    # Ending the relationship takes it back out.
+    end = scoped.draft_entity_change(
+        agent("gia"), entity_id="ent_cloudco", ended=True, rationale="Exited.", idempotency_key="x"
+    )
+    assert end["shows"]["scoping_that_would_change"][0]["after"] == "out_of_scope"
+    scoped.commit_entity_change(person("gia"), end["entity_change_id"])
+    assert scoped.get_scoping("sys_pay", source_id=A)["result"] == "out_of_scope"

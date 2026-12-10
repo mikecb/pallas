@@ -848,8 +848,12 @@ def build_server(
         data_kinds, hosted_in and serves (sets: `contains`), customer_facing,
         contains_ai and retired (`is` true or false), and criticality (`is` or
         `in` tier_1, tier_2, tier_3); `entity.<fact>` reads a fact of the legal
-        entity that operates it. Goes to the governance function, with how
-        the rule would evaluate today."""
+        entity that operates it. {"supplier": <condition>} holds where some
+        third party the system depends on meets the inner condition, in which
+        `supplier.<fact>` (jurisdictions, data_kinds, services, ...) reads that
+        supplier's facts; a system with no supplier has none that meets it.
+        Goes to the governance function, with how the rule would evaluate
+        today."""
         return call(
             service.propose_scoping_rule,
             ME,
