@@ -33,7 +33,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, RedirectResponse, Response
 from starlette.routing import Route
 
-from . import httpsafe, oscalexport
+from . import commonfeed, httpsafe, oscalexport
 from .auth import AuthError, OidcSettings, OidcVerifier
 from .authority import FEED_READERS, GOVERNANCE, roles
 from .model import PallasError, Principal
@@ -1140,41 +1140,94 @@ def create_app(
             raise PallasError("invalid_input", "an ISO 8601 date or time", name) from None
         return at if at.tzinfo else at.replace(tzinfo=UTC)
 
-    def feed_snapshot(request: Request):
-        """A feed's snapshot as JSON Lines (FEEDS 1)."""
-        if refused := feed_reader(request):
-            return refused
-        try:
-            if request.path_params["feed"] == "acknowledgements":
-                return ndjson(service.acknowledgement_feed())
-            as_of, known_at = moment(request, "as_of"), moment(request, "known_at")
-            if request.path_params["feed"] == "criticality-tiers":
-                return ndjson(service.criticality_tiers_snapshot(as_of, known_at))
-            if request.path_params["feed"] == "third-parties":
-                return ndjson(service.third_parties_snapshot(as_of, known_at))
-            return ndjson(service.expected_controls_snapshot(as_of, known_at))
-        except PallasError as e:
-            return Response(f"{e.field}: {e.message}\n", status_code=400)
+    def snapshot_lines(request: Request) -> list[dict]:
+        """A feed's schema-1 snapshot (FEEDS 1.3)."""
+        as_of, known_at = moment(request, "as_of"), moment(request, "known_at")
+        if request.path_params["feed"] == "acknowledgements":
+            return service.acknowledgement_feed(as_of, known_at)
+        if request.path_params["feed"] == "criticality-tiers":
+            return service.criticality_tiers_snapshot(as_of, known_at)
+        if request.path_params["feed"] == "third-parties":
+            return service.third_parties_snapshot(as_of, known_at)
+        return service.expected_controls_snapshot(as_of, known_at)
 
-    def feed_changes(request: Request):
-        """A feed's changes after a cursor as JSON Lines (FEEDS 1.3)."""
-        if refused := feed_reader(request):
-            return refused
+    def change_lines(request: Request) -> list[dict] | None:
+        """A feed's schema-1 changes after a cursor (FEEDS 1.3), or None for
+        a feed with no change log."""
         changes = {
             "expected-controls": service.expected_controls_changes,
             "criticality-tiers": service.criticality_tiers_changes,
             "third-parties": service.third_parties_changes,
+            "acknowledgements": service.acknowledgements_changes,
         }.get(request.path_params["feed"])
         if changes is None:
-            return Response(status_code=404)  # the acknowledgements' change log is not built
+            return None
         try:
             limit = int(request.query_params.get("limit", 10_000))
-            after = request.query_params.get("after")
-            return ndjson(changes(after or "", limit))
         except ValueError:
-            return Response("limit: a whole number\n", status_code=400)
+            raise PallasError("invalid_input", "a whole number", "limit") from None
+        return changes(request.query_params.get("after") or "", limit)
+
+    def feed_snapshot(request: Request):
+        """A feed's snapshot as JSON Lines, schema 1 (FEEDS 1)."""
+        if refused := feed_reader(request):
+            return refused
+        try:
+            return ndjson(snapshot_lines(request))
         except PallasError as e:
             return Response(f"{e.field}: {e.message}\n", status_code=400)
+
+    def feed_changes(request: Request):
+        """A feed's changes after a cursor as JSON Lines, schema 1 (FEEDS 1.3)."""
+        if refused := feed_reader(request):
+            return refused
+        try:
+            lines = change_lines(request)
+        except PallasError as e:
+            return Response(f"{e.field}: {e.message}\n", status_code=400)
+        return Response(status_code=404) if lines is None else ndjson(lines)
+
+    def unknown_parameter(request: Request, known: set[str]) -> Response | None:
+        """The convention refuses a parameter it does not know (FEEDS 1.8)."""
+        extra = sorted(set(request.query_params) - known)
+        if extra:
+            return Response(f"{extra[0]}: not a parameter of this endpoint\n", status_code=400)
+        return None
+
+    def recorded(seqs: list[int]) -> dict[int, datetime]:
+        with service.store.reader() as r:
+            return r.recorded_at_many(seqs)
+
+    def common_snapshot(request: Request):
+        """A feed's snapshot in the family's common line, schema 2 (FEEDS 1.8)."""
+        if refused := feed_reader(request) or unknown_parameter(request, {"as_of", "known_at"}):
+            return refused
+        name = request.path_params["feed"]
+        try:
+            return ndjson(commonfeed.snapshot(name, snapshot_lines(request), recorded))
+        except PallasError as e:
+            return Response(f"{e.field}: {e.message}\n", status_code=400)
+
+    def common_changes(request: Request):
+        """A feed's changes in the family's common line, schema 2 (FEEDS 1.8)."""
+        if refused := feed_reader(request) or unknown_parameter(request, {"after", "limit"}):
+            return refused
+        name = request.path_params["feed"]
+
+        def last_record(key: dict, seq: int) -> dict | None:
+            kind, id = commonfeed.STORED[name], commonfeed.stored_id(name, key)
+            with service.store.reader() as r:
+                return r.version_before(kind, id, seq)
+
+        if "after" not in request.query_params:
+            return Response("after: a cursor this feed gave, or 0\n", status_code=400)
+        try:
+            lines = change_lines(request)
+        except PallasError as e:
+            return Response(f"{e.field}: {e.message}\n", status_code=400)
+        if lines is None:
+            return Response(status_code=404)
+        return ndjson(commonfeed.changes(name, lines, last_record))
 
     def feed_oscal(request: Request):
         """The expected-controls snapshot as OSCAL, in one zip (FEEDS 2.5)."""
@@ -1263,6 +1316,8 @@ def create_app(
             Route("/claim", form_of_ours(claim, fresh=True, back="/claim"), methods=["POST"]),
             Route("/tiers", tiers),
             Route("/tiers", form_of_ours(set_tiers, fresh=True, back="/tiers"), methods=["POST"]),
+            Route("/feeds/v1/{feed}/snapshot", common_snapshot),
+            Route("/feeds/v1/{feed}/changes", common_changes),
             Route("/feeds/{feed}/snapshot", feed_snapshot),
             Route("/feeds/{feed}/changes", feed_changes),
             Route("/feeds/{feed}/oscal", feed_oscal),

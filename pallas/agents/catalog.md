@@ -35,6 +35,13 @@ reads. The lasting fix is the catalog: the owner records the attribute in
 Nomos, and the rules then decide. Whatever you propose, say in your
 findings which attribute is missing, for which system, and who owns it.
 
+When `missing` is `suppliers`, no supplier is recorded for the system, and
+a rule that reads a supplier's facts cannot be answered. That is not "it
+does not apply": a link nobody recorded may exist. Propose no decision for
+it. Say in your findings that the system's suppliers are unknown, so that
+the link is found (by Nomos's discovery agent, or its owner) and recorded
+with `propose_third_party_link`, or governance decides the scope.
+
 For each question, decide one of three things.
 
 - **The rest of the record makes the answer plain.** The system's name,

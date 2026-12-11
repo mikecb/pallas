@@ -356,9 +356,15 @@ scoping rule tests the facts of a system's suppliers as it tests those of
 its operating entity (5.1). A rule asks whether *some* supplier meets a
 condition, so "personal data shared with a supplier established outside
 the EEA" is one supplier meeting both halves. A system with no decided
-supplier has none that meets it: the register is itself decided, so its
-silence is an answer, unlike the catalog's. A supplier's fact that is not
-held is unknown, as an entity's is.
+supplier is unknown for such a rule, never out of scope: absent is not
+"no", here as in the catalog, and a link nobody has recorded may still
+exist (decided 2026-12-10). The system is unscoped and is reported as a
+gap (`supplier_links_unknown`). A connection detected but not known has
+to be investigated and made known, which is one of the discovery agent's
+roles; governance settles it by deciding the link, or by deciding the
+system's scope directly. A system with recorded suppliers none of which
+meets the rule is out of scope. A supplier's fact that is not held is
+unknown, as an entity's is.
 
 ## 5. Applicability and derivation
 
@@ -376,7 +382,9 @@ A source or document applies to a system by a **rule** or by a **decision**.
 
 Both in-scope and out-of-scope results are stored. A system that no rule or
 decision covers for a given source is reported as *unscoped*, which is
-different from out of scope.
+different from out of scope. So is one a rule cannot answer because
+something it reads is absent: an attribute the catalog lacks, or a
+supplier nobody has recorded (4.7).
 
 A profile narrows a source to the requirements the company has selected, as an
 OSCAL profile does (for example the moderate baseline of 800-53, or the SOC 2

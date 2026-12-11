@@ -271,7 +271,9 @@ Entities and their links are built ahead of the rules that will read them
   <condition>}`, true when some decided, not-ended supplier meets the
   inner condition, in which `supplier.<fact>` reads that supplier's facts.
   It is three-valued like the rest: true if one meets it, unknown if none
-  does and one might, false otherwise, and false with no supplier. A read
+  does and one might, false otherwise, and unknown with no supplier
+  recorded (a read of `suppliers`, basis `absent`; issue #56). `list_gaps`
+  reports such systems as `supplier_links_unknown`. A read
   is named `supplier[<id>].<fact>`, so `missing` says which supplier lacks
   what. A draft change to a third party shows the rules that read the
   facts it changes (all supplier rules, when it ends the relationship) and

@@ -489,3 +489,33 @@ def test_a_draft_change_to_an_entity_shows_the_scoping_it_would_change(scoped):
         idempotency_key="e3",
     )
     assert other["shows"]["rules_reading_these_facts"] == []
+
+
+def test_the_catalog_is_followed_page_by_page(catalog):
+    """FEED-CONVENTION v0.3: a page of changes whose trailer says `more` is
+    followed from its cursor, and the cursor is stored after every page."""
+
+    class Paged:
+        def __init__(self):
+            self.asked = []
+            self.pages = {
+                "12": [
+                    line(13, "sys_wiki", "Wiki", data_kinds=attr(["personal"])),
+                    trailer(13, 1) | {"more": True},
+                ],
+                "13": [
+                    line(14, "sys_lab", "Lab", op="retire"),
+                    trailer(14, 1) | {"more": False},
+                ],
+            }
+
+        def changes(self, after):
+            self.asked.append(after)
+            return self.pages[after]
+
+    feed = Paged()
+    out = pull(catalog, person("gia"), feed)
+    assert feed.asked == ["12", "13"]
+    assert out["changes"]["read"] == 2 and out["changes"]["pages"] == 2
+    assert out["changes"]["retired"] == ["sys_lab"]
+    assert catalog.catalog_cursor() == "14"

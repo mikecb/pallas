@@ -134,24 +134,58 @@ class FileFeed:
         return lines[cursors.index(after) + 1 :] if after in cursors else lines
 
 
+def _more(lines: list[dict[str, Any]]) -> bool:
+    """Whether a page of changes says there are more after it
+    (FEED-CONVENTION v0.3: the trailer's `more`)."""
+    return bool(lines and lines[-1].get("trailer") and lines[-1].get("more"))
+
+
+def _follow(sync, held, principal: Principal, feed: Any) -> list[dict[str, Any]]:
+    """Apply the changes after the cursor held, a page at a time, storing
+    the cursor after each page, until the publisher says there is no more."""
+    pages = []
+    while True:
+        cursor = held()
+        lines = feed.changes(cursor)
+        pages.append(sync(principal, lines, snapshot=False))
+        if not _more(lines) or held() == cursor:
+            return pages
+
+
+def _merge(pages: list[dict[str, Any]]) -> dict[str, Any]:
+    """One page's result as it always was; several, added together: counts
+    summed, lists joined, maps merged, anything else as the last page says."""
+    if len(pages) == 1:
+        return pages[0]
+    out = dict(pages[-1])
+    for k, v in pages[-1].items():
+        if isinstance(v, bool):
+            continue
+        if isinstance(v, int):
+            out[k] = sum(p.get(k, 0) for p in pages)
+        elif isinstance(v, list):
+            out[k] = [x for p in pages for x in p.get(k, [])]
+        elif isinstance(v, dict):
+            out[k] = {x: y for p in pages for x, y in p.get(k, {}).items()}
+    return out | {"pages": len(pages)}
+
+
 def pull(service: Any, principal: Principal, feed: Any) -> dict[str, Any]:
     """Bring the catalog up to date: a snapshot the first time, then the
-    changes after the cursor held."""
+    changes after the cursor held, page by page."""
     out: dict[str, Any] = {}
-    cursor = service.catalog_cursor()
-    if cursor is None:
+    if service.catalog_cursor() is None:
         out["snapshot"] = service.sync_catalog(principal, feed.snapshot(), snapshot=True)
-        cursor = service.catalog_cursor()
-    out["changes"] = service.sync_catalog(principal, feed.changes(cursor), snapshot=False)
+    out["changes"] = _merge(_follow(service.sync_catalog, service.catalog_cursor, principal, feed))
     return out
 
 
 def pull_results(service: Any, principal: Principal, feed: Any) -> dict[str, Any]:
     """Bring the control results up to date, as `pull` does the catalog."""
     out: dict[str, Any] = {}
-    cursor = service.results_cursor()
-    if cursor is None:
+    if service.results_cursor() is None:
         out["snapshot"] = service.sync_control_results(principal, feed.snapshot(), snapshot=True)
-        cursor = service.results_cursor()
-    out["changes"] = service.sync_control_results(principal, feed.changes(cursor), snapshot=False)
+    out["changes"] = _merge(
+        _follow(service.sync_control_results, service.results_cursor, principal, feed)
+    )
     return out

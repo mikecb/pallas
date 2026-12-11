@@ -290,7 +290,9 @@ def supplier(eid, **facts):
 def test_one_supplier_must_meet_the_whole_condition():
     rule = OUTSIDE_EEA_WITH_PERSONAL_DATA
     pay = system()
-    assert scoping.evaluate(rule, pay, None, []).value is False  # no supplier, none meets it
+    # No supplier recorded is unknown, never out of scope (issue #56).
+    none = scoping.evaluate(rule, pay, None, [])
+    assert none.value is None and none.missing == ["suppliers"]
     de = supplier("ent_de", data_kinds=["personal"], jurisdictions=["DE"])
     us = supplier("ent_us", data_kinds=["telemetry"], jurisdictions=["US"])
     # Personal data goes to one, a non-EEA supplier is the other: neither meets it.
@@ -342,7 +344,12 @@ def test_a_rule_scopes_a_system_by_its_decided_suppliers(scoped):  # noqa: F811
         idempotency_key="r1",
     )
     scoped.decide_proposal(person("gia"), rule["proposal_id"], "accept", "ok", "a1")
-    assert scoped.get_scoping("sys_pay", source_id=A)["result"] == "out_of_scope"
+    # With no supplier recorded the answer is unknown, and a gap for discovery.
+    pay = scoped.get_scoping("sys_pay", source_id=A)
+    assert (pay["result"], pay["missing"]) == ("unknown", ["suppliers"])
+    assert pay["unscoped_because"].startswith("no supplier is recorded")
+    gaps = scoped.list_gaps(system_id="sys_pay")
+    assert [x["system_id"] for x in gaps["supplier_links_unknown"]] == ["sys_pay"]
 
     link = scoped.propose_third_party_link(
         agent("sam"),
@@ -357,7 +364,7 @@ def test_a_rule_scopes_a_system_by_its_decided_suppliers(scoped):  # noqa: F811
     [shown] = [
         p for p in scoped.proposals_to_decide(person("gia")) if p["id"] == link["proposal_id"]
     ]
-    assert scoped.get_scoping("sys_pay", source_id=A)["result"] == "out_of_scope"
+    assert scoped.get_scoping("sys_pay", source_id=A)["result"] == "unknown"
     scoped.decide_proposal(person("gia"), link["proposal_id"], "accept", "ok", "a2")
     pay = scoped.get_scoping("sys_pay", source_id=A)
     assert pay["unscoped"] and pay["missing"] == ["supplier[ent_cloudco].jurisdictions"]
@@ -382,10 +389,10 @@ def test_a_rule_scopes_a_system_by_its_decided_suppliers(scoped):  # noqa: F811
     scoped.commit_entity_change(person("gia"), d["entity_change_id"])
     assert scoped.get_scoping("sys_pay", source_id=A)["result"] == "in_scope"
 
-    # Ending the relationship takes it back out.
+    # Ending the relationship leaves no supplier recorded: unknown again.
     end = scoped.draft_entity_change(
         agent("gia"), entity_id="ent_cloudco", ended=True, rationale="Exited.", idempotency_key="x"
     )
-    assert end["shows"]["scoping_that_would_change"][0]["after"] == "out_of_scope"
+    assert end["shows"]["scoping_that_would_change"][0]["after"] == "unknown"
     scoped.commit_entity_change(person("gia"), end["entity_change_id"])
-    assert scoped.get_scoping("sys_pay", source_id=A)["result"] == "out_of_scope"
+    assert scoped.get_scoping("sys_pay", source_id=A)["result"] == "unknown"

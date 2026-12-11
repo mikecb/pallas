@@ -280,6 +280,17 @@ class Reader:
         row = self._cur.fetchone()
         return row and row[0]
 
+    def recorded_at_many(self, seqs: builtins.list[int]) -> dict[int, datetime]:
+        """`recorded_at` for many positions in one query."""
+        self._cur.execute("SELECT seq, recorded_at FROM ledger WHERE seq = ANY(%s)", (list(seqs),))
+        return {r[0]: r[1] for r in self._cur.fetchall()}
+
+    def version_before(self, kind: str, id: str, seq: int) -> dict[str, Any] | None:
+        """A thing as the last entry before a position left it: what a feed
+        repeats when that position ends it."""
+        earlier = [v for v in self.history(kind, id) if v.seq < seq]
+        return max(earlier, key=lambda v: v.seq).data if earlier else None
+
     def entries_of(self, types: builtins.list[str], after: int, limit: int) -> builtins.list[Entry]:
         """Ledger entries of the given types after a position, in order."""
         self._cur.execute(

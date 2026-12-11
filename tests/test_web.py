@@ -299,11 +299,11 @@ def test_the_feed_is_served_to_a_service_granted_it_and_to_nobody_else(browser, 
     # A grant is for one feed.
     assert browser.client.get("/feeds/expected-controls/snapshot", headers=nomos).status_code == 403
     assert browser.client.get("/feeds/no-such-feed/snapshot", headers=nomos).status_code == 404
-    # The acknowledgements' change log is not built.
-    assert (
-        browser.client.get("/feeds/acknowledgements/changes?after=0", headers=nomos).status_code
-        == 404
-    )
+    # The change log is built (issue #53).
+    got = browser.client.get("/feeds/acknowledgements/changes?after=0", headers=nomos)
+    assert got.status_code == 200
+    ops = [json.loads(x).get("op") for x in got.text.splitlines()[1:-1]]
+    assert ops == ["opened"] * 4
 
 
 def test_a_service_reads_a_feed_with_its_own_client_token_when_granted(browser, drafted, idp):
