@@ -1,0 +1,68 @@
+name: Platform
+
+# The four services together (issue 55): Pallas from this checkout, and Nomos,
+# Horae and Aletheia from their main branches, signing in to one another
+# through a throwaway OpenID Connect issuer. See platform/README.md.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  # The other three change without a pull request here: check them daily too.
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: platform-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  four-services:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: e2e
+          POSTGRES_PASSWORD: e2e
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U e2e"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: pallas
+      - uses: actions/checkout@v7
+        with:
+          repository: mikecb/nomos
+          path: nomos
+      - uses: actions/checkout@v7
+        with:
+          repository: mikecb/horae
+          path: horae
+      - uses: actions/checkout@v7
+        with:
+          repository: mikecb/aletheia
+          path: aletheia
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          for repo in pallas nomos aletheia; do (cd $repo && uv sync --locked); done
+          cd horae && uv venv .venv && uv pip install --python .venv/bin/python -e . -e kit
+      - name: Run the four services and their readers
+        env:
+          ROOT: ${{ github.workspace }}
+          PGURL: postgresql://e2e:e2e@localhost:5432
+        run: pallas/platform/run.sh
