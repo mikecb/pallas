@@ -24,19 +24,21 @@ PUBLISHERS = {
     "pallas": "http://localhost:8080",
     "nomos": "http://localhost:8480",
     "horae": "http://localhost:8750",
+    "aletheia": "http://localhost:8380",
 }
 # Who reads what, as each publisher was told in platform/run.sh.
 GRANTS = {
-    ("pallas", "criticality-tiers"): ["nomos"],
-    ("pallas", "expected-controls"): ["nomos"],
+    ("pallas", "criticality-tiers"): ["nomos", "aletheia"],
+    ("pallas", "expected-controls"): ["nomos", "aletheia"],
     ("pallas", "acknowledgements"): ["nomos"],
-    ("pallas", "third-parties"): ["nomos"],
-    ("nomos", "catalog"): ["pallas"],
+    ("pallas", "third-parties"): ["nomos", "aletheia"],
+    ("nomos", "catalog"): ["pallas", "aletheia"],
     ("nomos", "control-results"): ["aletheia", "pallas"],
     ("nomos", "findings"): ["aletheia"],
     ("nomos", "inventory-changes"): ["horae", "aletheia"],
     ("horae", "readings"): ["aletheia"],
     ("horae", "anomalies"): ["nomos", "aletheia"],
+    ("aletheia", "risk"): ["pallas", "nomos"],
 }
 # A publisher that thins its change log does not promise that the changes
 # after 0 rebuild the snapshot.

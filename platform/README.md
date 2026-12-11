@@ -11,15 +11,19 @@ What it does:
    made at start, and the client-credentials grant, issuing tokens the way Pocket ID
    does (made out to the asking client, `sub` `client-<id>`). One client per service.
 2. **Each publisher's own grants**, made the way an operator would: Pallas
-   `grant-role --to client:nomos --role reader:<feed>`, Nomos `NOMOS_FEED_READERS`,
-   Horae `HORAE_FEED_READERS`.
+   `grant-role --to client:<reader> --role reader:<feed>`, Nomos `NOMOS_FEED_READERS`,
+   Horae `HORAE_FEED_READERS`, Aletheia `grant-feed` (its `risk` feed to Pallas and
+   Nomos, and `risk-figures` to Pallas only).
 3. **Every feed checked as its readers see it** (`check.py`): each granted reader
    signs in with its own client and the feed is run through the conformance kit
    (`conformance/feedcheck.py`); every client not granted it is refused.
 4. **Every reader run against the real publisher**: Nomos `collect pallas` and
    `collect horae`, Pallas `sync-catalog` and `sync-results`, the `horae-nomos`
-   connector, and Aletheia `ingest feed` for each of Nomos's and Horae's feeds.
-   Aletheia must end at the cursor Horae holds for its readings.
+   connector, and Aletheia `ingest feed` for each of Nomos's and Horae's feeds and
+   for Pallas's expected controls, tiers and third parties. Aletheia must end at the
+   cursor Horae holds for its readings, and its `risk` feed (Aletheia DESIGN 10.8),
+   served by its web view on :8380, must hold a record for the system and one for
+   its expected control.
 
 Locally, with the four checkouts side by side and installed (`uv sync` in Pallas,
 Nomos and Aletheia; `pip install -e . -e kit` in Horae's `.venv`) and a Postgres
