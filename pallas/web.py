@@ -1142,9 +1142,9 @@ def create_app(
 
     def snapshot_lines(request: Request) -> list[dict]:
         """A feed's schema-1 snapshot (FEEDS 1.3)."""
-        if request.path_params["feed"] == "acknowledgements":
-            return service.acknowledgement_feed()
         as_of, known_at = moment(request, "as_of"), moment(request, "known_at")
+        if request.path_params["feed"] == "acknowledgements":
+            return service.acknowledgement_feed(as_of, known_at)
         if request.path_params["feed"] == "criticality-tiers":
             return service.criticality_tiers_snapshot(as_of, known_at)
         if request.path_params["feed"] == "third-parties":
@@ -1158,9 +1158,10 @@ def create_app(
             "expected-controls": service.expected_controls_changes,
             "criticality-tiers": service.criticality_tiers_changes,
             "third-parties": service.third_parties_changes,
+            "acknowledgements": service.acknowledgements_changes,
         }.get(request.path_params["feed"])
         if changes is None:
-            return None  # the acknowledgements' change log is not built
+            return None
         try:
             limit = int(request.query_params.get("limit", 10_000))
         except ValueError:

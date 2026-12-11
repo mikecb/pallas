@@ -365,8 +365,8 @@ def main(argv: list[str] | None = None) -> None:
         "name",
         choices=["acknowledgements", "criticality-tiers", "expected-controls", "third-parties"],
     )
-    p.add_argument("--after", help="the changes after this cursor (not acknowledgements)")
-    p.add_argument("--as-of", dest="as_of", help="the snapshot on a date (not acknowledgements)")
+    p.add_argument("--after", help="the changes after this cursor")
+    p.add_argument("--as-of", dest="as_of", help="the snapshot on a date")
 
     p = command(
         "import-text", "read a source from a PDF or text file, for agents to split", who=True
@@ -1182,7 +1182,12 @@ def _run(args) -> None:
         case "feed":
             tiers = args.name == "criticality-tiers"
             if args.name == "acknowledgements":
-                lines = service.acknowledgement_feed()
+                at = datetime.fromisoformat(args.as_of).replace(tzinfo=UTC) if args.as_of else None
+                lines = (
+                    service.acknowledgements_changes(args.after)
+                    if args.after is not None
+                    else service.acknowledgement_feed(at)
+                )
             elif args.name == "third-parties":
                 at = datetime.fromisoformat(args.as_of).replace(tzinfo=UTC) if args.as_of else None
                 lines = (

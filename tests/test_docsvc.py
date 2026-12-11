@@ -354,8 +354,48 @@ def test_the_acknowledgement_feed_is_framed_and_says_only_what_it_must(published
         "required_since": "2026-12-01",
         "met": True,
         "met_since": "2026-12-01",
+        "since_cursor": omar["since_cursor"],
     }
     assert {x["met"] for x in records if x is not omar} == {False}
+
+
+def test_the_acknowledgement_feed_has_a_change_log(published):
+    """Issue #53: every change to who must accept what, and whether they
+    have, is a line after a cursor, with its cause; the snapshot at a cursor
+    and the changes after it make the current snapshot."""
+    first = published.acknowledgement_feed()
+    cursor = first[0]["cursor"]
+    published.acknowledge(person(OMAR), DOC)
+    later(published, days=30)
+    people = [p for p in PEOPLE if p["email"] != SAL] + [
+        {"email": "new@example.com", "unit": "Sales"}
+    ]
+    published.import_people(agent("gia"), people, "Sync", "people2")
+    changes = published.acknowledgements_changes(cursor)
+    body = changes[1:-1]
+    assert [(c["op"], c["cause"]["kind"]) for c in body] == [
+        ("changed", "accepted"),
+        ("opened", "audience"),
+        ("closed", "audience"),
+    ]
+    assert body[0]["record"]["met"] is True
+    assert body[2]["key"] == {"email": SAL, "document_id": DOC}
+    held = {x["person"]["email"]: x for x in first[1:-1]}
+    for c in body:
+        if c["op"] == "closed":
+            held.pop(c["key"]["email"])
+        else:
+            held[c["record"]["person"]["email"]] = c["record"]
+    now = published.acknowledgement_feed()
+    strip = lambda x: {k: v for k, v in x.items() if k not in ("type", "since_cursor")}  # noqa: E731
+    assert {k: strip(v) for k, v in held.items()} == {
+        x["person"]["email"]: strip(x) for x in now[1:-1]
+    }
+    # Asking again from the end gives nothing new: nothing is derived twice.
+    again = published.acknowledgements_changes(changes[-1]["cursor"])
+    assert again[1:-1] == []
+    # Pages hold whole ledger entries and say when there is more.
+    assert published.acknowledgements_changes("0", limit=1)[-1]["more"] is True
 
 
 def test_loading_people_is_for_governance(service):

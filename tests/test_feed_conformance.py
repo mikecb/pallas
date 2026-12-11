@@ -9,7 +9,7 @@ from tests.test_controls import A, adopt
 from tests.test_expected import estate  # noqa: F401  (a fixture)
 from tests.test_scoping import attr, catalog, line  # noqa: F401
 
-FEEDS = ("expected-controls", "criticality-tiers", "third-parties")
+FEEDS = ("expected-controls", "criticality-tiers", "third-parties", "acknowledgements")
 
 
 @pytest.fixture
@@ -29,7 +29,7 @@ def served(estate):  # noqa: F811
     idp = Idp()
     client = Browser(estate, idp).client
     token = {"Authorization": f"Bearer {idp.token(email='svc-nomos')}"}
-    for n, feed in enumerate((*FEEDS, "acknowledgements")):
+    for n, feed in enumerate(FEEDS):
         estate.grant_role(person("gia"), "svc-nomos", f"reader:{feed}", "Nomos", f"gk{n}")
 
     def get(path, query, headers=token):

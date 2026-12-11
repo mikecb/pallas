@@ -8,8 +8,8 @@ against. Schema version 1 below is a draft until the first reader exists. Built 
 far: the expected-controls feed, snapshot and change log, over HTTP and by
 `pallas feed expected-controls`, with its OSCAL export (2.6); the
 criticality-tiers feed, snapshot and change log (4.1); the third-parties
-feed, snapshot and change log (5.2); and the snapshot of the
-acknowledgements feed. The acknowledgements' change log is not built.
+feed, snapshot and change log (5.2); and the acknowledgements feed,
+snapshot and change log (3.4).
 
 | Feed | Says | Readers |
 |---|---|---|
@@ -140,8 +140,6 @@ The line and trailer are FEED-CONVENTION v0.3's:
   `ended`. A retired expected control repeats its last record, with
   `effective_to` added.
 - `cause` is carried on change lines as in schema 1.
-- A snapshot line of the acknowledgements, which are derived and have no
-  position of their own, takes the snapshot's cursor.
 - The rules of 1.3 to 1.7 hold: `limit` defaults to 10,000, a response
   without its trailer was cut short, and one ledger entry is never split
   across pages. Any parameter not shown above is refused with 400.
@@ -403,6 +401,22 @@ A reader that only needs the current position per person can use the
 snapshot alone and re-read it daily; the change log matters to a reader that
 keeps history. Reading this feed is a grant made separately from the
 expected-controls feed, because it names people.
+
+### 3.4 As built
+
+- The records are derived from the people, the published documents and the
+  acceptances. They are stored as rows (`acknowledgement_row`), and each
+  change to them is one ledger entry of type `acknowledgements_derived`,
+  written in the same transaction as its cause: a document approved
+  (`published`) or retired (`retired`), a person accepting (`accepted`), or
+  the directory changing (`audience`). That entry is the change log, so the
+  snapshot at a cursor plus the changes after it give the later snapshot.
+- Before either endpoint answers, Pallas derives again and writes any
+  difference as `correction`. This fills the log on a deployment that held
+  no rows yet, and catches any cause not hooked.
+- A snapshot takes `as_of` and `known_at` like the other feeds, and each
+  record has `since_cursor`. `pallas feed acknowledgements [--after CURSOR]
+  [--as-of DATE]` prints either.
 
 ## 4. Criticality tiers
 

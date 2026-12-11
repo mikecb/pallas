@@ -80,6 +80,7 @@ class DocumentsMixin(Mixin):
                 ops=ops,
                 idempotency_key=key,
             )
+            self._ack_sync(tx, "audience", "The directory changed")
         return result | {"ledger_ref": [entry.id]}
 
     @staticmethod
@@ -843,6 +844,7 @@ class DocumentsMixin(Mixin):
             self._rederive(
                 tx, {"kind": "document", "detail": f"{doc['title']} is {result['state']}"}
             )
+            self._ack_sync(tx, result["state"], f"{doc['title']} is {result['state']}")
         return result | {"ledger_ref": [entry.id]}
 
     # --- acknowledgement ------------------------------------------------------------
@@ -902,6 +904,7 @@ class DocumentsMixin(Mixin):
                 payload={"result": result},
                 ops=[Op(op="put", kind="acknowledgement", id=ack_id, data=data)],
             )
+            self._ack_sync(tx, "accepted", f"{principal.id} accepted {document_id}")
         return result | {"ledger_ref": [entry.id]}
 
     def list_my_acknowledgements(self, principal: Principal) -> dict[str, Any]:
@@ -961,40 +964,138 @@ class DocumentsMixin(Mixin):
             "names_shown": "all" if full else "your own people",
         }
 
-    def acknowledgement_feed(self) -> list[dict[str, Any]]:
-        """The snapshot of the acknowledgements feed, as its lines (FEEDS 3)."""
-        entries = self.store.entries()
-        cursor = str(entries[-1].seq if entries else 0)
+    # --- the acknowledgements feed (FEEDS 3) -------------------------------------------
+
+    @staticmethod
+    def _ack_record(x: dict[str, Any]) -> dict[str, Any]:
+        """One record of the feed. Nomos's identifier for the person is not
+        known until its catalog is read; the email is what it matches on."""
+        return {
+            "person": {"email": x["person"], "person": None},
+            "document_id": x["document_id"],
+            "required_version": x["required_version"],
+            "required_since": x["required_since"],
+            "met": x["met"],
+            "met_since": x["met_since"],
+        }
+
+    def _ack_sync(self, tx: Transaction, kind: str, detail: str) -> dict[str, list[str]]:
+        """Bring the stored rows of the acknowledgements feed into step with
+        what they are derived from, and write what differs as one ledger
+        entry naming the cause (`published`, `accepted`, `audience`,
+        `retired` or `correction`). Called inside the transaction of the
+        change that caused it; the entry is the feed's change log."""
+        from .jobs import PLATFORM
+
+        after = {
+            f"{x['person']}|{x['document_id']}": self._ack_record(x) for x in self._ack_rows(tx)
+        }
+        before = dict(tx.list(ACK_ROW))
+        diff = {
+            "opened": sorted(k for k in after if k not in before),
+            "changed": sorted(k for k in after if k in before and before[k] != after[k]),
+            "closed": sorted(k for k in before if k not in after),
+        }
+        ops = [Op(op="put", kind=ACK_ROW, id=k, data=after[k]) for k in diff["opened"]]
+        ops += [Op(op="put", kind=ACK_ROW, id=k, data=after[k]) for k in diff["changed"]]
+        ops += [Op(op="end", kind=ACK_ROW, id=k) for k in diff["closed"]]
+        if ops:
+            tx.append(
+                ACK_DERIVED,
+                PLATFORM,
+                detail,
+                payload={"cause": {"kind": kind, "detail": detail}, **diff},
+                ops=ops,
+            )
+        return diff
+
+    def acknowledgements_catch_up(self) -> dict[str, list[str]]:
+        """Write any difference the stored rows have from what they are
+        derived from, as a correction. Run before the feed is read, so a
+        deployment that held no rows yet, or a cause not yet hooked, is
+        still published."""
+        with self.store.transaction() as tx:
+            return self._ack_sync(tx, "correction", "Derived again from the record as held")
+
+    def acknowledgement_feed(
+        self, as_of: datetime | None = None, known_at: datetime | None = None
+    ) -> list[dict[str, Any]]:
+        """The snapshot of the acknowledgements feed, as its lines (FEEDS 3),
+        consistent with the cursor in its header and end lines."""
+        if known_at is None:
+            self.acknowledgements_catch_up()
         now = self.store.clock()
-        with self.store.reader() as r:
-            rows = self._ack_rows(r)
+        with self.store.reader(consistent=True) as r:
+            cursor = str(r.position(known_at))
+            rows = r.versions(ACK_ROW, as_of=as_of, known_at=known_at)
+        rows = sorted(rows, key=lambda v: (v.data["document_id"], v.data["person"]["email"]))
         lines: list[dict[str, Any]] = [
             {
                 "type": "header",
-                "feed": "acknowledgements",
+                "feed": ACK_FEED,
                 "schema": 1,
                 "kind": "snapshot",
                 "cursor": cursor,
-                "as_of": now.date().isoformat(),
-                "generated_at": now.isoformat(),
+                "as_of": (as_of or now).date().isoformat(),
+                "known_at": _stamp(known_at) if known_at else None,
+                "generated_at": _stamp(now),
             }
         ]
-        for x in rows:
-            lines.append(
-                {
-                    "type": "record",
-                    # Nomos's identifier for the person is not known until its
-                    # catalog is read; the email is what it matches on.
-                    "person": {"email": x["person"], "person": None},
-                    "document_id": x["document_id"],
-                    "required_version": x["required_version"],
-                    "required_since": x["required_since"],
-                    "met": x["met"],
-                    "met_since": x["met_since"],
-                }
-            )
+        lines += [{"type": "record", **v.data, "since_cursor": str(v.seq)} for v in rows]
         lines.append({"type": "end", "cursor": cursor, "count": len(rows), "more": False})
         return lines
+
+    def acknowledgements_changes(self, after: str, limit: int = 10_000) -> list[dict[str, Any]]:
+        """The changes after a cursor, oldest first (FEEDS 3.2). A ledger
+        entry is never split across responses; `more` says whether to ask
+        again from the end line's cursor."""
+        try:
+            start = int(after)
+        except (TypeError, ValueError):
+            raise PallasError("invalid_input", "a cursor this feed gave", "after") from None
+        if start < 0:
+            raise PallasError("invalid_input", "a cursor this feed gave", "after")
+        if not 1 <= limit <= 10_000:
+            raise PallasError("invalid_input", "between 1 and 10000", "limit")
+        self.acknowledgements_catch_up()
+        with self.store.reader(consistent=True) as r:
+            entries = r.entries_of([ACK_DERIVED], start, limit + 1)
+        body: list[dict[str, Any]] = []
+        last, more = start, False
+        for e in entries:
+            if body and len(body) + len(e.ops) > limit:
+                more = True
+                break
+            opened = set(e.payload.get("opened", []))
+            for op in e.ops:
+                line: dict[str, Any] = {
+                    "type": "change",
+                    "cursor": str(e.seq),
+                    "recorded_at": _stamp(e.recorded_at),
+                    "cause": e.payload["cause"],
+                }
+                if op.op == "put":
+                    kind = "opened" if op.id in opened else "changed"
+                    line |= {"op": kind, "record": (op.data or {}) | {"since_cursor": str(e.seq)}}
+                else:
+                    email, _, document_id = op.id.partition("|")
+                    line |= {
+                        "op": "closed",
+                        "key": {"email": email, "document_id": document_id},
+                        "effective_to": e.recorded_at.date().isoformat(),
+                    }
+                body.append(line)
+            last = e.seq
+        header = {
+            "type": "header",
+            "feed": ACK_FEED,
+            "schema": 1,
+            "kind": "changes",
+            "after": str(start),
+            "generated_at": _stamp(self.store.clock()),
+        }
+        end = {"type": "end", "cursor": str(last), "count": len(body), "more": more}
+        return [header, *body, end]
 
     # --- gaps in the governance record (DESIGN 5.3) --------------------------------------
 
@@ -1230,3 +1331,14 @@ class DocumentsMixin(Mixin):
 def set_(items: Any = ()) -> set:
     """`set`, which a parameter above is also named."""
     return set(items)
+
+
+ACK_FEED = "acknowledgements"
+ACK_DERIVED = "acknowledgements_derived"
+# The stored rows of the acknowledgements feed, kept apart from the
+# acknowledgements people make (kind `acknowledgement`).
+ACK_ROW = "acknowledgement_row"
+
+
+def _stamp(at: datetime) -> str:
+    return at.astimezone(UTC).isoformat().replace("+00:00", "Z")

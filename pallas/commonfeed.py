@@ -32,13 +32,15 @@ KEYS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
 
 # Where a feed's records are stored, for the feeds whose schema-1 change log
 # ends a record by its key alone: the kind, and the id made from the key.
-STORED = {"expected-controls": "expected_control"}
+STORED = {"expected-controls": "expected_control", "acknowledgements": "acknowledgement_row"}
 
 
 def stored_id(feed: str, key: dict[str, Any]) -> str:
     """The stored id of the record a key names (see STORED)."""
     if feed == "expected-controls":
         return f"{key['system_id']}|{key['sub_control_id']}"
+    if feed == "acknowledgements":
+        return f"{key['email']}|{key['document_id']}"
     raise KeyError(feed)
 
 
