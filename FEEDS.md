@@ -1,6 +1,6 @@
 # Pallas — Feeds
 
-Status: draft v0.3 · 2026-12-03 · companion to [DESIGN.md](DESIGN.md),
+Status: draft v0.4 · 2026-12-11 · companion to [DESIGN.md](DESIGN.md),
 [STACK.md](STACK.md) and [FEED-CONVENTION.md](FEED-CONVENTION.md)
 
 Pallas publishes four feeds. This document is what a reader is written
@@ -19,7 +19,11 @@ acknowledgements feed. The acknowledgements' change log is not built.
 | **Third parties** | the register of suppliers, the legal facts about each, and the systems that depend on each | Nomos, Aletheia |
 
 All follow the family convention: read-only HTTP, JSON Lines, a snapshot
-and a change log by cursor.
+and a change log by cursor. Each feed is served twice: under
+`/feeds/v1/<feed>` in the family's common line (schema 2, section 1.8), which
+a new reader should use, and under `/feeds/<feed>` in Pallas's own line
+(schema 1, sections 1.1 to 1.7), kept until 2027-06-11 for readers written
+before the convention fixed the line.
 
 ## 1. Common to both feeds
 
@@ -113,6 +117,34 @@ least six months.
   until it has. Nomos matches on the email; the identifier is what survives
   a change of address.
 - Free text written by people or agents is plain text, not markup.
+
+### 1.8 The common line (schema 2)
+
+```
+GET /feeds/v1/<feed>/snapshot[?as_of=<date>][&known_at=<timestamp>]
+GET /feeds/v1/<feed>/changes?after=<cursor>[&limit=<n>]
+```
+
+The line and trailer are FEED-CONVENTION v0.3's:
+
+```json
+{"feed":"expected-controls","v":2,"cursor":"184101","op":"upsert","recorded_at":"2026-12-01T14:22:09Z","effective_at":"2026-12-01T14:22:09Z","key":{"system_id":"sys_payments","sub_control_id":"sc_enc_rest_cmk"},"record":{ ... },"cause":{"kind":"catalog","detail":"..."}}
+{"feed":"expected-controls","v":2,"trailer":true,"cursor":"184223","count":41877,"more":false}
+```
+
+- `record` is the schema-1 record of sections 2 to 5 without `type` and
+  `since_cursor`; the line's `cursor` says what `since_cursor` said.
+- `key` is, by feed: `{system_id, sub_control_id}`; `{email, document_id}`;
+  `{tier}`; `{third_party}`.
+- `op` is `upsert` for `opened` and `changed`, and `retire` for `closed` and
+  `ended`. A retired expected control repeats its last record, with
+  `effective_to` added.
+- `cause` is carried on change lines as in schema 1.
+- A snapshot line of the acknowledgements, which are derived and have no
+  position of their own, takes the snapshot's cursor.
+- The rules of 1.3 to 1.7 hold: `limit` defaults to 10,000, a response
+  without its trailer was cut short, and one ledger entry is never split
+  across pages. Any parameter not shown above is refused with 400.
 
 ## 2. Expected controls
 
@@ -498,7 +530,9 @@ is asserted or inferred, and the evidence of which legal entity operates a
 system) and **control results** (per system and sub-control). Both
 readers are built (STACK 5.2b, 5.4a). Their formats
 are Nomos's to specify, in its own FEEDS.md. What Pallas needs from each is
-in DESIGN 4.4, 4.5 and 8.3.
+in DESIGN 4.4, 4.5 and 8.3. A reader follows changes a page at a time: it
+stores the cursor after each page and asks again while the trailer says
+`more` (FEED-CONVENTION v0.3).
 
 ## 8. Open points
 

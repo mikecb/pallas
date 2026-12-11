@@ -1,6 +1,10 @@
-# Feed convention for Pallas, Nomos and Aletheia
+# Feed convention for Pallas, Nomos, Aletheia and Horae
 
-Status: draft v0.2 · 2026-12-02 · from [STACK.md](STACK.md) section 7
+Status: draft v0.3 · 2026-12-11 · from [STACK.md](STACK.md) section 7
+
+v0.3 fixes what v0.2 left to each publisher: the path, the line, the query
+parameters, paging of changes, and errors (sections "The carrier" to
+"Errors"). v0.2 fixed only the rules, and two line formats grew from it.
 
 This note is written to be handed to whoever works on the Nomos and Aletheia
 designs. It is complete without the rest of this repository.
@@ -25,7 +29,7 @@ object per line).
 | Endpoint | Returns |
 |---|---|
 | **Snapshot** | every current record; or, given a date, the records as of that date |
-| **Changes** | every change after a given cursor, in order |
+| **Changes** | the changes after a given cursor, in order, a page at a time |
 
 Rules:
 
@@ -58,6 +62,89 @@ Rules:
     how the publisher is built and is not withdrawn within a schema version.
     Nothing orders one publisher's cursors against another's.
 
+## The carrier
+
+```
+GET /feeds/v1/{feed}/snapshot[?as_of=DATE]
+GET /feeds/v1/{feed}/changes?after=CURSOR[&limit=N]
+```
+
+Responses are `application/x-ndjson`, UTF-8, one JSON object per line, and
+may be compressed with gzip. `v1` is the version of this carrier, not of any
+feed's records.
+
+**Parameters.** Every publisher takes these, and a reader written to this
+convention sends no others:
+
+| Parameter | Endpoint | Meaning |
+|---|---|---|
+| `as_of` | snapshot | A date (`YYYY-MM-DD`) or an RFC 3339 time. The records as of then (rule 4). Default: now |
+| `after` | changes | Required. A cursor this feed gave, or `0` for everything |
+| `limit` | changes | The most change lines wanted. Default and largest: 10,000 |
+
+A publisher may take further parameters that its FEEDS.md documents (Pallas
+takes `known_at`). It refuses one it does not know with 400, so a typing
+mistake is not silently ignored.
+
+## The line
+
+Every record or change line, in a snapshot or in changes:
+
+```json
+{"feed": "catalog", "v": 1, "cursor": "48211", "op": "upsert",
+ "recorded_at": "2026-12-02T09:14:07Z", "effective_at": "2026-12-02T09:14:07Z",
+ "key": {"system": "sys_01JE6Z3K8Q"}, "record": { }}
+```
+
+| Field | Meaning |
+|---|---|
+| `feed` | The feed's name |
+| `v` | The schema version of `record` (rule 5). On every line |
+| `cursor` | The position of this change in the publisher's record (rule 1). A string |
+| `op` | `upsert`: this record replaces any earlier one with the same key. `retire`: the thing has ended (rule 7); `record` is its last record, marked as ended where the feed has a field for it |
+| `recorded_at` | When the publisher held this as current. RFC 3339, UTC |
+| `effective_at` | When it became true, where that differs; otherwise the same as `recorded_at`; `null` if not known |
+| `key` | An object that identifies the record within the feed. Its fields are named in the publisher's FEEDS.md |
+| `record` | The feed's own fields, defined by the publisher |
+
+A publisher may add fields to the line (Pallas adds `cause`); a reader
+ignores fields it does not know. In a snapshot, each line's `cursor` is the
+change that last wrote that record.
+
+**The trailer.** Every response, snapshot or changes, ends with one trailer
+line:
+
+```json
+{"feed": "catalog", "v": 1, "trailer": true, "cursor": "48211", "count": 1873, "more": false}
+```
+
+- `count` is the number of record or change lines before it.
+- In a snapshot, `cursor` is the position the snapshot is consistent with
+  (rule 3), and `more` is always `false`: a snapshot is never paged.
+- In changes, `cursor` is the last position the response covers: the last
+  line's cursor, or a later position where nothing in between belongs to
+  this feed, or `after` itself when there was nothing. `more: true` means
+  there are further changes: ask again with `after` set to this cursor.
+  `more` is never true on a page with no lines.
+- A response without its trailer was cut short and must be discarded.
+
+**Paging.** A changes response holds at most `limit` lines, except that a
+publisher may run past `limit` to avoid splitting the lines of one cursor
+across two responses. Every line of a cursor is in the same response, so a
+reader may store the trailer's cursor after applying each page and lose
+nothing if it stops between pages.
+
+## Errors
+
+| Status | When |
+|---|---|
+| 400 | A parameter is malformed or unknown, or `after` is not a cursor this feed gave |
+| 401 | No token, or one that cannot be verified |
+| 403 | The reader is not granted this feed |
+| 404 | No such feed |
+
+A body, where there is one, is a line of plain text naming the parameter.
+
 ## What each side does
 
 A **publisher** documents, in its FEEDS.md, each feed's record format and
@@ -65,7 +152,19 @@ its two endpoints.
 
 A **reader** is an adapter that pulls by cursor, stores what it read as a
 cache of someone else's record (never edited; dropped and re-read if in
-doubt), and raises its own internal event for each difference.
+doubt), and raises its own internal event for each difference. With no
+cursor it reads the snapshot and keeps the trailer's cursor. After that it
+asks for changes after its cursor, applies the page, stores the trailer's
+cursor, and asks again while `more` is true. It ignores lines it does not
+recognise as a record, change or trailer, and fields it does not know.
+
+## Keeping to it
+
+A conformance kit, `conformance/feedcheck.py` beside this note, checks a
+publisher's endpoints against these rules and a reader against recorded
+lines. It depends on nothing but Python's standard library. Each repository
+keeps a copy, runs it in its own CI, and updates the copy when this note
+changes; the kit states the version of this note it checks.
 
 ## The feeds this covers
 
@@ -73,15 +172,25 @@ doubt), and raises its own internal event for each difference.
 |---|---|---|
 | Expected controls (per system and sub-control) | Pallas | Nomos, Aletheia |
 | Acknowledgements | Pallas | Nomos |
+| Criticality tiers | Pallas | Nomos |
 | Third parties (the register of suppliers) | Pallas | Nomos, Aletheia |
 | Catalog (systems, owners, attributes) | Nomos | Pallas |
 | Control results (per system and sub-control) | Nomos | Pallas, Aletheia |
 | Findings; inventory changes | Nomos | Aletheia |
+| Readings; anomalies | Horae | Aletheia; Nomos (anomalies) |
 
 Shared keys: the system identifier is Nomos's; control identifiers are
 Pallas's. A person is named by Nomos's `per_` identifier with their verified
 email beside it; a publisher that does not hold the `per_` identifier gives
 the email alone, and the reader matches on it.
+
+## Moving to v0.3
+
+Nomos and Horae already serve this line, and add the trailer and `more` to
+changes. Pallas served a different line under `/feeds/{feed}` (a header
+line, `type`, `schema`, ops `opened`, `changed`, `closed`, and an end line).
+It now serves the common line under `/feeds/v1/{feed}` as its schema 2, and
+keeps the old path at schema 1 for six months.
 
 ## What changes in each design
 
