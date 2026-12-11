@@ -19,8 +19,7 @@ What it does:
 4. **Every reader run against the real publisher**: Nomos `collect pallas` and
    `collect horae`, Pallas `sync-catalog` and `sync-results`, the `horae-nomos`
    connector, and Aletheia `ingest feed` for each of Nomos's and Horae's feeds.
-   Pallas's criticality tiers are confirmed first, and Nomos must end up with all
-   three; Aletheia must end at the cursor Horae holds for its readings.
+   Aletheia must end at the cursor Horae holds for its readings.
 
 Locally, with the four checkouts side by side and installed (`uv sync` in Pallas,
 Nomos and Aletheia; `pip install -e . -e kit` in Horae's `.venv`) and a Postgres
@@ -33,7 +32,16 @@ ROOT=~/src PGURL=postgresql://user:pw@localhost pallas/platform/run.sh
 It uses ports 8080, 8480, 8750 and 9000, and databases `e2e_pallas`, `e2e_nomos`
 and `e2e_aletheia`, which it drops and makes again.
 
-*Not yet:* a system and an expected control seeded end to end (Nomos's system needs a
-person to confirm it, and the issuer signs in no people yet), so Pallas's
-expected-controls and Nomos's findings, control results and inventory changes are
-checked empty.
+**What is seeded, and how.** Nomos gets one person, a repository and a workload, and a
+system over the repository (`seed_nomos.py`): the owner signs in at the issuer
+(grant `urn:e2e:person`) and Nomos's own verifier takes the token, then Nomos proposes
+and confirms the system and publishes its feeds as the scheduled evaluation would.
+Pallas reads the system from Nomos's catalog, then gets a framework, one active
+control with one sub-control, a rule applying the framework where a system holds
+cardholder data, and the framework adopted (`seed_pallas.py`), so the system has one
+expected control. The seeds call each service's own library, as its command line
+does; every step between services goes over HTTP with the services' own sign-in.
+
+The run then checks that Nomos ends up with the expected control and the three tiers,
+that the `horae-nomos` connector sends Horae the system's change, and that Aletheia
+reads the system's confirmation as a signal.
