@@ -166,6 +166,12 @@ lines. It depends on nothing but Python's standard library. Each repository
 keeps a copy, runs it in its own CI, and updates the copy when this note
 changes; the kit states the version of this note it checks.
 
+The kit checks each side alone. `platform/run.sh` checks them together: it runs
+the four services side by side, each signing in to the others through a
+throwaway identity provider, puts every live feed through the kit as its
+granted readers see it, and runs every reader against the real publisher. CI
+runs it here on every pull request and daily (`platform/README.md`).
+
 ## The feeds this covers
 
 | Feed | Publisher | Readers |
