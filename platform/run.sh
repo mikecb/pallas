@@ -52,12 +52,15 @@ export PALLAS_DATABASE_URL=$PGURL/e2e_pallas PALLAS_OIDC_ISSUER=$ISSUER PALLAS_O
   PALLAS_NOMOS_URL=http://localhost:8480 PALLAS_NOMOS_CLIENT_ID=pallas PALLAS_NOMOS_CLIENT_SECRET=s-pallas
 export NOMOS_DATABASE_URL=$PGURL/e2e_nomos NOMOS_ISSUER=$ISSUER NOMOS_AUDIENCE=nomos \
   NOMOS_SESSION_SECRET=e2e-only-not-a-secret-at-all-000000 \
-  NOMOS_FEED_READERS="aletheia=findings,control-results,inventory-changes;pallas=catalog,control-results;horae=inventory-changes" \
+  NOMOS_FEED_READERS="aletheia=catalog,findings,control-results,inventory-changes;pallas=catalog,control-results;horae=inventory-changes" \
   NOMOS_PALLAS_CLIENT_ID=nomos NOMOS_PALLAS_CLIENT_SECRET=s-nomos \
   NOMOS_HORAE_CLIENT_ID=nomos NOMOS_HORAE_CLIENT_SECRET=s-nomos
 export ALETHEIA_DATABASE_URL=$PGURL/e2e_aletheia ALETHEIA_OIDC_ISSUER=$ISSUER ALETHEIA_OIDC_AUDIENCE=aletheia \
   ALETHEIA_NOMOS_CLIENT_ID=aletheia ALETHEIA_NOMOS_CLIENT_SECRET=s-aletheia \
-  ALETHEIA_HORAE_CLIENT_ID=aletheia ALETHEIA_HORAE_CLIENT_SECRET=s-aletheia
+  ALETHEIA_HORAE_CLIENT_ID=aletheia ALETHEIA_HORAE_CLIENT_SECRET=s-aletheia \
+  ALETHEIA_PALLAS_CLIENT_ID=aletheia ALETHEIA_PALLAS_CLIENT_SECRET=s-aletheia \
+  ALETHEIA_OIDC_CLIENT_ID=aletheia-web ALETHEIA_OIDC_CLIENT_SECRET=unused \
+  ALETHEIA_SESSION_SECRET=e2e-only-not-a-secret-at-all-000000 ALETHEIA_PUBLIC_URL=http://localhost:8380
 
 step "Pallas: schema, first member, feed grants, the tiers confirmed"
 GOV=governance@example.test
@@ -65,6 +68,9 @@ GOV=governance@example.test
 "$P/pallas" bootstrap --as $GOV --governance $GOV >/dev/null
 for feed in criticality-tiers expected-controls acknowledgements third-parties; do
   "$P/pallas" grant-role --as $GOV --to client:nomos --role reader:$feed --rationale "e2e" >/dev/null
+done
+for feed in criticality-tiers expected-controls third-parties; do
+  "$P/pallas" grant-role --as $GOV --to client:aletheia --role reader:$feed --rationale "e2e" >/dev/null
 done
 "$P/pallas" set-tiers --as $GOV --starting --rationale "e2e" >/dev/null
 "$P/pallas" web --port 8080 >"$WORK/pallas.log" 2>&1 &
@@ -87,11 +93,21 @@ PIDS+=($!)
 
 step "Aletheia"
 "$A/aletheia" init-db
-"$A/aletheia" bootstrap --company "E2E" --owner risk@example.test >/dev/null
+RISK=risk@example.test
+"$A/aletheia" bootstrap --company "E2E" --owner $RISK >/dev/null
+"$A/aletheia" grant-role --as $RISK --to $RISK --role risk_function >/dev/null
+# Pallas and Nomos read the risk feed; only Pallas sees the money figures.
+for grant in "pallas risk" "pallas risk-figures" "nomos risk"; do
+  set -- $grant
+  "$A/aletheia" grant-feed --as $RISK --client $1 --feed $2 >/dev/null
+done
+"$A/aletheia" web --port 8380 >"$WORK/aletheia.log" 2>&1 &
+PIDS+=($!)
 
 wait_for http://localhost:8080/
 wait_for http://localhost:8480/
 wait_for http://localhost:8750/v1/health
+wait_for http://localhost:8380/login
 
 step "Pallas reads Nomos, and a control comes to be expected of the system"
 "$P/pallas" sync-catalog --as $GOV >"$WORK/out"
@@ -101,6 +117,20 @@ expect '"cursor"' "$WORK/out"
 "$P/python" "$ROOT/pallas/platform/seed_pallas.py" $GOV
 "$P/pallas" expected "$SYS" >"$WORK/out"
 expect '"count": 1,' "$WORK/out"
+
+step "Aletheia reads the catalog and Pallas, and publishes the risk feed"
+"$A/aletheia" ingest feed --url http://localhost:8480 --source nomos --feed catalog --kind catalog \
+  --client-env ALETHEIA_NOMOS >"$WORK/out"
+expect "\"$SYS\"" "$WORK/out"
+for feed in expected-controls criticality-tiers third-parties; do
+  "$A/aletheia" ingest feed --url http://localhost:8080 --source pallas --feed $feed --kind $feed \
+    --client-env ALETHEIA_PALLAS >"$WORK/out"
+  echo "pallas $feed: read"
+  expect '"read": "snapshot"' "$WORK/out"
+done
+"$A/aletheia" publish-feeds >"$WORK/out"
+# One record for the system and one for the control expected of it.
+expect '"published": 2' "$WORK/out"
 
 step "every feed, as its readers see it"
 "$P/python" "$ROOT/pallas/platform/check.py"
