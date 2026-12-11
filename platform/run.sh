@@ -70,8 +70,10 @@ done
 "$P/pallas" web --port 8080 >"$WORK/pallas.log" 2>&1 &
 PIDS+=($!)
 
-step "Nomos"
+step "Nomos: schema, and a system confirmed by its owner signed in at the issuer"
 "$N/nomos" init-db
+SYS=$("$N/python" "$ROOT/pallas/platform/seed_nomos.py" $ISSUER)
+echo "system $SYS"
 "$N/nomos" serve --port 8480 >"$WORK/nomos.log" 2>&1 &
 PIDS+=($!)
 
@@ -91,19 +93,22 @@ wait_for http://localhost:8080/
 wait_for http://localhost:8480/
 wait_for http://localhost:8750/v1/health
 
+step "Pallas reads Nomos, and a control comes to be expected of the system"
+"$P/pallas" sync-catalog --as $GOV >"$WORK/out"
+expect "\"$SYS\"" "$WORK/out"
+"$P/pallas" sync-results >"$WORK/out"
+expect '"cursor"' "$WORK/out"
+"$P/python" "$ROOT/pallas/platform/seed_pallas.py" $GOV
+"$P/pallas" expected "$SYS" >"$WORK/out"
+expect '"count": 1,' "$WORK/out"
+
 step "every feed, as its readers see it"
 "$P/python" "$ROOT/pallas/platform/check.py"
 
 step "Nomos reads Pallas"
 "$N/nomos" collect pallas --url http://localhost:8080 | tee "$WORK/out"
 expect '^criticality-tiers: 3 records; 21 facts new' "$WORK/out"
-expect '^expected-controls: 0 records' "$WORK/out"
-
-step "Pallas reads Nomos"
-"$P/pallas" sync-catalog --as $GOV >"$WORK/out"
-expect '"snapshot": \{' "$WORK/out"
-"$P/pallas" sync-results >"$WORK/out"
-expect '"cursor"' "$WORK/out"
+expect '^expected-controls: 1 records; [1-9]' "$WORK/out"
 
 step "Nomos reads Horae"
 "$N/nomos" collect horae home --url http://localhost:8750 | tee "$WORK/out"
@@ -113,7 +118,7 @@ step "Horae reads Nomos (the horae-nomos connector)"
 HORAE_URL=http://localhost:8750 HORAE_TOKEN=e2e-horae-owner NOMOS_URL=http://localhost:8480 \
   NOMOS_OIDC_ISSUER=$ISSUER NOMOS_CLIENT_ID=horae NOMOS_CLIENT_SECRET=s-horae \
   HORAE_NOMOS_STATE=$WORK/horae-nomos.json "$H/horae-nomos" --once 2>/dev/null | tee "$WORK/out"
-expect '"read": "snapshot"' "$WORK/out"
+expect '"read": "snapshot", "sent": [1-9]' "$WORK/out"
 
 step "Aletheia reads Nomos and Horae"
 for spec in "8480 nomos findings ALETHEIA_NOMOS" "8480 nomos control-results ALETHEIA_NOMOS" \
@@ -125,6 +130,10 @@ for spec in "8480 nomos findings ALETHEIA_NOMOS" "8480 nomos control-results ALE
   echo "$2 $3: read"
   expect '"read": "snapshot"' "$WORK/out"
 done
+# The system Nomos confirmed reached Aletheia as a signal.
+"$A/aletheia" ingest feed --url http://localhost:8480 --source nomos-again --feed inventory-changes \
+  --kind inventory-changes --client-env ALETHEIA_NOMOS >"$WORK/out"
+expect '"new": [1-9]' "$WORK/out"
 # What Horae holds of its readings is what Aletheia read up to.
 held=$(curl -s -H "Authorization: Bearer $(curl -s -d 'grant_type=client_credentials&client_id=aletheia&client_secret=s-aletheia' $ISSUER/token | "$P/python" -c 'import json,sys;print(json.load(sys.stdin)["access_token"])')" \
   http://localhost:8750/feeds/v1/readings/snapshot | tail -n 1 | "$P/python" -c 'import json,sys;print(json.load(sys.stdin)["cursor"])')

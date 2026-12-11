@@ -3,7 +3,9 @@
 It publishes discovery and a signing key, and answers the client-credentials
 grant for the clients named on the command line, as Pocket ID does: the token
 is made out to the asking client (`aud` and `client_id` are the client, `sub`
-is `client-<id>`). Nothing else. Never run it anywhere but a test.
+is `client-<id>`). It also signs a person in, with no password, by the grant
+`urn:e2e:person` (`email`, `audience`): a token for that verified email, made
+out to that audience, signed in just now. Never run it anywhere but a test.
 
     python platform/issuer.py --port 9000 nomos=secret aletheia=secret
 """
@@ -72,13 +74,31 @@ def main() -> None:
             basic = self.headers.get("Authorization", "")
             if basic.lower().startswith("basic "):
                 client, _, secret = base64.b64decode(basic[6:]).decode().partition(":")
+            now = int(time.time())
+            if form.get("grant_type") == "urn:e2e:person":
+                email, audience = form.get("email"), form.get("audience")
+                if not email or not audience:
+                    self._send(400, {"error": "invalid_request"})
+                    return
+                claims = {
+                    "iss": issuer,
+                    "sub": f"user-{uuid.uuid5(uuid.NAMESPACE_URL, email)}",
+                    "aud": audience,
+                    "email": email,
+                    "email_verified": True,
+                    "auth_time": now,
+                    "iat": now,
+                    "exp": now + LIFETIME,
+                }
+                token = jwt.encode(claims, key, algorithm="RS256", headers={"kid": "k1"})
+                self._send(200, {"access_token": token, "token_type": "Bearer"})
+                return
             if form.get("grant_type") != "client_credentials":
                 self._send(400, {"error": "unsupported_grant_type"})
                 return
             if not client or clients.get(client) != secret:
                 self._send(401, {"error": "invalid_client"})
                 return
-            now = int(time.time())
             claims = {
                 "iss": issuer,
                 "sub": f"client-{client}",
