@@ -92,7 +92,8 @@ Differences from the catalogue below, as built:
   with a part in it. No platform role is offered these tools.
 - `list_gaps` reports `systems_unscoped`: each active system and each
   adopted source, or source or document a rule names, that no rule or
-  decision settles.
+  decision settles; and `supplier_links_unknown`, those of them that a
+  supplier rule cannot answer because no supplier is recorded.
 - `list_entities` is for the governance function and audit; to anyone else
   it answers not found.
 - All nine platform roles exist: Mapping, Review, Ingest, Watch, Impact,

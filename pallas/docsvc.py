@@ -1231,7 +1231,14 @@ class DocumentsMixin(Mixin):
                     for i, d in live.items()
                     if d["kind"] == "standard" and i not in implemented
                 ],
-                "systems_unscoped": self._unscoped(r, source_id, document_id),
+                "systems_unscoped": (unscoped := self._unscoped(r, source_id, document_id)),
+                # No supplier recorded, so a supplier rule cannot be answered:
+                # for discovery to find the link, and governance to settle it.
+                "supplier_links_unknown": [
+                    {k: x[k] for k in ("system_id", "name", "title")}
+                    for x in unscoped
+                    if "suppliers" in x["missing"]
+                ],
                 "reviews_overdue": [
                     brief(i) | {"due": d["next_review"]}
                     for i, d in live.items()
@@ -1242,11 +1249,14 @@ class DocumentsMixin(Mixin):
                 r, system_id=system_id, source_id=source_id, document_id=document_id
             )
             if system_id:
-                about_systems = ("systems_unscoped", *self._result_gaps_names)
+                about_systems = (
+                    "systems_unscoped",
+                    "supplier_links_unknown",
+                    *self._result_gaps_names,
+                )
                 gaps = {k: v if k in about_systems else [] for k, v in gaps.items()}
-                gaps["systems_unscoped"] = [
-                    x for x in gaps["systems_unscoped"] if x["system_id"] == system_id
-                ]
+                for k in ("systems_unscoped", "supplier_links_unknown"):
+                    gaps[k] = [x for x in gaps[k] if x["system_id"] == system_id]
         return {
             "counts": {k: len(v) for k, v in gaps.items()},
             **gaps,

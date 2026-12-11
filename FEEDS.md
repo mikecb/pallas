@@ -482,6 +482,10 @@ One record per third party in the register, ended ones included. The key
 is `third_party`. Pallas holds legal facts only (DESIGN 4.7): nothing here
 says how secure a supplier is or what depending on it costs.
 
+A system that appears in no record's `systems` has no supplier recorded.
+That is not "has no suppliers": a reader must treat it as unknown, as
+Pallas does when it scopes the system.
+
 ### 5.1 Record
 
 ```json

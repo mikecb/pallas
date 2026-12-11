@@ -111,6 +111,10 @@ def scope_of(
     missing = sorted({a for v in resting for a in v.missing})
     if not mine:
         why = "no rule or decision covers it"
+    elif value is None and SUPPLIERS in missing:
+        why = "no supplier is recorded for it, so whether one meets the rule is unknown"
+        if rest := [m for m in missing if m != SUPPLIERS]:
+            why += "; nor does the catalog or the entity say " + ", ".join(rest)
     elif value is None:
         why = "the catalog or the entity does not say " + ", ".join(missing)
     else:
@@ -128,6 +132,10 @@ def scope_of(
         "unscoped_because": why,
         "missing": missing,
     }
+
+
+# What a supplier rule reads when a system has no recorded supplier.
+SUPPLIERS = "suppliers"
 
 
 class ScopingMixin(Mixin):
@@ -665,6 +673,7 @@ class ScopingMixin(Mixin):
                             "name": s.get("name"),
                             "title": x["title"],
                             "because": x["unscoped_because"],
+                            "missing": x.get("missing", []),
                         }
                     )
         return out

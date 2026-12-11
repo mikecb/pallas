@@ -18,9 +18,10 @@ third party's facts, so one supplier meets the whole of it:
                                    "contains": "DE"}}]}}
 
 There is nothing else to learn and nothing to parse. A system with no
-decided supplier has none that meets a condition: the register of third
-parties is itself decided, so its silence is an answer, unlike the
-catalog's.
+decided supplier is unknown for a supplier condition, never out of scope:
+absent is not "no", and a link nobody has recorded may still exist. The
+unknown is a gap for discovery to investigate and governance to settle,
+by recording the link or deciding the system's scope (DESIGN 4.7).
 
 Evaluation answers True (in scope), False (out of scope) or None (unknown).
 An attribute the catalog does not have is unknown, never "no", and so is a
@@ -212,7 +213,8 @@ def evaluate(
     """In (True), out (False) or unknown (None), by Kleene's logic: `all` is
     out if any part is out, unknown if none is out and one is unknown; `any`
     the other way about. `supplier` is an `any` over the system's decided
-    suppliers, each given with its id and facts. The reads kept are those
+    suppliers, each given with its id and facts, and unknown when none is
+    recorded. The reads kept are those
     the answer rested on."""
     if "supplier" in condition:
         found = suppliers or []
@@ -222,7 +224,8 @@ def evaluate(
         if unknown := [p for p in parts if p.value is None]:
             return Verdict(None, [r for p in unknown for r in p.reads])
         if not parts:
-            return Verdict(False, [Read("suppliers", [], "decided")])
+            # No supplier recorded is not "no supplier" (DESIGN 4.7).
+            return Verdict(None, [Read("suppliers", None, "absent")])
         return Verdict(False, [r for p in parts for r in p.reads])
     for op in ("all", "any"):
         if op in condition:
