@@ -21,7 +21,7 @@ phase of DESIGN 11 it arrives in.
 phase 2, `list_entities`, `propose_entity_link`, `draft_entity_change`,
 `list_systems`, `get_system`, `get_scoping`, `list_scoping_rules`,
 `propose_scoping_rule`, `propose_scoping_decision`, `draft_source_adoption`,
-`list_expected_controls`, `explain_expected_control` and `what_if`; and, for the
+`list_expected_controls`, `explain_expected_control` and `what_if`, and `list_feeds`; and, for the
 governance function, `import_source`, `import_crosswalk` and `seed_controls`
 (STACK 17), and `set_watch_import` and `queue_mapping` (STACK 19), and `draft_role_grant` and `draft_tiers` (STACK 24), and `list_eval_standing` (STACK 25). They are served on stdio by `pallas serve`,
 acting for the person named in `PALLAS_PRINCIPAL`, and over HTTP by `pallas
@@ -268,7 +268,8 @@ changed; re-read and retry), `stale_draft`.
 
 | Tool | Tier | Phase | Purpose |
 |---|---|---|---|
-| `list_systems` | Read | 2 | Systems from the catalog, filtered by owner, attribute, legal entity, or by the source or control that applies to them. Includes retired systems on request. |
+| `list_systems` | Read | 2 | Systems from the catalog, filtered by owner, attribute, legal entity, or by the source or control that applies to them. Includes retired systems on request. With `catalog`: when the catalog was last read, and `stale`. |
+| `list_feeds` | Read | 6 | Each feed Pallas reads from Nomos (catalog, control results): what is taken from it, when it was last read, the cursor then, and whether it is stale (STACK 5.4b). |
 | `list_eval_standing` | Read | 4 | For each platform agent role, whether its agents may apply at once what needs no person, from its latest evaluation on the model the agents run, and why. |
 | `list_criticality_tiers` | Read | 2 | The three criticality tiers and the current wording of each, as an owner should read them before asserting one in Nomos. |
 | `draft_tiers` | Draft | 2 | For the governance function: confirm or change the tiers' wording. The page shows each tier before and after; no system's tier changes. |

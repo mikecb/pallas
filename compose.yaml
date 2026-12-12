@@ -20,6 +20,9 @@ x-db: &db
   PALLAS_EVAL_BAR: ${PALLAS_EVAL_BAR:-}
   PALLAS_EVAL_MAX_AGE_DAYS: ${PALLAS_EVAL_MAX_AGE_DAYS:-90}
   PALLAS_AGENT_MODEL: ${PALLAS_AGENT_MODEL:-}
+  # What is read from Nomos is shown stale when its feed has not been read
+  # for this long (STACK 5.4b). The worker reads both every 15 minutes.
+  PALLAS_FEED_STALE_HOURS: ${PALLAS_FEED_STALE_HOURS:-2}
 
 x-oidc: &oidc
   PALLAS_OIDC_ISSUER: ${PALLAS_OIDC_ISSUER:?set PALLAS_OIDC_ISSUER to the identity provider}

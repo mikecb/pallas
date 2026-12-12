@@ -19,6 +19,7 @@ from .entitysvc import EntitiesMixin
 from .evalbar import EvalBarMixin
 from .exceptionsvc import ExceptionsMixin
 from .expectedsvc import ExpectedFeedMixin, ExpectedMixin, select
+from .feedsvc import FeedsMixin
 from .grantsvc import GrantDraftsMixin
 from .impactsvc import ImpactMixin
 from .importsvc import ImportMixin
@@ -53,6 +54,7 @@ class Service(
     TiersMixin,
     NotifyMixin,
     ResultsMixin,
+    FeedsMixin,
     AuditsMixin,
     AuditAgentMixin,
     ConformanceMixin,

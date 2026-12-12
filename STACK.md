@@ -462,12 +462,28 @@ unknown, partial, conforms (DESIGN 8.3).
   read, changed or not, is kept outside the ledger in `feed_read`.
 - **Showing.** Beside each expected control, `list_expected_controls` gives
   the result (`value`, `since`, `evaluated_at`), counts by result, when the
-  feed was last read, and `stale` if not in the last two hours; it filters
+  feed was last read, and `stale` if not lately (5.4b); it filters
   by `result`. `get_system` counts by result. A deviation under an
   exception Pallas granted is `excepted`; with no result read it is
   `absent`. `get_control_results` gives the whole of each result
   (bindings, coverage, evidence, why unbound), for a system, a sub-control
   or a common control, the last rolled up per system.
+
+### 5.4b Stale feeds, as built
+
+Every read of Nomos's `catalog` or `control-results` feed, whether or not
+it brought anything new, notes the time and cursor in `feed_read`, outside
+the ledger. A feed not read for longer than `PALLAS_FEED_STALE_HOURS` (two
+by default, to cover the worker's 15-minute reads) is stale: Nomos down, the
+grant removed, or the identity provider not reached. A feed never read is
+stale too. `list_feeds` shows each feed, what Pallas takes from it, when it
+was last read and whether it is stale. What came from one carries its
+health: results as `feed_read_at` and `stale` beside them, as before, and
+what was scoped from the catalog as `catalog` (`feed_read_at`, `stale`) on
+`get_system`, `list_systems` and `list_expected_controls`. Nothing is
+changed by staleness: a system is not retired nor a result dropped because
+its feed has gone quiet. It is shown, so that nobody rests a judgement on it
+unawares (Aletheia does the same, its issue 76).
 - **Rolling up.** The worst of a common control's expected sub-controls,
   an excepted one counting as the deviation it is, with how many are
   excepted. `absent` ranks beside `unbound`, below `unknown`: nothing is

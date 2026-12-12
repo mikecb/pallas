@@ -320,6 +320,8 @@ class ExpectedMixin(Mixin):
             "by_result": dict(Counter(x["result"]["value"] for x in out)),
             "excepted": sum(1 for x in out if x["exception"]),
             **self._freshness(),
+            # What is expected is scoped from the catalog's attributes.
+            **self.catalog_freshness(),
             "expected_controls": out,
         }
 
