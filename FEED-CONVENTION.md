@@ -183,7 +183,14 @@ runs it here on every pull request and daily (`platform/README.md`).
 | Catalog (systems, owners, attributes) | Nomos | Pallas |
 | Control results (per system and sub-control) | Nomos | Pallas, Aletheia |
 | Findings; inventory changes | Nomos | Aletheia |
+| Readings (counts about its posture) | Nomos | Aletheia |
 | Readings; anomalies | Horae | Aletheia; Nomos (anomalies) |
+
+A readings feed, whoever publishes it, has one record per indicator: its
+identifier (`<publisher>:<where>:<measure>`), name, value, unit, the time it
+describes (`at`), an optional period (`ref`), and `counts`, what records it
+counts. It says nothing about risk; the reader decides what a reading
+measures (Aletheia DESIGN 10.7 and 10.9).
 
 Shared keys: the system identifier is Nomos's; control identifiers are
 Pallas's. A person is named by Nomos's `per_` identifier with their verified
