@@ -216,12 +216,13 @@ class ScopingMixin(Mixin):
                 ops.append(
                     Op(op="put", kind="feed_cursor", id=CATALOG_FEED, data={"cursor": cursor})
                 )
+            cursor = cursor or (last or {}).get("cursor")
             result = {
                 "read": len(body),
                 "added": sorted(added),
                 "changed": changed,
                 "retired": sorted(retired),
-                "cursor": cursor or (last or {}).get("cursor"),
+                "cursor": cursor,
             }
             if ops:
                 tx.append(
@@ -241,6 +242,8 @@ class ScopingMixin(Mixin):
                         },
                         system_ids=None if owners_changed else touched,
                     )
+        # Read, whether or not anything changed: the catalog is fresh (feedsvc).
+        self.store.feed_was_read(CATALOG_FEED, self.store.clock(), cursor)
         return result
 
     # --- the Catalog agent -------------------------------------------------------------
@@ -551,6 +554,7 @@ class ScopingMixin(Mixin):
                     if x["unscoped"]
                 ],
                 "read_at_cursor": s.get("cursor"),
+                **self.catalog_freshness(),
                 "expected_controls": self._expected_summary(r, system_id, as_of),
             }
 

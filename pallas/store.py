@@ -590,6 +590,12 @@ class Store:
                 (name, at, cursor),
             )
 
+    def feed_reads(self) -> dict[str, tuple[datetime, str | None]]:
+        """Every sibling feed ever read: when last, and the cursor then."""
+        with self._connect() as conn:
+            rows = conn.execute("SELECT name, read_at, cursor FROM feed_read").fetchall()
+        return {name: (at, cursor) for name, at, cursor in rows}
+
     def feed_read_at(self, name: str) -> datetime | None:
         """When a sibling feed was last read, or None if never."""
         with self._connect() as conn:

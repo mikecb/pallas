@@ -76,6 +76,7 @@ TIERS = {
     "propose_third_party_link": "write",
     "draft_entity_change": "draft",
     "list_systems": "read",
+    "list_feeds": "read",
     "list_criticality_tiers": "read",
     "list_eval_standing": "read",
     "draft_tiers": "draft",
@@ -723,7 +724,8 @@ def build_server(
         """Systems from the catalog: each with its owner, the legal entity
         decided to operate it, what applies to it, and what it is unscoped
         for. Filter by owner's email, by entity, or to the systems a source
-        applies to."""
+        applies to. `catalog` says when the catalog was last read and whether
+        that is stale."""
         return call(
             lambda: {
                 "items": service.list_systems(
@@ -732,9 +734,18 @@ def build_server(
                     source_id=source_id,
                     include_retired=include_retired,
                     as_of=_when(as_of, "as_of"),
-                )
+                ),
+                **service.catalog_freshness(),
             }
         )
+
+    @tool()
+    def list_feeds() -> dict:
+        """Each feed Pallas reads from a sibling (Nomos's catalog and control
+        results): what is taken from it, when it was last read, and whether
+        that is long enough ago to be stale. What came from a stale feed is
+        shown `stale` beside it, however recent it was when read."""
+        return call(lambda: service.list_feeds())
 
     @tool()
     def list_criticality_tiers(as_of: str | None = None) -> dict:

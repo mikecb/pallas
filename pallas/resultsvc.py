@@ -13,7 +13,7 @@ sub-controls' results, computed on read."""
 from __future__ import annotations
 
 from collections import Counter
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any
 
 from . import documents
@@ -30,8 +30,6 @@ KIND = "control_result"
 # `unbound`: nothing is known to be checked.
 ORDER = ("deviates", "unbound", "absent", "unknown", "partial", "conforms")
 RESULTS = set(ORDER) | {"excepted"}
-# Results read longer ago than this are marked stale (TOOLS 1).
-STALE_AFTER = timedelta(hours=2)
 # A statement is widely deviated from (DESIGN 5.3) when more than this share
 # of the systems it applies to deviate from it, and it applies to at least
 # this many: one system out of one is a finding, not a question for the norm.
@@ -156,11 +154,8 @@ class ResultsMixin(Mixin):
         return dict(rows)
 
     def _freshness(self) -> dict[str, Any]:
-        read_at = self.store.feed_read_at(RESULTS_FEED)
-        return {
-            "feed_read_at": read_at and read_at.isoformat(),
-            "stale": read_at is None or self.store.clock() - read_at > STALE_AFTER,
-        }
+        """How fresh the results are (`FeedsMixin`)."""
+        return self._feed_health(RESULTS_FEED)
 
     @staticmethod
     def _result_of(record: dict[str, Any] | None, row: dict[str, Any]) -> dict[str, Any]:
