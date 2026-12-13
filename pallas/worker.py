@@ -46,6 +46,12 @@ def _sync_results(service: Service, env: Env) -> Any:
     return pull_results(service, PLATFORM, HttpFeed.from_env(env, "control-results"))
 
 
+def _sync_connections(service: Service, env: Env) -> Any:
+    from .catalogfeed import HttpFeed, pull_connections
+
+    return pull_connections(service, PLATFORM, HttpFeed.from_env(env, "inventory-changes"))
+
+
 def _sync_risk(service: Service, env: Env) -> Any:
     from .catalogfeed import HttpFeed, pull_risk
 
@@ -87,6 +93,13 @@ TASKS = [
         timedelta(minutes=15),
         _sync_results,
         "read Nomos's control results",
+        needs="PALLAS_NOMOS_URL",
+    ),
+    Task(
+        "sync-connections",
+        timedelta(minutes=15),
+        _sync_connections,
+        "read connections outside the company from Nomos's inventory changes",
         needs="PALLAS_NOMOS_URL",
     ),
     Task(

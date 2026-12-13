@@ -12,6 +12,7 @@ from .authority import GOVERNANCE, ROLES
 from .briefsvc import BriefingMixin
 from .catalog import Licence
 from .conformsvc import ConformanceMixin
+from .connectsvc import ConnectionsMixin
 from .controls import ControlsMixin
 from .docsvc import DocumentsMixin
 from .embedding import Embedder, default_embedder
@@ -56,6 +57,7 @@ class Service(
     NotifyMixin,
     ResultsMixin,
     RiskMixin,
+    ConnectionsMixin,
     FeedsMixin,
     AuditsMixin,
     AuditAgentMixin,
@@ -206,7 +208,11 @@ class Service(
             }
             for c in self.list_entity_changes(principal)
         ]
-        exceptions = self._exception_actions(principal) | self._audit_actions(principal)
+        exceptions = (
+            self._exception_actions(principal)
+            | self._audit_actions(principal)
+            | self._connection_actions(principal)
+        )
         adoptions = [
             {
                 "adoption_id": a["id"],

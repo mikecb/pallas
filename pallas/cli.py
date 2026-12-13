@@ -252,6 +252,18 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--url", help="Nomos's address; default PALLAS_NOMOS_URL")
     p.add_argument("--snapshot", help="read a snapshot from this file instead")
     p.add_argument("--changes", help="with --snapshot: the changes after it, from this file")
+    p = command(
+        "sync-connections",
+        "read connections outside the company from Nomos's inventory-changes feed",
+    )
+    p.add_argument("--url", help="Nomos's address; default PALLAS_NOMOS_URL")
+    p.add_argument("--snapshot", help="read a snapshot from this file instead")
+    p.add_argument("--changes", help="with --snapshot: the changes after it, from this file")
+    p = command("connections", "connections outside the company Nomos reported", who=True)
+    p.add_argument("--state", default="open", help="open (default), linked, dismissed or gone")
+    p = command("dismiss-connection", "say a connection is not one to a third party", who=True)
+    p.add_argument("connection_id")
+    p.add_argument("--rationale", required=True)
     p = command("sync-risk", "read Aletheia's risk feed: a snapshot, then the changes")
     p.add_argument("--url", help="Aletheia's address; default PALLAS_ALETHEIA_URL")
     p.add_argument("--snapshot", help="read a snapshot from this file instead")
@@ -1000,6 +1012,29 @@ def _run(args) -> None:
                 feed = HttpFeed.from_env(os.environ, "control-results", base_url=url)
             # What is read is Nomos's record, applied as the platform reads it.
             _show(pull_results(service, PLATFORM, feed))
+        case "sync-connections":
+            from .catalogfeed import FileFeed, HttpFeed, pull_connections
+            from .jobs import PLATFORM
+
+            if args.snapshot:
+                feed = FileFeed(args.snapshot, args.changes)
+            else:
+                url = args.url or os.environ.get("PALLAS_NOMOS_URL")
+                if not url:
+                    sys.exit("Give --url or set PALLAS_NOMOS_URL, or read files with --snapshot.")
+                feed = HttpFeed.from_env(os.environ, "inventory-changes", base_url=url)
+            _show(pull_connections(service, PLATFORM, feed))
+        case "connections":
+            _show(service.list_connections(_person(args), state=args.state))
+        case "dismiss-connection":
+            _show(
+                service.dismiss_connection(
+                    _person(args),
+                    args.connection_id,
+                    rationale=args.rationale,
+                    idempotency_key=f"cli-dismiss-{args.connection_id}",
+                )
+            )
         case "sync-risk":
             from .catalogfeed import FileFeed, HttpFeed, pull_risk
             from .jobs import PLATFORM

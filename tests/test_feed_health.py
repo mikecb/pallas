@@ -27,7 +27,7 @@ def test_each_feed_read_is_listed_with_when_and_whether_stale(held, tmp_path):  
     assert feeds(held)["catalog"]["feed_read_at"] is not None
     read_catalog(held, tmp_path)
     listed = feeds(held)
-    assert set(listed) == {"catalog", "control-results", "risk"}
+    assert set(listed) == {"catalog", "control-results", "inventory-changes", "risk"}
     assert listed["catalog"]["stale"] is False and listed["catalog"]["cursor"] == "12"
     assert listed["control-results"] == {
         "publisher": "nomos",

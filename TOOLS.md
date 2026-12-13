@@ -56,7 +56,14 @@ Differences from the catalogue below, as built:
   (`service_provided`) and the evidence as words, and refuses a system not
   read from the catalog, an entity that is not a third party, and a third
   party whose relationship has ended. No platform role is offered it. No platform role is offered it yet: the
-  Catalog agent is not built.
+  Catalog agent is not built. With `connection_id` it names a connection
+  Nomos reported, from the same system and still open, and once decided
+  settles it (STACK 29).
+- `list_connections` is for the governance function and audit: the
+  connections outside the company Nomos reported, open by default. Each
+  open one is in the governance function's `list_my_actions` as
+  `connections_to_make_known`. Dismissing one is in person, with `pallas
+  dismiss-connection`; no tool does it.
 - `list_systems`, `get_system`, `get_scoping`, `propose_scoping_rule` and
   `propose_scoping_decision` are built, and `list_scoping_rules`, which
   lists the rules in force with how each evaluates today. A rule's
@@ -325,6 +332,7 @@ changed; re-read and retry), `stale_draft`.
 | `propose_entity_link` | Write | 2 | Say which legal entity operates a system, citing the catalog evidence. Goes to the governance function; nothing is scoped on it until decided. |
 | `draft_entity_change` | Draft | 2 | Add a legal entity or a third party, or change the facts about one, or end a relationship with a third party. The page shows every rule that reads the fact and the what-if. |
 | `propose_third_party_link` | Write | 2 | Say that a system depends on a third party and what it provides, or no longer does, citing the evidence. Goes to the governance function. |
+| `list_connections` | Read | 2 | Connections outside the company that Nomos found and no recorded supplier accounts for, with Nomos's hints of who and what. Restricted. |
 | `draft_role_grant` | Draft | 2 | For the governance function: give a person, or a service a `reader:` role for one feed, a role. The page shows their roles before and after. |
 
 ### 2.6 Exceptions

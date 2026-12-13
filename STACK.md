@@ -1056,6 +1056,7 @@ unexpired; one claim, the verified email by default, names the person.
   |---|---|---|
   | `sync-catalog`: Nomos's catalog feed | 15 minutes | `PALLAS_NOMOS_URL` (and `PALLAS_NOMOS_CLIENT_ID` and `_SECRET`, or `PALLAS_NOMOS_TOKEN`; section 14) |
   | `sync-results`: Nomos's control-results feed | 15 minutes | the same |
+  | `sync-connections`: connections outside the company from Nomos's `inventory-changes` (section 29) | 15 minutes | `PALLAS_NOMOS_URL`, and Nomos granting Pallas `inventory-changes` |
   | `sync-risk`: Aletheia's risk feed (section 28) | 15 minutes | `PALLAS_ALETHEIA_URL` (and `PALLAS_ALETHEIA_CLIENT_ID` and `_SECRET`, else Pallas's Nomos client, else `PALLAS_ALETHEIA_TOKEN`) |
   | `lapse-exceptions` | hour | |
   | `fetch`: the watch list, queueing Watch jobs | day | |
@@ -1590,3 +1591,40 @@ read and changes no rule by it.
   them; the requester and the system's owner see the bands.
 - **Not kept in the decision.** A drafted decision shows the risk as read
   when it is shown, not as it was when drafted.
+
+## 29. Connections outside the company, from Nomos, 2026-12-13
+
+Mike decided (2026-12-10) that a detected connection nobody recorded is
+unknown, and must be investigated and made known (DESIGN 4.7). Nomos's
+discovery agent now reports such a connection and Nomos publishes it as
+`dependency.external_added` on `inventory-changes` (Nomos STACK 112), where
+before a person copied the agent's report into Pallas.
+
+- **Reading.** `sync-connections` (worker, every 15 minutes with
+  `PALLAS_NOMOS_URL`; or `pallas sync-connections`, `--snapshot` from files)
+  reads the feed as `sync-results` does: its snapshot (Nomos's last 90 days)
+  the first time, then the changes after the cursor, a page at a time,
+  signed in as Pallas's Nomos client, which Nomos must grant
+  `inventory-changes`. Only the two dependency events are kept; a snapshot
+  ends nothing, since an event is not undone by its absence.
+- **Keeping.** Each connection is an `external_connection` record, keyed by
+  Nomos's `ext_` id: the system, the reference as the estate wrote it, the
+  lead, and Nomos's `provider_hint`, `service_hint`, `why` and reporter, kept
+  as hints, never as who the third party is. One `connections_read` ledger
+  entry for each read that changed something; the read's time in
+  `feed_read`, so it is in `list_feeds` and goes stale as the others do.
+- **Waiting.** An open connection is in the governance function's
+  `list_my_actions` as `connections_to_make_known`, and so reaches its
+  briefing. `list_connections` (governance and audit; `pallas connections`)
+  lists them by state.
+- **Settling.** `propose_third_party_link` takes `connection_id`: the
+  connection must be open and from the same system. When the link is
+  decided and applied, the connection is `linked`, with the third party. A
+  third party not in the register is drafted and committed first, as any
+  is. `pallas dismiss-connection` lets a person in the governance function
+  say it is not a connection to a third party (`dismissed`, with why); an
+  agent cannot. A `dependency.external_removed` before it is settled makes
+  it `gone`; after, it is noted on the connection and the link stays, for the
+  governance function to end if the supplier is gone too.
+- **Platform test.** Nomos grants Pallas `inventory-changes`, and `pallas
+  sync-connections` reads it from the real Nomos.
