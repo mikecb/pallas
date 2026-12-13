@@ -35,7 +35,7 @@ GRANTS = {
     ("nomos", "catalog"): ["pallas", "aletheia"],
     ("nomos", "control-results"): ["aletheia", "pallas"],
     ("nomos", "findings"): ["aletheia"],
-    ("nomos", "inventory-changes"): ["horae", "aletheia"],
+    ("nomos", "inventory-changes"): ["horae", "aletheia", "pallas"],
     ("horae", "readings"): ["aletheia"],
     ("horae", "anomalies"): ["nomos", "aletheia"],
     ("aletheia", "risk"): ["pallas", "nomos"],

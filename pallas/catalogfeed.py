@@ -213,6 +213,18 @@ def pull_risk(service: Any, principal: Principal, feed: Any) -> dict[str, Any]:
     return out
 
 
+def pull_connections(service: Any, principal: Principal, feed: Any) -> dict[str, Any]:
+    """Bring the connections Nomos reports up to date, from its
+    inventory-changes feed, as `pull` does the catalog."""
+    out: dict[str, Any] = {}
+    if service.connections_cursor() is None:
+        out["snapshot"] = service.sync_connections(principal, feed.snapshot(), snapshot=True)
+    out["changes"] = _merge(
+        _follow(service.sync_connections, service.connections_cursor, principal, feed)
+    )
+    return out
+
+
 def pull_results(service: Any, principal: Principal, feed: Any) -> dict[str, Any]:
     """Bring the control results up to date, as `pull` does the catalog."""
     out: dict[str, Any] = {}

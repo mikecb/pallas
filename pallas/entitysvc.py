@@ -538,13 +538,15 @@ class EntitiesMixin(Mixin):
         idempotency_key: str,
         end: bool = False,
         confidence: float | None = None,
+        connection_id: str | None = None,
     ) -> dict[str, Any]:
         """Say that a system depends on a third party, and what the third
         party provides it (`service`), citing the evidence (a contract, an
         integration seen in the catalog, a purchase order). With `end`, say
         that it no longer does. Always a proposal to the governance function:
         which systems depend on a supplier is a legal fact, like who
-        operates them (DESIGN 4.7)."""
+        operates them (DESIGN 4.7). `connection_id` names the connection
+        Nomos reported that this link makes known; applied, it settles it."""
         rationale = self._text(rationale, "rationale")
         system_id = self._text(system_id, "system_id")
         with self.store.transaction() as tx:
@@ -559,6 +561,12 @@ class EntitiesMixin(Mixin):
                     "not a third party; the company's own entities operate systems",
                     "entity_id",
                 )
+            if connection_id is not None:
+                if end:
+                    raise PallasError(
+                        "invalid_input", "a connection is made known, not ended", "connection_id"
+                    )
+                self._connection_for_link(tx, connection_id, system_id)
             standing = next(
                 (x for x in entity.get("systems", []) if x["system_id"] == system_id), None
             )
@@ -583,6 +591,8 @@ class EntitiesMixin(Mixin):
                 "end": bool(end),
                 "replaces": standing["service"] if standing and not end else None,
             }
+            if connection_id is not None:
+                change["connection_id"] = connection_id
             return self._settle(
                 tx,
                 principal,
@@ -627,7 +637,10 @@ class EntitiesMixin(Mixin):
         elif len(systems) == len(entity.get("systems", [])):
             raise PallasError("conflict", "the system no longer depends on it")
         after = entity | {"systems": sorted(systems, key=lambda x: x["system_id"])}
-        return [Op(op="put", kind="entity", id=change["entity_id"], data=after)]
+        return [
+            Op(op="put", kind="entity", id=change["entity_id"], data=after),
+            *self._connection_linked_ops(tx, change),
+        ]
 
     # --- the third-parties feed (FEEDS 5) ---------------------------------------------
 

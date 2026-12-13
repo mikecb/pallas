@@ -14,6 +14,7 @@ import os
 from datetime import timedelta
 from typing import Any
 
+from .connectsvc import CHANGES_FEED
 from .mixin import Mixin
 from .resultsvc import RESULTS_FEED
 from .risksvc import RISK_FEED
@@ -24,6 +25,11 @@ from .scopingsvc import CATALOG_FEED
 READS = {
     CATALOG_FEED: ("nomos", "catalog", "the systems and their attributes, which scoping reads"),
     RESULTS_FEED: ("nomos", "control-results", "a result for each expected control"),
+    CHANGES_FEED: (
+        "nomos",
+        "inventory-changes",
+        "connections outside the company that no recorded supplier accounts for",
+    ),
     RISK_FEED: (
         "aletheia",
         "risk",

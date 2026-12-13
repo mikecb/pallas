@@ -74,6 +74,7 @@ TIERS = {
     "list_entities": "read",
     "propose_entity_link": "write",
     "propose_third_party_link": "write",
+    "list_connections": "read",
     "draft_entity_change": "draft",
     "list_systems": "read",
     "list_feeds": "read",
@@ -939,12 +940,16 @@ def build_server(
         service_provided: str | None = None,
         end: bool = False,
         confidence: float | None = None,
+        connection_id: str | None = None,
     ) -> dict:
         """Say that a system depends on a third party, and what the third
         party provides it (`service_provided`, required unless `end`).
         `evidence` is what shows it: the contract, an integration or account
         the catalog shows, a purchase order. With `end`, say that the system
-        no longer depends on it. Always goes to the governance function."""
+        no longer depends on it. Always goes to the governance function.
+        `connection_id` names a connection outside the company that Nomos
+        reported (`list_connections`) and this link makes known: once the
+        link is decided, the connection is settled."""
         return call(
             service.propose_third_party_link,
             ME,
@@ -956,6 +961,24 @@ def build_server(
             rationale=rationale,
             idempotency_key=idempotency_key,
             confidence=confidence,
+            connection_id=connection_id,
+        )
+
+    @tool()
+    def list_connections(
+        state: Literal["open", "linked", "dismissed", "gone"] | None = "open",
+        system_id: str | None = None,
+    ) -> dict:
+        """Connections outside the company that Nomos found from a system and
+        no recorded supplier accounts for (open by default): the reference as
+        the estate wrote it, and who the third party seems to be and what it
+        seems to provide, as hints from Nomos's reporter, not facts. Each
+        open one is made known by a third-party link naming it
+        (`propose_third_party_link` with `connection_id`), or dismissed in
+        person by the governance function. Only for the governance function
+        and audit."""
+        return call(
+            lambda: {"items": service.list_connections(who(), state=state, system_id=system_id)}
         )
 
     @tool()

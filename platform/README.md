@@ -19,7 +19,7 @@ What it does:
    (`conformance/feedcheck.py`); every client not granted it is refused.
 4. **Every reader run against the real publisher**: Nomos `collect pallas` and
    `collect horae`, Pallas `sync-catalog` and `sync-results`, the `horae-nomos`
-   connector, Pallas `sync-risk`, and Aletheia `ingest feed` for each of Nomos's and Horae's feeds and
+   connector, Pallas `sync-risk` and `sync-connections`, and Aletheia `ingest feed` for each of Nomos's and Horae's feeds and
    for Pallas's expected controls, tiers and third parties. Aletheia must end at the
    cursor Horae holds for its readings, and its `risk` feed (Aletheia DESIGN 10.8),
    served by its web view on :8380, must hold a record for the system and one for

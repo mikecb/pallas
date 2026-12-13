@@ -362,7 +362,11 @@ exist (decided 2026-12-10). The system is unscoped and is reported as a
 gap (`supplier_links_unknown`). A connection detected but not known has
 to be investigated and made known, which is one of the discovery agent's
 roles; governance settles it by deciding the link, or by deciding the
-system's scope directly. A system with recorded suppliers none of which
+system's scope directly. Nomos's discovery agent reports such a connection,
+and Nomos publishes it as `dependency.external_added` on its inventory
+changes; Pallas reads those and holds each as a connection waiting on the
+governance function, until a decided link names it or a person in the
+function says it is not a connection to a third party (STACK 29). A system with recorded suppliers none of which
 meets the rule is out of scope. A supplier's fact that is not held is
 unknown, as an entity's is.
 

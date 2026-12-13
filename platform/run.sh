@@ -52,7 +52,7 @@ export PALLAS_DATABASE_URL=$PGURL/e2e_pallas PALLAS_OIDC_ISSUER=$ISSUER PALLAS_O
   PALLAS_NOMOS_URL=http://localhost:8480 PALLAS_NOMOS_CLIENT_ID=pallas PALLAS_NOMOS_CLIENT_SECRET=s-pallas
 export NOMOS_DATABASE_URL=$PGURL/e2e_nomos NOMOS_ISSUER=$ISSUER NOMOS_AUDIENCE=nomos \
   NOMOS_SESSION_SECRET=e2e-only-not-a-secret-at-all-000000 \
-  NOMOS_FEED_READERS="aletheia=catalog,findings,control-results,inventory-changes;pallas=catalog,control-results;horae=inventory-changes" \
+  NOMOS_FEED_READERS="aletheia=catalog,findings,control-results,inventory-changes;pallas=catalog,control-results,inventory-changes;horae=inventory-changes" \
   NOMOS_PALLAS_CLIENT_ID=nomos NOMOS_PALLAS_CLIENT_SECRET=s-nomos \
   NOMOS_HORAE_CLIENT_ID=nomos NOMOS_HORAE_CLIENT_SECRET=s-nomos
 export ALETHEIA_DATABASE_URL=$PGURL/e2e_aletheia ALETHEIA_OIDC_ISSUER=$ISSUER ALETHEIA_OIDC_AUDIENCE=aletheia \
@@ -114,6 +114,8 @@ step "Pallas reads Nomos, and a control comes to be expected of the system"
 expect "\"$SYS\"" "$WORK/out"
 "$P/pallas" sync-results >"$WORK/out"
 expect '"cursor"' "$WORK/out"
+"$P/pallas" sync-connections >"$WORK/out"
+expect '"read"' "$WORK/out"
 "$P/python" "$ROOT/pallas/platform/seed_pallas.py" $GOV
 "$P/pallas" expected "$SYS" >"$WORK/out"
 expect '"count": 1,' "$WORK/out"
