@@ -1,6 +1,6 @@
 """How fresh what Pallas reads from its siblings is (STACK 4.3).
 
-Every read of a sibling's feed, whether or not it said anything new, notes
+Every read of a sibling's feed (Nomos's or Aletheia's), whether or not it said anything new, notes
 the time in `feed_read`, outside the ledger. A feed not read for longer than
 `PALLAS_FEED_STALE_HOURS` (two by default: the worker reads each every
 fifteen minutes) is stale: the publisher down, a grant removed, or the
@@ -16,6 +16,7 @@ from typing import Any
 
 from .mixin import Mixin
 from .resultsvc import RESULTS_FEED
+from .risksvc import RISK_FEED
 from .scopingsvc import CATALOG_FEED
 
 # Each feed Pallas reads, by the name its reads are kept under: who
@@ -23,6 +24,11 @@ from .scopingsvc import CATALOG_FEED
 READS = {
     CATALOG_FEED: ("nomos", "catalog", "the systems and their attributes, which scoping reads"),
     RESULTS_FEED: ("nomos", "control-results", "a result for each expected control"),
+    RISK_FEED: (
+        "aletheia",
+        "risk",
+        "what is at stake on a system and an obligation, shown on exceptions",
+    ),
 }
 STALE_AFTER = timedelta(hours=2)
 

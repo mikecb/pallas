@@ -132,6 +132,10 @@ done
 # One record for the system and one for the control expected of it.
 expect '"published": 2' "$WORK/out"
 
+step "Pallas reads what Aletheia says is at stake"
+PALLAS_ALETHEIA_URL=http://localhost:8380 "$P/pallas" sync-risk >"$WORK/out"
+expect '"new": 2' "$WORK/out"
+
 step "every feed, as its readers see it"
 "$P/python" "$ROOT/pallas/platform/check.py"
 

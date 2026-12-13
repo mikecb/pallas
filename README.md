@@ -678,6 +678,7 @@ hand. It skips what is not configured, and says so:
 ```sh
 export PALLAS_NOMOS_URL=https://inventory.example.com    # catalog and results, every 15 minutes
 export PALLAS_NOMOS_CLIENT_ID=... PALLAS_NOMOS_CLIENT_SECRET=...  # read with a token of Pallas's own
+export PALLAS_ALETHEIA_URL=https://risk.example.com       # what is at stake, beside exceptions
 export PALLAS_AGENT_BACKEND=claude-api                   # run agents' jobs
 export PALLAS_PUBLISH_REPO=/srv/policies                 # publish approved versions
 export PALLAS_WEBHOOK_URL=https://hooks.slack.com/...    # deliver notifications

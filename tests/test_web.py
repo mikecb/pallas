@@ -464,6 +464,15 @@ def test_an_exception_is_granted_in_person_by_the_controls_owner(catalog, idp): 
     b.sign_in("dana")
     page = b.client.get("/approvals").text
     assert "Grant an exception for sys_pay" in page and "two named operators" in page
+    assert "nothing is known: no risk on Aletheia" in page
+    from pallas.jobs import PLATFORM
+    from tests.test_risk import obligation_line, system_line, trailer
+
+    lines = [system_line(1), obligation_line(2, sub)]
+    service.sync_risk(PLATFORM, [*lines, trailer(2, 2)], snapshot=True)
+    page = b.client.get("/approvals").text
+    assert "exposure is medium, and would be high if what meets this control" in page
+    assert "Expected loss 310,000 USD a year, 190,000 more than now" in page
     done = b.post(f"/exception-decisions/{d['decision_id']}", decision="approve")
     assert done.status_code == 303 and "granted" in done.headers["location"]
     assert service.list_exceptions(person("dana"))[0]["state"] == "granted"

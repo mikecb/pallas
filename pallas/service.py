@@ -30,6 +30,7 @@ from .model import Op, PallasError, Principal
 from .notify import NotifyMixin
 from .proposalsvc import ProposalsMixin, group_of
 from .resultsvc import ResultsMixin
+from .risksvc import RiskMixin
 from .scopingsvc import ScopingMixin
 from .store import Reader, Store
 from .tiersvc import TiersMixin
@@ -54,6 +55,7 @@ class Service(
     TiersMixin,
     NotifyMixin,
     ResultsMixin,
+    RiskMixin,
     FeedsMixin,
     AuditsMixin,
     AuditAgentMixin,

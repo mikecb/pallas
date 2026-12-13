@@ -552,6 +552,12 @@ in DESIGN 4.4, 4.5 and 8.3. A reader follows changes a page at a time: it
 stores the cursor after each page and asks again while the trailer says
 `more` (FEED-CONVENTION v0.3).
 
+Pallas also reads Aletheia's **risk** feed (Aletheia DESIGN 10.8; STACK
+28), by the same convention: what is at stake on each system and each
+obligation, as bands, and as money figures under the `risk-figures` grant.
+It is shown beside an exception, so that whoever decides it sees what the
+gap would cost. Pallas changes nothing by it.
+
 ## 8. Open points
 
 1. **Batching.** A change to one mapping can open records on thousands of

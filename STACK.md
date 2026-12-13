@@ -1056,6 +1056,7 @@ unexpired; one claim, the verified email by default, names the person.
   |---|---|---|
   | `sync-catalog`: Nomos's catalog feed | 15 minutes | `PALLAS_NOMOS_URL` (and `PALLAS_NOMOS_CLIENT_ID` and `_SECRET`, or `PALLAS_NOMOS_TOKEN`; section 14) |
   | `sync-results`: Nomos's control-results feed | 15 minutes | the same |
+  | `sync-risk`: Aletheia's risk feed (section 28) | 15 minutes | `PALLAS_ALETHEIA_URL` (and `PALLAS_ALETHEIA_CLIENT_ID` and `_SECRET`, else Pallas's Nomos client, else `PALLAS_ALETHEIA_TOKEN`) |
   | `lapse-exceptions` | hour | |
   | `fetch`: the watch list, queueing Watch jobs | day | |
   | `queue-reviews`: Review jobs for documents due within 30 days, or questioned by results | day | |
@@ -1555,3 +1556,37 @@ reported, not decided again. Authority stays in `decide_proposal`.
 **Home.** "Proposals to decide" links to the page with counts by kind, and
 `list_my_actions` gives each proposal's group. The other sections that said
 "through the tool interface" now point at the pages that exist for them.
+
+## 28. What Aletheia says is at stake, beside an exception, 2026-12-13
+
+Aletheia publishes a `risk` feed (its DESIGN 10.8) and has granted it to
+Pallas, money figures included. Its design names one use here: on an
+exception request, so that an approver sees what the gap costs. Pallas
+scores, ranks and prices nothing (DESIGN 1), so it shows Aletheia's word as
+read and changes no rule by it.
+
+- **Reading.** `sync-risk` (worker, every 15 minutes, once
+  `PALLAS_ALETHEIA_URL` is set; or `pallas sync-risk`, from files with
+  `--snapshot`) reads it as `sync-results` reads Nomos's results: a snapshot
+  the first time, then the changes after the cursor held, a page at a time.
+  Pallas signs in as itself: `PALLAS_ALETHEIA_CLIENT_ID` and `_SECRET` where
+  it has a client of its own for Aletheia, else the client it reads Nomos
+  with. A line of another feed or version, a record that is neither a system
+  nor an obligation, or a band Aletheia does not define, is refused whole.
+- **Keeping.** Each record is a versioned `risk_view`, keyed by system, or
+  by system and sub-control for an obligation; one `risk_read` ledger entry
+  for each read that changed something; the read's time in `feed_read`, so
+  `list_feeds` shows it and it goes stale as the others do (5.4b).
+- **Showing.** Beside each exception (`list_exceptions`, the exceptions to
+  decide in `list_my_actions`, a drafted decision and the decisions waiting
+  to be committed, and the decision's card under Approvals) is `risk`: the
+  system's band, how many active risks name it, whether a breach is open on
+  their scopes, whether a control on Aletheia's register meets the
+  obligation, and the band the system's exposure would be in if what meets
+  it failed, with `feed_read_at` and `stale`. `known` is false where
+  Aletheia has said nothing of the system: nothing is known, which is not a
+  low band. The money figures go only to those weighing the exception (its
+  decider, the governance function and audit), and only where Aletheia sent
+  them; the requester and the system's owner see the bands.
+- **Not kept in the decision.** A drafted decision shows the risk as read
+  when it is shown, not as it was when drafted.

@@ -10,7 +10,11 @@ An exception does not remove the expected control. It is written on the
 expected-control row, so the feed carries the control marked as excepted,
 and it lapses on its own the day after its end date. Nothing about an
 exception is shown to anyone without a part in it, beyond its identifier and
-end date."""
+end date.
+
+Beside each exception is what Aletheia's risk feed says is at stake on the
+control (`risk`, from `RiskMixin`): the bands to all with a part in it, the
+money figures only to those deciding or overseeing it."""
 
 from __future__ import annotations
 
@@ -314,6 +318,9 @@ class ExceptionsMixin(Mixin):
                 "link": approval_link("exception_decision", did),
                 **draft,
             }
+            # What Aletheia says is at stake, as read now: shown, not kept in
+            # the draft, so that the decider sees what was read last.
+            risk = self._with_risk(tx, principal, exc)["risk"]
             entry = tx.append(
                 "exception_decision_drafted",
                 principal,
@@ -322,7 +329,7 @@ class ExceptionsMixin(Mixin):
                 ops=[Op(op="put", kind="exception_decision", id=did, data=draft)],
                 idempotency_key=idempotency_key,
             )
-        return result | {"ledger_ref": [entry.id]}
+        return result | {"ledger_ref": [entry.id], "risk": risk}
 
     def list_exception_decisions(self, principal: Principal) -> list[dict[str, Any]]:
         """Drafted decisions waiting for this person to commit."""
@@ -334,7 +341,8 @@ class ExceptionsMixin(Mixin):
                     continue
                 exc = r.get("exception", d["exception_id"]) or {}
                 stale = {"state": exc.get("state"), "until": exc.get("until")} != d["basis"]
-                out.append({"id": did, **d, "stale": stale})
+                risk = self._with_risk(r, principal, exc)["risk"] if exc else None
+                out.append({"id": did, **d, "stale": stale, "risk": risk})
             return out
 
     def _pending_decision(self, tx, principal: Principal, decision_id: str):
@@ -441,7 +449,7 @@ class ExceptionsMixin(Mixin):
         end = _date(ending_by, "ending_by").isoformat() if ending_by else None
         with self.store.reader() as r:
             return [
-                {"id": eid, **x}
+                {"id": eid, **self._with_risk(r, principal, x)}
                 for eid, x in r.list("exception", where=where or None)
                 if self._sees_exception(r, principal, x) and (end is None or x["until"] <= end)
             ]
@@ -467,6 +475,7 @@ class ExceptionsMixin(Mixin):
                             "sub_control_id": x["sub_control_id"],
                             "requested_by": x["requested_by"],
                             "until": x["until"],
+                            "risk": self._with_risk(r, principal, x)["risk"],
                         }
                     )
                 if x["state"] == "granted" and x["until"] <= soon and who == x["system_owner"]:
