@@ -214,7 +214,9 @@ class ConnectionsMixin(Mixin):
         """When a link naming a connection is applied, the connection is
         settled by it. One settled meanwhile is left as it is."""
         cid = change.get("connection_id")
-        held = tx.get(KIND, cid) if cid else None
+        if not isinstance(cid, str):
+            return []
+        held = tx.get(KIND, cid)
         if held is None or held["state"] != "open" or change["end"]:
             return []
         after = held | {"state": "linked", "entity_id": change["entity_id"],
