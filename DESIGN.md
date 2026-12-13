@@ -692,6 +692,13 @@ as a reduction and a reliability on one risk. Receiving the feed, and matching
 systems and common controls to its scopes, risks and controls, is a change to
 Aletheia, to be designed there.
 
+Aletheia has since built this (its DESIGN 10.8) and publishes a `risk`
+feed back: per system and per obligation, the band its exposure is in, and
+would be in if the controls meeting the obligation failed. Pallas shows it
+beside an exception, so that whoever decides one sees what the gap costs.
+It is Aletheia's word, shown as read: Pallas still scores and prices
+nothing, and no rule here reads it.
+
 ### 8.5 What this asks of the siblings
 
 **Nomos.** Four things were asked of Nomos, and its design (v0.5, section

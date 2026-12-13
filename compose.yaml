@@ -91,6 +91,10 @@ services:
       PALLAS_NOMOS_CLIENT_ID: ${PALLAS_NOMOS_CLIENT_ID:-}         # or a token from the identity provider,
       PALLAS_NOMOS_CLIENT_SECRET: ${PALLAS_NOMOS_CLIENT_SECRET:-} # by client credentials, in its place
       PALLAS_OIDC_ISSUER: ${PALLAS_OIDC_ISSUER:-}                 # where that token comes from
+      PALLAS_ALETHEIA_URL: ${PALLAS_ALETHEIA_URL:-}     # the risk feed, every 15 minutes
+      PALLAS_ALETHEIA_CLIENT_ID: ${PALLAS_ALETHEIA_CLIENT_ID:-}   # unset: Pallas's Nomos client
+      PALLAS_ALETHEIA_CLIENT_SECRET: ${PALLAS_ALETHEIA_CLIENT_SECRET:-}
+      PALLAS_ALETHEIA_TOKEN: ${PALLAS_ALETHEIA_TOKEN:-}
       # claude-api or managed-agents; or claude-code, under one person's
       # Claude login (CLAUDE_CODE_OAUTH_TOKEN), for testing only
       PALLAS_AGENT_BACKEND: ${PALLAS_AGENT_BACKEND:-}

@@ -1216,7 +1216,11 @@ def build_server(
     ) -> dict:
         """The exceptions you have a part in (as the system's owner, the
         control's owner, or in governance or audit), by system, sub-control,
-        state, or ending on or before a date."""
+        state, or ending on or before a date. Each carries `risk`: the band
+        Aletheia gives the system's exposure and the band it would be in if
+        what meets this control failed (`known` false: Aletheia has said
+        nothing of the system, which is not low), and to the decider,
+        governance and audit the money figures."""
         return call(
             lambda me: {
                 "items": service.list_exceptions(

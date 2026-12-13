@@ -4,7 +4,7 @@ Each task runs when it is due, by when it last started, which is kept in the
 `worker_task` table so that a restarted worker does not run a daily task
 twice. One worker ticks at a time; a second waits its turn. A task that
 fails is recorded and does not stop the others. Tasks that need something
-configured (Nomos's address, a backend for agents, a repository to publish
+configured (Nomos's or Aletheia's address, a backend for agents, a repository to publish
 to) are skipped until it is. Everything a task changes goes through the
 service, under the platform's own identity, and is in the ledger."""
 
@@ -46,6 +46,12 @@ def _sync_results(service: Service, env: Env) -> Any:
     return pull_results(service, PLATFORM, HttpFeed.from_env(env, "control-results"))
 
 
+def _sync_risk(service: Service, env: Env) -> Any:
+    from .catalogfeed import HttpFeed, pull_risk
+
+    return pull_risk(service, PLATFORM, HttpFeed.aletheia(env))
+
+
 def _sync_directory(service: Service, env: Env) -> Any:
     from .connectors import directory
 
@@ -82,6 +88,13 @@ TASKS = [
         _sync_results,
         "read Nomos's control results",
         needs="PALLAS_NOMOS_URL",
+    ),
+    Task(
+        "sync-risk",
+        timedelta(minutes=15),
+        _sync_risk,
+        "read Aletheia's risk feed",
+        needs="PALLAS_ALETHEIA_URL",
     ),
     Task(
         "sync-directory",

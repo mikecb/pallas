@@ -252,6 +252,10 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--url", help="Nomos's address; default PALLAS_NOMOS_URL")
     p.add_argument("--snapshot", help="read a snapshot from this file instead")
     p.add_argument("--changes", help="with --snapshot: the changes after it, from this file")
+    p = command("sync-risk", "read Aletheia's risk feed: a snapshot, then the changes")
+    p.add_argument("--url", help="Aletheia's address; default PALLAS_ALETHEIA_URL")
+    p.add_argument("--snapshot", help="read a snapshot from this file instead")
+    p.add_argument("--changes", help="with --snapshot: the changes after it, from this file")
     p = command("results", "results read from Nomos, for a system, sub-control or control")
     p.add_argument("--system")
     p.add_argument("--sub-control", dest="sub_control")
@@ -996,6 +1000,20 @@ def _run(args) -> None:
                 feed = HttpFeed.from_env(os.environ, "control-results", base_url=url)
             # What is read is Nomos's record, applied as the platform reads it.
             _show(pull_results(service, PLATFORM, feed))
+        case "sync-risk":
+            from .catalogfeed import FileFeed, HttpFeed, pull_risk
+            from .jobs import PLATFORM
+
+            if args.snapshot:
+                feed = FileFeed(args.snapshot, args.changes)
+            else:
+                url = args.url or os.environ.get("PALLAS_ALETHEIA_URL")
+                if not url:
+                    sys.exit(
+                        "Give --url or set PALLAS_ALETHEIA_URL, or read files with --snapshot."
+                    )
+                feed = HttpFeed.aletheia(os.environ, base_url=url)
+            _show(pull_risk(service, PLATFORM, feed))
         case "results":
             as_of = datetime.fromisoformat(args.as_of).replace(tzinfo=UTC) if args.as_of else None
             _show(

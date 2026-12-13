@@ -89,7 +89,10 @@ Differences from the catalogue below, as built:
   owner. The decider commits with `pallas commit-exception-decision` or
   under Approvals in the web view. `list_expected_controls` and
   `explain_expected_control` show an exception's reasons only to those
-  with a part in it. No platform role is offered these tools.
+  with a part in it. No platform role is offered these tools. Each
+  exception, and each drafted decision, carries `risk`: what Aletheia's
+  risk feed says is at stake on the control (STACK 28), money figures only
+  to the decider, the governance function and audit.
 - `list_gaps` reports `systems_unscoped`: each active system and each
   adopted source, or source or document a rule names, that no rule or
   decision settles; and `supplier_links_unknown`, those of them that a
@@ -328,7 +331,7 @@ changed; re-read and retry), `stale_draft`.
 
 | Tool | Tier | Phase | Purpose |
 |---|---|---|---|
-| `list_exceptions` | Read | 6 | Exceptions by system, control, owner, state or expiry. |
+| `list_exceptions` | Read | 6 | Exceptions by system, control, owner, state or expiry, each with what Aletheia says is at stake. |
 | `request_exception` | Write | 6 | A system's owner asks to depart from one expected control: why, what is done instead, until when. Goes to the control's owner. |
 | `draft_exception_decision` | Draft | 6 | The control's owner grants, shortens or refuses an exception. Never the requester. |
 

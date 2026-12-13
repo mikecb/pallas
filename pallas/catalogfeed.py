@@ -1,5 +1,5 @@
-"""The adapters that read Nomos's feeds: `catalog` and `control-results`
-(Nomos FEEDS 2 to 4).
+"""The adapters that read Nomos's feeds, `catalog` and `control-results`
+(Nomos FEEDS 2 to 4), and Aletheia's `risk` feed (Aletheia DESIGN 10.8).
 
 It is the only code that knows how the feed is carried: two endpoints that
 return JSON Lines, a bearer token, a cursor. The token is Pallas's own, got
@@ -72,6 +72,24 @@ def nomos_token(env: Mapping[str, str]) -> str | Callable[[], str] | None:
         return _CLIENTS[key].token
 
 
+def aletheia_token(env: Mapping[str, str]) -> str | Callable[[], str] | None:
+    """What Pallas reads Aletheia with: its own client, PALLAS_ALETHEIA_CLIENT_ID
+    and PALLAS_ALETHEIA_CLIENT_SECRET, where it has one for Aletheia; else
+    the client it reads Nomos with, since both are Pallas signing in as itself;
+    else a static PALLAS_ALETHEIA_TOKEN."""
+    if env.get("PALLAS_ALETHEIA_CLIENT_ID") or env.get("PALLAS_ALETHEIA_CLIENT_SECRET"):
+        return nomos_token(
+            {
+                "PALLAS_NOMOS_CLIENT_ID": env.get("PALLAS_ALETHEIA_CLIENT_ID", ""),
+                "PALLAS_NOMOS_CLIENT_SECRET": env.get("PALLAS_ALETHEIA_CLIENT_SECRET", ""),
+                "PALLAS_OIDC_ISSUER": env.get("PALLAS_OIDC_ISSUER", ""),
+            }
+        )
+    if env.get("PALLAS_NOMOS_CLIENT_ID"):
+        return nomos_token(env)
+    return env.get("PALLAS_ALETHEIA_TOKEN") or None
+
+
 class HttpFeed:
     """One of Nomos's feeds over HTTPS. `token` is a bearer token, or what
     gives one each time it is asked."""
@@ -93,6 +111,11 @@ class HttpFeed:
         cls, env: Mapping[str, str], feed: str | None = None, base_url: str | None = None
     ) -> HttpFeed:
         return cls(base_url or env["PALLAS_NOMOS_URL"], nomos_token(env), feed)
+
+    @classmethod
+    def aletheia(cls, env: Mapping[str, str], base_url: str | None = None) -> HttpFeed:
+        """Aletheia's risk feed (Aletheia DESIGN 10.8)."""
+        return cls(base_url or env["PALLAS_ALETHEIA_URL"], aletheia_token(env), "risk")
 
     def _get(self, path: str, **query: str) -> list[dict[str, Any]]:
         url = f"{self.base}/feeds/v1/{self.feed}/{path}"
@@ -177,6 +200,16 @@ def pull(service: Any, principal: Principal, feed: Any) -> dict[str, Any]:
     if service.catalog_cursor() is None:
         out["snapshot"] = service.sync_catalog(principal, feed.snapshot(), snapshot=True)
     out["changes"] = _merge(_follow(service.sync_catalog, service.catalog_cursor, principal, feed))
+    return out
+
+
+def pull_risk(service: Any, principal: Principal, feed: Any) -> dict[str, Any]:
+    """Bring what Aletheia says is at stake up to date, as `pull` does the
+    catalog."""
+    out: dict[str, Any] = {}
+    if service.risk_cursor() is None:
+        out["snapshot"] = service.sync_risk(principal, feed.snapshot(), snapshot=True)
+    out["changes"] = _merge(_follow(service.sync_risk, service.risk_cursor, principal, feed))
     return out
 
 
