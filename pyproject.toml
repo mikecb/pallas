@@ -31,7 +31,7 @@ embeddings = [
 [dependency-groups]
 dev = [
     "pytest>=8",
-    "hypothesis>=6",
+    "hypothesis>=6.175.0",
     "ruff>=0.8",
     "httpx>=0.29.0",
     "mypy>=2.4.1",
