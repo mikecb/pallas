@@ -3,8 +3,9 @@
 Status: draft v0.9 · 2026-12-03 · companion to [DESIGN.md](DESIGN.md),
 [TOOLS.md](TOOLS.md) and [FEEDS.md](FEEDS.md)
 
-Nothing is built yet. This document says how Pallas will be built and why;
-where it says "is", read "will be".
+This document says how Pallas is built and why. Much of it is built now:
+the Status section of [README.md](README.md) says which parts. For a part
+that is not built yet, read "is" as "will be".
 
 ## 1. Decisions
 
