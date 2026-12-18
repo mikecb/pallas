@@ -1,5 +1,5 @@
 # One image, run as `web` (the server), `worker`, and `serve --http` (the tools).
-FROM python:3.13-slim
+FROM python:3.15-slim
 
 COPY --from=ghcr.io/astral-sh/uv:0.13.7 /uv /bin/
 
