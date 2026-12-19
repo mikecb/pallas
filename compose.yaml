@@ -4,7 +4,7 @@
 # `docker compose logs server`, to become the first member of the governance function.
 
 x-app: &app
-  image: ghcr.io/mikecb/pallas:latest
+  image: ${PALLAS_IMAGE:-ghcr.io/mikecb/pallas:latest}
   build: .
   restart: unless-stopped
   depends_on:
@@ -57,7 +57,7 @@ services:
 
   # Applies any migration not yet applied, then exits.
   init-db:
-    image: ghcr.io/mikecb/pallas:latest
+    image: ${PALLAS_IMAGE:-ghcr.io/mikecb/pallas:latest}
     build: .
     command: ["init-db"]
     environment: *db
