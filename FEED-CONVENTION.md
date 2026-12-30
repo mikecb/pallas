@@ -193,7 +193,7 @@ describes (`at`), an optional period (`ref`), and `counts`, what records it
 counts. It says nothing about risk; the reader decides what a reading
 measures (Aletheia DESIGN 10.7 and 10.9).
 
-The structure feed is proposed (Nomos FEEDS 6b) and not yet served. It
+The structure feed (Nomos FEEDS 6b) is new and has no reader yet. It
 carries what the estate is and no judgement about it, and no fact about a
 person: one record per relationship between two items, with which end
 rests on the other. A reader groups what it watches by it and decides
