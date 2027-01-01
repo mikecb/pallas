@@ -111,8 +111,9 @@ class EntitiesMixin(Mixin):
         """The legal entities, the facts held about each, the systems each
         operates (or, for a third party, the systems that depend on it), and
         the links still waiting to be decided. `kind` narrows to `own` or
-        `third_party`. For the governance function and audit; to anyone else
-        there is nothing."""
+        `third_party`. A third party carries `risk`: what Aletheia's risk
+        feed says is at stake at it (STACK 30), shown as read. For the
+        governance function and audit; to anyone else there is nothing."""
         if kind is not None and kind not in KINDS:
             raise PallasError("invalid_input", "own or third_party", "kind")
         with self.store.reader() as r:
@@ -144,6 +145,7 @@ class EntitiesMixin(Mixin):
                             if p["change"]["entity_id"] == eid
                         ],
                     }
+                    | ({"risk": self._at_stake(r, eid)} if third else {})
                 )
             return out
 
@@ -386,7 +388,11 @@ class EntitiesMixin(Mixin):
         }
 
     def list_entity_changes(self, principal: Principal) -> list[dict[str, Any]]:
-        """Drafted changes waiting for a person in the governance function."""
+        """Drafted changes waiting for a person in the governance function.
+        A change to a third party already in the register, where its
+        contract's dates and its ending are decided, carries `risk`: what
+        Aletheia says is at stake at it, as read now and not kept in the
+        draft (STACK 30)."""
         with self.store.reader() as r:
             if GOVERNANCE not in authority.roles(r, principal.id):
                 return []
@@ -396,6 +402,11 @@ class EntitiesMixin(Mixin):
                     **c,
                     "stale": c["basis"] != self._basis(r, c["entity_id"]),
                 }
+                | (
+                    {"risk": self._at_stake(r, c["entity_id"])}
+                    if c["shows"].get("kind") == THIRD_PARTY and not c["shows"]["new"]
+                    else {}
+                )
                 for cid, c in r.list("entity_change", where={"state": "pending"})
             ]
 

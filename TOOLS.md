@@ -105,7 +105,12 @@ Differences from the catalogue below, as built:
   decision settles; and `supplier_links_unknown`, those of them that a
   supplier rule cannot answer because no supplier is recorded.
 - `list_entities` is for the governance function and audit; to anyone else
-  it answers not found.
+  it answers not found. Each third party carries `risk`: what Aletheia's
+  risk feed says is at stake at it (STACK 30), money figures only where
+  Aletheia sent them.
+- `list_criticality_tiers` carries `tier_evidence` for the governance
+  function and audit: the systems whose outages point to another tier, as
+  Aletheia's risk feed says (STACK 30).
 - All nine platform roles exist: Mapping, Review, Ingest, Watch, Impact,
   Briefing, Catalog, Audit and Conformance. Each is offered the read tools, `get_job`, `complete_job`, and
   its own writes: `propose_mapping` and `propose_control` (Mapping);

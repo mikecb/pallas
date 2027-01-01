@@ -396,3 +396,15 @@ def test_every_write_can_be_tried_first_and_a_dry_run_keeps_nothing(service, ser
     refused(
         s, "propose_mapping", "invalid_input", dry_run=True, **(args | {"idempotency_key": "k"})
     )
+
+
+def test_the_tiers_carry_aletheias_evidence_for_governance_only(service, servers):
+    from tests.test_risk import EVIDENCE, evidence_line, read
+
+    read(service, evidence_line(1))
+    shown = tool(servers["gia"], "list_criticality_tiers")
+    assert shown["tier_evidence"]["systems"] == [
+        {"system_id": "sys_pay", "name": "Payments", **EVIDENCE}
+    ]
+    assert len(shown["tiers"]) == 3 and shown["confirmed"] is False
+    assert tool(servers["mapper"], "list_criticality_tiers")["tier_evidence"]["systems"] == []

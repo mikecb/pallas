@@ -109,6 +109,12 @@ TEMPLATES = {
     # stops a form's submission being redirected to the provider (STACK 15).
     "macros.html": """{% macro again(verb, next="/approvals") -%}
 <a class="button" href="/login?fresh=1&amp;next={{ next|urlencode }}">Sign in again{% if verb %} to {{ verb }}{% endif %}</a>
+{%- endmacro %}
+{% macro at_stake(risk) -%}
+<p><strong>At stake at this third party, says Aletheia:</strong> {% if not risk.known %}nothing is known: Aletheia has sent no record of it.{% else -%}
+{% if risk.active_risks == 0 %}no active risk reaches it{% else %}what rides on it and on the systems it serves is {{ risk.band or "unbudgeted" }}{% if risk.active_risks is defined %}; {{ risk.active_risks }} active risks reach it{% if risk.named is defined %} ({{ risk.named }} name it, {{ risk.through_systems }} through systems that depend on it{% if risk.through_subsidiaries %}, {{ risk.through_subsidiaries }} through third parties that belong to it{% endif %}){% endif %}{% endif %}{% endif %}{% if risk.breach_open %}; a breach is open on their scopes{% endif %}.
+{%- if risk.figures %} Expected loss {{ "{:,.0f}".format(risk.figures.expected_loss or 0) }} {{ risk.figures.currency }} a year{% if risk.figures.expected_shortfall_95 %}, expected shortfall at 95% {{ "{:,.0f}".format(risk.figures.expected_shortfall_95) }}{% endif %}.{% endif %}{% endif %}{% if risk.stale %} <span class="muted">(not read from Aletheia lately)</span>{% endif %}
+<span class="muted">It is what rides on the third party, not a share of blame, and changes nothing here.</span></p>
 {%- endmacro %}""",
     "guest.html": """{% extends "base.html" %}{% block main %}<h1>Your audits</h1>
 <p>An audit is read through Pallas's tools, or downloaded here as one file. Nothing else on
@@ -328,6 +334,13 @@ changes no system's tier: owners are asked to assert again against the new versi
 <td>{{ x.effective_from or "" }}</td></tr>{% endfor %}</table></div>
 <ul>{% for r in t.tiers[0].rules %}<li>{{ r }}</li>{% endfor %}</ul>
 {% for x in t.pending %}<p class="muted">Confirmed to take effect on {{ x.effective_from }}: {{ x.tier }} version {{ x.version }}, "{{ x.definition }}"</p>{% endfor %}
+{% if evidence and evidence.systems %}<h2>Systems whose outages point to another tier</h2>
+<p class="muted">Says Aletheia, from what confirmed outages cost an hour since each owner last asserted the tier.
+Nothing here changes a tier: the owner asserts it in Nomos. Several systems of one tier pointing the same way
+say something of its wording.{% if evidence.stale %} (Not read from Aletheia lately.){% endif %}</p>
+<div class="wrap"><table><tr><th>System</th><th>Asserted</th><th>Outages point to</th><th>Outages</th><th>Asserted on</th></tr>
+{% for e in evidence.systems %}<tr><td>{{ e.name or e.system_id }} <span class="muted">{{ e.system_id }}</span></td><td>{{ e.asserted }}</td>
+<td>{{ e.suggests }}</td><td>{{ e.outages if e.outages is not none else "" }}</td><td>{{ (e.since or "")[:10] }}</td></tr>{% endfor %}</table></div>{% endif %}
 {% if governs %}<div class="card"><h2>{% if t.confirmed %}Change the wording{% else %}Confirm the wording{% endif %}</h2>
 <p class="muted">This needs a sign-in from the last {{ fresh_minutes }} minutes.</p>
 <form method="post" action="/tiers"><input type="hidden" name="csrf" value="{{ csrf }}">
@@ -359,7 +372,7 @@ changes no system's tier: owners are asked to assert again against the new versi
 <p class="muted">An audit's package is read through the tool interface, or downloaded as one zip
 file: each document in full, its lists as CSV, and the SHA-256 of every file. Closing an audit ends its
 auditors' access, and needs a sign-in from the last {{ fresh_minutes }} minutes.</p>{% endblock %}""",
-    "approvals.html": """{% extends "base.html" %}{% from "macros.html" import again %}{% block main %}<h1>Approvals</h1>
+    "approvals.html": """{% extends "base.html" %}{% from "macros.html" import again, at_stake %}{% block main %}<h1>Approvals</h1>
 <p class="muted">These take effect only when you approve them here, yourself. Approving or declining needs a
 sign-in from the last {{ fresh_minutes }} minutes{% if not fresh %}: yours is older, so sign in again to
 decide{% endif %}.</p>
@@ -455,6 +468,7 @@ No system's tier changes; owners are asked to assert again against it.</p>
 {% if c.shows.rules_reading_these_facts %}{{ c.shows.rules_reading_these_facts|length }} scoping rules read these facts.{% endif %}</p>
 {% if c.shows.scoping_that_would_change %}<ul>{% for e in c.shows.scoping_that_would_change %}<li>Rule {{ e.rule_id }} for {{ e.system_id }}: <span class="removed">{{ e.before|replace("_", " ") }}</span> <span class="added">{{ e.after|replace("_", " ") }}</span></li>{% endfor %}</ul>
 {% elif c.shows.rules_reading_these_facts %}<p>No system's scoping changes.</p>{% endif %}{% endif %}
+{% if c.risk %}{{ at_stake(c.risk) }}{% endif %}
 <p>{% if not fresh %}{{ again("decline" if c.stale else "commit") }}
 {% else %}{% if not c.stale %}<form class="inline" method="post" action="/entity-changes/{{ c.id }}">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="approve">
@@ -1071,7 +1085,15 @@ def create_app(
         with service.store.reader() as r:
             governs = GOVERNANCE in roles(r, request.state.who.id)
         t = service.list_criticality_tiers()
-        return page(request, "tiers.html", title="Criticality tiers", t=t, governs=governs)
+        evidence = service.list_tier_evidence(request.state.who)
+        return page(
+            request,
+            "tiers.html",
+            title="Criticality tiers",
+            t=t,
+            governs=governs,
+            evidence=evidence,
+        )
 
     def set_tiers(request: Request, form):
         now = service.list_criticality_tiers()

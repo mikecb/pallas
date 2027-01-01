@@ -703,6 +703,12 @@ beside an exception, so that whoever decides one sees what the gap costs.
 It is Aletheia's word, shown as read: Pallas still scores and prices
 nothing, and no rule here reads it.
 
+The same feed now says two more things, each shown to the governance
+function as read (STACK 30): which systems' outages point to another
+criticality tier than the one asserted (4.4), and what is at stake at each
+third party in the register (4.7). Neither changes a tier, its wording, or
+a fact held about a third party. Pallas still holds legal facts only.
+
 ### 8.5 What this asks of the siblings
 
 **Nomos.** Four things were asked of Nomos, and its design (v0.5, section

@@ -566,6 +566,18 @@ obligation, as bands, and as money figures under the `risk-figures` grant.
 It is shown beside an exception, so that whoever decides it sees what the
 gap would cost. Pallas changes nothing by it.
 
+Two more things on that feed are read and shown to the governance function
+(STACK 30), and change nothing either. The system record's `tier_evidence`
+(Aletheia DESIGN 10.10) says where a system's confirmed outages point to
+another criticality tier than the one its owner asserted; those systems are
+listed on the Tiers page. The record per third party (Aletheia DESIGN
+10.11), keyed by the identifier this register gave it (`ent_<key>`), says
+what is at stake at a supplier: the band, whether a breach is open, and how
+many active risks reach it, by naming it, through a system that depends on
+it or through a third party that belongs to it. It is shown on the third
+party in the register and where a change to it waits to be committed. A
+kind of record Pallas does not know is passed over.
+
 ## 8. Open points
 
 1. **Batching.** A change to one mapping can open records on thousands of
