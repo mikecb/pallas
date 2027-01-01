@@ -22,7 +22,7 @@ Pallas is complete without it: with nothing read, an exception shows that
 nothing is known of its risk, never that there is none.
 
 The same holds of the two things shown to the governance function (STACK
-39): the systems whose outages point to another tier, on the Tiers page,
+30): the systems whose outages point to another tier, on the Tiers page,
 and what is at stake at a third party, on the register and where a change
 to it waits to be committed. Both are Aletheia's word, shown as read."""
 
