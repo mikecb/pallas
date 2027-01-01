@@ -167,7 +167,7 @@ checks.
 | Service | Run record | `agent-work` feed | Earlier decisions |
 |---|---|---|---|
 | Pallas | built (STACK 31) | built | built, in `get_job` |
-| Nomos | not yet | not yet | not yet |
-| Aletheia | not yet | not yet | not yet |
-| Helios | keeps runs whole, with tokens | not yet | earlier proposals by tool |
-| Horae | runs no agents of its own; its built-in model proposes causes and roles | not yet | not yet |
+| Nomos | built (STACK 118) | built | built, in `get_job` |
+| Aletheia | built (STACK 7) | built, once a client is granted it | built, in `get_job` |
+| Helios | built (DESIGN 12.7); it already kept runs whole, with tokens | built | built, in the task each run is given |
+| Horae | built for its built-in model, which has no tools: each call is a job, as the role `placing`, `causes` or `suggestion` | built, per site | built, in each prompt |
