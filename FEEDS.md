@@ -531,6 +531,42 @@ Pallas does when it scopes the system.
   or taken off when the governance function accepts a proposal
   (`propose_third_party_link`).
 
+## 5a. Agent work
+
+What Pallas's own agents did, and what became of it
+([AGENTS-CONVENTION.md](AGENTS-CONVENTION.md) sections 2 and 3). A record
+is a job, or a change a job made or proposed; the key is `kind` and `id`.
+The fields are the convention's, and Pallas adds none.
+
+No record holds free text: no reason, rationale, summary or name. So a
+reader that is itself an agent may be given this feed whole. It says
+nothing about a person either: `decided_by` is `person` or `service`,
+never who.
+
+### 5a.1 As built
+
+- Served by `pallas web` to a service granted `reader:agent-work`, snapshot
+  and changes as in section 1, under `/feeds/v1/agent-work` in the common
+  line (1.8).
+- A `job` record is the job as the ledger holds it: `state` is its status,
+  the three times are when the ledger first held it queued, running and
+  ended, and `backend`, `model`, `prompt`, `usage` and `cost_usd` are what
+  the runner reported (STACK 31). A job run before this was built has them
+  null. The Claude API backend counts requests and tokens and reports no
+  cost; Managed Agents reports tokens and list cost, no count of requests
+  and no model; Claude Code reports what its result says.
+- A `change` record with `tier: proposal` is a proposal a job made, by its
+  proposal id; `state` is `open`, `accepted` or `rejected` (Pallas does not
+  amend). With `tier: auto` it is a ledger entry a job wrote that took
+  effect at once (a mapping that altered no expected control, a change
+  event, a briefing), by its ledger id, `state: applied`, decided by the
+  `service`.
+- `undone` is always null: Pallas does not yet tell when something applied
+  was reversed.
+- Work a person's own agent did under that person's identity is not here.
+- Every line of changes carries the whole record; the op is always
+  `upsert`. Nothing in this feed ends.
+
 ## 6. Errors
 
 | Status | Meaning |

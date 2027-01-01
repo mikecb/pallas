@@ -300,6 +300,18 @@ class Reader:
         )
         return [_entry(r) for r in self._cur.fetchall()]
 
+    def agent_entries(
+        self, types: builtins.list[str], after: int, limit: int, upto: int | None = None
+    ) -> builtins.list[Entry]:
+        """Ledger entries a job wrote, or of the given types, after a
+        position and in order: what the `agent-work` feed is made from."""
+        self._cur.execute(
+            f"SELECT {_ENTRY_COLS} FROM ledger WHERE seq > %s AND seq <= %s"
+            " AND (job_id IS NOT NULL OR type = ANY(%s)) ORDER BY seq LIMIT %s",
+            (after, upto if upto is not None else 2**62, types, limit),
+        )
+        return [_entry(r) for r in self._cur.fetchall()]
+
     def get_many(
         self,
         kind: str,

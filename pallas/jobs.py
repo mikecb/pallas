@@ -137,12 +137,15 @@ class JobsMixin(Mixin):
         with self.store.reader() as r:
             job = self._job(r, principal)
             view = getattr(self, f"_view_{job['role']}")(r, job)
+            earlier = self._earlier_decisions(r, job["role"], principal.job_id)
         return {
             "job_id": principal.job_id,
             "role": job["role"],
             "status": job["status"],
             "question": job["question"],
             **view,
+            # What became of this role's recent proposals (AGENTS-CONVENTION 4).
+            "earlier_decisions": earlier,
         }
 
     def _view_mapping(self, r: Reader, job: dict[str, Any]) -> dict[str, Any]:

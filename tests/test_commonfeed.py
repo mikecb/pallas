@@ -127,6 +127,7 @@ def test_every_feed_has_a_key():
         "acknowledgements",
         "criticality-tiers",
         "third-parties",
+        "agent-work",
     }
     record = {"person": {"email": "lee@example.com", "person": None}, "document_id": "doc_1"}
     assert commonfeed.KEYS["acknowledgements"](record) == {

@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Any
 
 from . import authority, catalog, ingest, oscal
+from .agentwork import AgentWorkMixin
 from .auditsvc import AuditAgentMixin, AuditsMixin
 from .authority import GOVERNANCE, ROLES
 from .briefsvc import BriefingMixin
@@ -42,6 +43,7 @@ class Service(
     ControlsMixin,
     DocumentsMixin,
     JobsMixin,
+    AgentWorkMixin,
     IngestMixin,
     WatchMixin,
     ImpactMixin,

@@ -17,3 +17,19 @@ names the version a copy checks.
   was true, and sent only the convention's parameters.
 
 Pallas runs it in `tests/test_feed_conformance.py`.
+
+# Agent conformance kit
+
+`agentcheck.py` checks a service against
+[AGENTS-CONVENTION.md](../AGENTS-CONVENTION.md). It is copied with
+`feedcheck.py`, which it uses for the carrier, and needs nothing else.
+
+- `check_feed(get)` returns what is wrong with a service's `agent-work`
+  feed: everything `feedcheck.check_publisher` finds, then each record's
+  fields, its fixed words, and any free text.
+- `check_record(record)` checks one record.
+- `check_earlier_decisions(view)` checks what a role is told of earlier
+  decisions: a list, newest first, ten at most, with text only under
+  `untrusted_` names.
+
+Pallas runs it in `tests/test_agent_work.py`.

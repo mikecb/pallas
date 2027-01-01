@@ -1172,6 +1172,8 @@ def create_app(
             return service.criticality_tiers_snapshot(as_of, known_at)
         if request.path_params["feed"] == "third-parties":
             return service.third_parties_snapshot(as_of, known_at)
+        if request.path_params["feed"] == "agent-work":
+            return service.agent_work_snapshot(as_of, known_at)
         return service.expected_controls_snapshot(as_of, known_at)
 
     def change_lines(request: Request) -> list[dict] | None:
@@ -1182,6 +1184,7 @@ def create_app(
             "criticality-tiers": service.criticality_tiers_changes,
             "third-parties": service.third_parties_changes,
             "acknowledgements": service.acknowledgements_changes,
+            "agent-work": service.agent_work_changes,
         }.get(request.path_params["feed"])
         if changes is None:
             return None
