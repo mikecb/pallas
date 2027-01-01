@@ -229,10 +229,12 @@ Where each service stands on these, as of v0.2:
 
 | Service | Cases for every role | A hostile case for every role | A third held out |
 |---|---|---|---|
-| Pallas | yes, 9 roles | not for `review` | marked |
-| Nomos | yes, 8 roles | not for `coverage` | marked |
-| Aletheia | yes, 4 roles | not for `briefing`, `calibration` | marked |
+| Pallas | yes, 9 roles | yes | marked |
+| Nomos | yes, 8 roles | yes | marked |
+| Aletheia | yes, 4 roles | yes | marked |
 | Helios | yes, 5 roles (DESIGN 12.5) | yes | marked |
 | Horae | yes, its model's 3 roles (`docs/evals.md`) | yes | marked |
 
-Helios's and Horae's cases have not yet been run on a real model.
+Helios's and Horae's cases have not yet been run on a real model. Nor have
+the hostile cases added last: Pallas `review/06`, Nomos `coverage/04`,
+Aletheia `briefing/06` and `calibration/07`.
