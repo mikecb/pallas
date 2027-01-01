@@ -198,12 +198,30 @@ any good is a separate question, and every role answers it the same way.
    words, its lessons or its examples, and never quoted in them. Once a case
    has been shown, it is no longer held out; mark another.
 5. **No role writes its own cases.** This is rule 7 of section 1, said of
-   cases. A case may be drafted by a model, mainly from a proposal a person
-   rejected or amended, since that is where a role was wrong. The drafter is
-   a different role from the one judged, the case names what it was drawn
-   from (`drawn_from`, a change id from section 2), and it counts only once a
-   person has confirmed it (`confirmed_by = "person"`). A case a person wrote
-   needs neither field. Drafting by a model is not yet built anywhere.
+   cases. A case may be drafted by a model from a change a person rejected
+   or amended, since that is where a role was wrong:
+   - A person starts each draft, naming the change. Nothing queues or
+     schedules one (rule 7 below).
+   - The drafter is one role, `casewriter`, the same in every service: one
+     call with no tools, whose words are `casedraft.SYSTEM`. It is shown
+     the job the role was given, what the role proposed, what the person
+     decided and the reason they typed, all as data, and at most two of the
+     role's cases as examples of the form. It is never shown a held-out
+     case, and it never drafts for itself.
+   - The draft's header is set by the service, not by the drafter: `role`,
+     and `drawn_from` (the change's id from section 2). A draft cannot mark
+     itself hostile, held out or confirmed.
+   - A draft is not a case. It is kept apart from the cases, and counts
+     once a person who has read it confirms it under their own name
+     (`confirmed_by = "person"`); an agent's credential does not confirm.
+     The person may hold it out as they confirm it.
+   - A case drawn from a real decision is about the company it was made
+     in. It is kept in that deployment, beside the cases that come with the
+     service, and is not published.
+   - The drafter has cases like any other role, kept with the kit
+     (`conformance/casewriter/`).
+
+   A case a person wrote needs neither field.
 6. **A bar, where a service sets one.** A role scored below its service's
    bar loses what the bar guards (an automatic change becomes a proposal).
    The result counts only for the model it was run on, and only for a time.

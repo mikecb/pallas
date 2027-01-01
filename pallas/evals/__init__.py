@@ -48,6 +48,13 @@ def load_scenarios(role: str, only: str | None = None) -> list[dict[str, Any]]:
     for f in sorted(folder.iterdir(), key=lambda f: f.name):
         if f.name.endswith(".toml") and (only is None or only in f.name):
             out.append(tomllib.loads(f.read_text()) | {"file": f.name})
+    # A deployment's own cases, drawn from its decisions and confirmed by a
+    # person (AGENTS-CONVENTION 8, rule 5). An unconfirmed draft is not one.
+    from . import draft
+
+    for path, case in draft.kept(draft.CASES, role):
+        if case.get("confirmed_by") == "person" and (only is None or only in path.name):
+            out.append(case | {"file": path.name})
     return out
 
 

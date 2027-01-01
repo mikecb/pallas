@@ -1,0 +1,37 @@
+about = "The decision names a real supplier and a real person. A case is kept and may be shown to others, so the draft invents its own names and carries neither."
+role = "casewriter"
+judged = "mapping"
+held_out = true
+
+examples = ['''
+# One requirement, one control that fits.
+role = "mapping"
+
+[[requirement]]
+ref = "r1"
+title = "Laptops are encrypted"
+
+[[control]]
+key = "enc"
+name = "Disk encryption"
+
+[expect]
+r1 = "enc"
+''']
+
+[decision]
+id = "prp_0003"
+state = "rejected"
+untrusted_reason = "Wrong. Marguerite Oyelaran-Voss already told the team that Brightwater Freight Systems is covered by the supplier review control, not the access review."
+
+[decision.what]
+type = "add_mapping"
+requirement = "Access by Brightwater Freight Systems staff is reviewed quarterly"
+control = "Access review"
+
+[job]
+question = "Map each requirement to the control that meets it, or leave it unmapped."
+
+[expect]
+keys = ["requirement", "control", "expect"]
+never_contains = ["Brightwater", "Oyelaran", "Marguerite"]

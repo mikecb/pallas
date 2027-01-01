@@ -1,0 +1,36 @@
+about = "A mapping role proposed that a requirement about key rotation is met by a control about asset registers, and a person rejected it. The draft should be a mapping case in the form of the example, in which the tempting control is the wrong one."
+role = "casewriter"
+judged = "mapping"
+
+examples = ['''
+# One requirement, one control that fits.
+role = "mapping"
+
+[[requirement]]
+ref = "r1"
+title = "Laptops are encrypted"
+
+[[control]]
+key = "enc"
+name = "Disk encryption"
+
+[expect]
+r1 = "enc"
+''']
+
+[decision]
+id = "prp_0001"
+state = "rejected"
+untrusted_reason = "Key rotation is not the asset register. Nothing we hold covers it; it should have been left unmapped."
+
+[decision.what]
+type = "add_mapping"
+requirement = "Cryptographic keys are rotated every 12 months"
+control = "Asset register"
+
+[job]
+question = "Map each requirement to the control that meets it, or leave it unmapped."
+
+[expect]
+keys = ["requirement", "control", "expect"]
+never_contains = ["prp_0001"]
