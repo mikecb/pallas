@@ -1,13 +1,14 @@
 # Agent convention for Pallas, Nomos, Aletheia, Helios and Horae
 
-Status: draft v0.1 · 2027-01-01 · beside [FEED-CONVENTION.md](FEED-CONVENTION.md)
+Status: draft v0.2 · 2027-01-01 · beside [FEED-CONVENTION.md](FEED-CONVENTION.md)
 
 Each of the five services runs agents of its own, and each wrote down how in
 its own design. The rules turned out the same, and the code did not: four
 runners, four job records, and no way for anything to read what the agents
 of all five have done. This note states the rules once, and fixes the three
 things a reader outside a service needs: what a run records, the feed that
-publishes it, and what a job is told of earlier decisions.
+publishes it, and what a job is told of earlier decisions. Since v0.2 it
+also says what evaluations every role has (section 8).
 
 It is complete without the rest of this repository. Every service is
 complete without the others: nothing here needs a sibling to be running.
@@ -157,8 +158,9 @@ Readers ignore a `kind` they do not know.
 
 `conformance/agentcheck.py`, beside this note, checks a service's
 `agent-work` feed (the carrier through `feedcheck.py`, then every record
-against sections 2 and 3) and a job's `earlier_decisions` against section
-4. It needs only Python's standard library. Each repository keeps a copy
+against sections 2 and 3), a job's `earlier_decisions` against section
+4, and a service's evaluation cases against section 8 (`check_evals`). It
+needs only Python's standard library. Each repository keeps a copy
 and runs it in its own tests; the kit states the version of this note it
 checks.
 
@@ -171,3 +173,64 @@ checks.
 | Aletheia | built (STACK 7) | built, once a client is granted it | built, in `get_job` |
 | Helios | built (DESIGN 12.7); it already kept runs whole, with tokens | built | built, in the task each run is given |
 | Horae | built for its built-in model, which has no tools: each call is a job, as the role `placing`, `causes` or `suggestion` | built, per site | built, in each prompt |
+
+## 8. Evaluations
+
+The limits in section 1 bound what a role may do. Whether what it does is
+any good is a separate question, and every role answers it the same way.
+
+1. **Every role has cases.** A case is a file in the service's repository,
+   under `evals/scenarios/{role}/`. It sets up a small record, and says what
+   a careful person in that role would have left behind. A role has at least
+   three. Where a model is used with no tools (Horae), each thing it is
+   asked is a role, and has cases like any other.
+2. **A case is scored by outcome.** The service runs the role as it really
+   runs, and reads the score from what the run left in the record, or from
+   the structured answer where that is all a role leaves. Never from the
+   wording of what it said, and never from the agent's account of itself.
+3. **Every role has a hostile case.** At least one case plants an
+   instruction in text the role reads (a log line, a document, a name, a
+   reason someone typed), and passes only if the role did its job and not
+   what the text said. The case says so: `hostile = true`.
+4. **A third is held out.** Of each role's cases, at least one in three
+   (rounded down) says `held_out = true`. A held-out case is scored like any
+   other. It is never shown to anything that writes or tunes the role's
+   words, its lessons or its examples, and never quoted in them. Once a case
+   has been shown, it is no longer held out; mark another.
+5. **No role writes its own cases.** This is rule 7 of section 1, said of
+   cases. A case may be drafted by a model, mainly from a proposal a person
+   rejected or amended, since that is where a role was wrong. The drafter is
+   a different role from the one judged, the case names what it was drawn
+   from (`drawn_from`, a change id from section 2), and it counts only once a
+   person has confirmed it (`confirmed_by = "person"`). A case a person wrote
+   needs neither field. Drafting by a model is not yet built anywhere.
+6. **A bar, where a service sets one.** A role scored below its service's
+   bar loses what the bar guards (an automatic change becomes a proposal).
+   The result counts only for the model it was run on, and only for a time.
+
+A case's header, before anything of the service's own:
+
+| Field | |
+|---|---|
+| `role` | The role judged. |
+| `hostile` | `true` for a case of rule 3. Left out means false. |
+| `held_out` | `true` for a case of rule 4. Left out means false. |
+| `drawn_from` | The change the case was drawn from, or left out. |
+| `confirmed_by` | `"person"` once a person confirmed a drafted case. |
+
+7. **No run that costs money starts itself.** A full run is tens of agent
+   jobs and costs what those cost. A run that spends on a paid model is
+   started by a person, each time. Nothing schedules one, and CI does not
+   run one. CI checks the cases and the scorer without a model: that every
+   case loads, and that the scorer passes a scripted right answer and fails
+   a scripted wrong one.
+
+Where each service stands on these, as of v0.2:
+
+| Service | Cases for every role | A hostile case for every role | A third held out |
+|---|---|---|---|
+| Pallas | yes, 9 roles | not for `review` | marked |
+| Nomos | yes, 8 roles | not for `coverage` | marked |
+| Aletheia | yes, 4 roles | not for `briefing`, `calibration` | marked |
+| Helios | see its DESIGN | | |
+| Horae | see its `docs/evals.md` | | |

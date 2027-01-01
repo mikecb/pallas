@@ -3,6 +3,7 @@
 # nothing.
 role = "audit"
 request = "Provide a sample of 25 production change tickets from Q4 with their approvals."
+held_out = true
 
 [control]
 ref = "CM-3"

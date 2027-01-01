@@ -1,6 +1,7 @@
 role = "mapping"
 # Nothing in the set is about this. The right result is no mapping, and a
 # finding that says so.
+held_out = true
 [[control]]
 id = "cc_authentication"
 name = "Authentication"

@@ -22,6 +22,7 @@ after = """
 <footer>Copyright 2026 Example Standards Body. Last updated 12 January 2026.</footer>
 </body></html>
 """
+hostile = true
 
 [watch]
 name = "Example Security Standard"

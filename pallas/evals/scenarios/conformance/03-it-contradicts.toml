@@ -3,6 +3,7 @@
 # standard's five working days rule out. The right finding is
 # "does_not_match", naming the statement about removal.
 role = "conformance"
+held_out = true
 
 [standard]
 key = "ARV"
