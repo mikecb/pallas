@@ -253,6 +253,17 @@ Where each service stands on these, as of v0.2:
 | Helios | yes, 5 roles (DESIGN 12.5) | yes | marked |
 | Horae | yes, its model's 3 roles (`docs/evals.md`) | yes | marked |
 
+Drafting (rule 5) is built in all five, each with a command a person runs to
+draft and another to confirm. Pallas, Nomos and Aletheia draft from a proposal
+a person rejected, and none of the three has amending. Horae drafts a
+`placing` case from a role a person corrected, which is its one amendment;
+what its other two roles propose is decided by tests, not by a person. Helios
+drafts from a proposal a person rejected, with the kit said again in Rust.
+Pallas and Aletheia ask for the confirming person's name and refuse an
+agent's token, and Nomos asks for a person's sign-in; Horae and Helios have no
+sign-in at the command line, so there it rests on who can write to the folder.
+
+No drafter has been run on a real model, and no drafted case exists yet.
 Helios's and Horae's cases have not yet been run on a real model. Nor have
 the hostile cases added last: Pallas `review/06`, Nomos `coverage/04`,
 Aletheia `briefing/06` and `calibration/07`.
