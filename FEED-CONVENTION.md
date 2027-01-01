@@ -185,6 +185,7 @@ runs it here on every pull request and daily (`platform/README.md`).
 | Findings; inventory changes | Nomos | Aletheia |
 | Risk (per system, per obligation and per third party: what is at stake, as bands) | Aletheia | Pallas, Nomos |
 | Readings (counts about its posture) | Nomos | Aletheia |
+| Agent work (what a service's own agents did and what became of it; [AGENTS-CONVENTION.md](AGENTS-CONVENTION.md)) | Pallas so far; each service in time | Whoever is granted it |
 | Structure (relationships between items: what rests on what) | Nomos | Horae |
 | Readings; anomalies | Horae | Aletheia; Nomos (anomalies) |
 

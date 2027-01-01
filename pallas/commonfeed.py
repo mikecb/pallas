@@ -28,6 +28,7 @@ KEYS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     },
     "criticality-tiers": lambda r: {"tier": r["tier"]},
     "third-parties": lambda r: {"third_party": r["third_party"]},
+    "agent-work": lambda r: {"kind": r["kind"], "id": r["id"]},
 }
 
 # Where a feed's records are stored, for the feeds whose schema-1 change log

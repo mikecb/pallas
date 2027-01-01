@@ -10,6 +10,7 @@ applies to. From those it derives the controls expected of every system.
 - [TOOLS.md](TOOLS.md): the tool interface agents will use
 - [FEEDS.md](FEEDS.md): the feeds it publishes
 - [FEED-CONVENTION.md](FEED-CONVENTION.md): the feed shape shared with its siblings
+- [AGENTS-CONVENTION.md](AGENTS-CONVENTION.md): how agents run and what they record, shared with its siblings
 
 Pallas is one of three sibling systems, with
 [Nomos](https://github.com/mikecb/nomos) (inventory and control checking)
@@ -671,6 +672,14 @@ uv run pallas set-tiers --as alice --tier-3 "Anything else." --effective-from 20
     --rationale "Plainer"
 curl -H "Authorization: Bearer $TOKEN" https://governance.example.com/feeds/criticality-tiers/snapshot
 ```
+
+What Pallas's own agents did is published too, as the `agent-work` feed:
+every job with the model, a digest of what it was told and the tokens it
+used, and every change a job made or proposed with what became of it. It
+holds no text anyone wrote, and is read with `reader:agent-work`. A job is
+also told what people decided on its role's recent proposals. Both follow
+[AGENTS-CONVENTION.md](AGENTS-CONVENTION.md), which all five services are
+to keep.
 
 In production the worker does on a clock what the commands above do by
 hand. It skips what is not configured, and says so:

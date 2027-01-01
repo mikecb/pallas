@@ -16,6 +16,7 @@ AUDIT = "audit"
 # A service that may read one feed. Granted to the identity its token names.
 FEED_READERS = {
     "reader:acknowledgements",
+    "reader:agent-work",
     "reader:criticality-tiers",
     "reader:expected-controls",
     "reader:third-parties",

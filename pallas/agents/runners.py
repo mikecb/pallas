@@ -20,12 +20,14 @@ import json
 import time
 from collections.abc import Callable, Coroutine
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import jsonschema
 from mcp.server.mcpserver.exceptions import ToolError
 
+from ..agentwork import USAGE
 from ..jobs import ROLE_WRITES
 from ..model import Principal
 from ..service import Service
@@ -98,6 +100,50 @@ class ToolBox:
         return content[0].text, False
 
 
+def count(seen: dict[str, Any], response: Any) -> None:
+    """Add one reply's token counts to a run's, and note which model gave
+    it: a request the model declines may be answered by a fallback."""
+    usage = getattr(response, "usage", None)
+    seen["usage"]["requests"] += 1
+    for name in USAGE[1:]:
+        value = getattr(usage, name, None)
+        if isinstance(value, int):
+            seen["usage"][name] += value
+    model = getattr(response, "model", None)
+    if isinstance(model, str) and model:
+        seen["model"] = model
+
+
+def _field(thing: Any, name: str) -> Any:
+    return thing.get(name) if isinstance(thing, dict) else getattr(thing, name, None)
+
+
+def session_usage(usage: Any) -> dict[str, Any]:
+    """A Managed Agents session's usage as a run keeps it. The session does
+    not count requests; its list cost is whole cents in a string."""
+    if usage is None:
+        return {}
+    made = _field(usage, "cache_creation")
+    written = [_field(made, k) for k in ("ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens")]
+    cost = _field(_field(usage, "list_cost"), "amount")
+    try:
+        cost_usd = int(cost) / 100 if cost is not None else None
+    except (TypeError, ValueError):
+        cost_usd = None
+    return {
+        "usage": {
+            "requests": None,
+            "input_tokens": _field(usage, "input_tokens"),
+            "output_tokens": _field(usage, "output_tokens"),
+            "cache_read_input_tokens": _field(usage, "cache_read_input_tokens"),
+            "cache_creation_input_tokens": sum(w for w in written if isinstance(w, int))
+            if made is not None
+            else None,
+        },
+        "cost_usd": cost_usd,
+    }
+
+
 def system_prompt(definition: AgentDefinition) -> str:
     return f"{definition.instructions}\n\n{AGENT_INSTRUCTIONS}"
 
@@ -155,7 +201,15 @@ class ClaudeApiRunner:
         with messages.stream(**params) as stream:
             return stream.get_final_message()
 
+    backend = "claude-api"
+
     def run(self, job_id: str, definition: AgentDefinition) -> Outcome:
+        """Run the job, and say with the outcome what it used."""
+        seen: dict[str, Any] = {"model": self.model, "usage": dict.fromkeys(USAGE, 0)}
+        outcome = self._run(job_id, definition, seen)
+        return replace(outcome, run=seen)
+
+    def _run(self, job_id: str, definition: AgentDefinition, seen: dict[str, Any]) -> Outcome:
         import anthropic
 
         box = ToolBox(self.service, self.service.principal_for_job(job_id))
@@ -174,6 +228,7 @@ class ClaudeApiRunner:
                 return Outcome(False, "could not reach the Claude API")
             except ValueError:  # a tool input the SDK could not read as JSON
                 return Outcome(False, "the model wrote a tool call that could not be read")
+            count(seen, response)
 
             # These are checked before any tool runs: a refusal or the output
             # limit can cut a tool call off part-way.
@@ -314,7 +369,16 @@ class ManagedAgentsRunner:
             }
         return params
 
+    backend = "managed-agents"
+
     def run(self, job_id: str, definition: AgentDefinition) -> Outcome:
+        """Run the job, and say with the outcome what the session reported
+        it used. Which model answered is the synced agent's, not known here."""
+        seen: dict[str, Any] = {}
+        outcome = self._run(job_id, definition, seen)
+        return replace(outcome, run=seen or None)
+
+    def _run(self, job_id: str, definition: AgentDefinition, seen: dict[str, Any]) -> Outcome:
         path = Path(self.lock_path)
         lock = json.loads(path.read_text()) if path.exists() else {}
         if definition.role not in lock.get("agents", {}) or "environment_id" not in lock:
@@ -360,6 +424,9 @@ class ManagedAgentsRunner:
                                 "result": "deny",
                             }
                         )
+                    elif event.type == "session.usage":
+                        # The session's running totals, sent before it idles.
+                        seen.update(session_usage(getattr(event, "usage", None)))
                     elif event.type == "session.status_idle":
                         reason = getattr(event.stop_reason, "type", None)
                         if reason == "requires_action":

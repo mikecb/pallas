@@ -1673,3 +1673,39 @@ no rule.
   not kept in the draft.
 - **Not built.** A web page for one third party: the register is read
   through `list_entities`.
+
+## 31. What the agents did: a record, a feed and a thing the next job is told, 2027-01-01
+
+The first three changes of the agent review, and the first service to keep
+[AGENTS-CONVENTION.md](AGENTS-CONVENTION.md), which is written here beside
+the feed convention with its own kit, `conformance/agentcheck.py`.
+
+**The run.** A runner's `Outcome` now carries what drove the job, as far as
+its backend says: the model that answered, token counts and cost.
+`run_job` adds the runner's `backend` and `prompt`, a SHA-256 of the role's
+words, the shared instructions and its tool names, and keeps it on the job
+as `run` in one ledger entry, `job_run` (`agentwork.record_run`). A value a
+backend does not report is null. Nothing reads `run` to decide anything.
+
+**The feed.** `agent-work` (FEEDS 5a) is read straight from the ledger:
+jobs, proposals a job made, and every other entry a job wrote, which is a
+change that applied at once. Times are when the ledger first held each
+state, so nothing is stored twice and a job from before this has its times
+all the same. It is granted as `reader:agent-work`. It carries no text
+anyone wrote, which the kit checks on every record.
+
+**Earlier decisions.** `get_job` returns `earlier_decisions`: the role's
+five most recently decided proposals, newest first, each with the kind of
+change, whether it was accepted or rejected, `what` (the identifiers and
+single words of the change, with sentences and anything over 200
+characters left out) and the decider's reason as `untrusted_reason`. The
+instructions every platform agent is given say to read them first and to
+weigh a reason as evidence. A reason is a person's, typed into Pallas, and
+is still marked untrusted: a person can be wrong, can be quoting something,
+and the role must not take a sentence in it as an order.
+
+**What this does not do.** No role's words change by themselves, nothing is
+learned or remembered beyond those five decisions, and no tier moves. The
+evaluation bar (25) is untouched. Verdicts from a sibling's agents,
+operators and lessons are named in the convention as reserved and are not
+built.

@@ -383,7 +383,7 @@ the web view, signed in as themselves (STACK 10).
 
 | Tool | Tier | Phase | Purpose |
 |---|---|---|---|
-| `get_job` | Job | 4 | The job's role, question and bounded context. |
+| `get_job` | Job | 4 | The job's role, question and bounded context, and `earlier_decisions`: what people decided on the role's recent proposals (STACK 31). |
 | `list_jobs` | Read | 4 | Jobs by role, state and date, with what each wrote. For the governance function and audit. |
 | `submit_requirements` | Job | 4 | The Ingest agent's proposed split of one section of a source into requirements, each with the page of the original it came from. |
 | `record_change_event` | Job | 4 | The Watch agent records a change found in stored material from a named publisher. |
