@@ -810,3 +810,49 @@ def test_a_proposal_decided_elsewhere_is_reported_not_decided_again(proposed, id
     assert b.client.get("/proposals/nope").status_code == 405
     missing = b.post("/proposals/prop_missing", decision="accept")
     assert missing.status_code == 404
+
+
+def test_governance_sees_the_systems_whose_outages_point_to_another_tier(browser, drafted):
+    from tests.test_risk import evidence_line, read
+
+    read(drafted, evidence_line(1))
+    browser.sign_in("eve")  # anyone may read the tiers; the evidence is governance's
+    assert "point to another tier" not in browser.client.get("/tiers").text
+    browser.sign_in("gia")
+    page = browser.client.get("/tiers").text
+    assert "Systems whose outages point to another tier" in page
+    assert "Payments" in page and "sys_pay" in page and "2026-11-20" in page
+    assert "<td>tier_3</td>\n<td>tier_1</td><td>3</td>" in page
+    assert "Nothing here changes a tier" in page
+    assert drafted.list_criticality_tiers()["confirmed"] is False
+
+
+def test_a_change_to_a_third_party_shows_what_is_at_stake_under_approvals(browser, drafted):
+    from tests.test_risk import party_line, read, supplier
+
+    acme = supplier(drafted)
+    d = drafted.draft_entity_change(
+        agent("gia"),
+        entity_id=acme,
+        set_facts={"contract_end": "2028-06-30"},
+        rationale="Renewed for a year.",
+        idempotency_key="renew",
+    )
+    browser.sign_in("gia")
+    page = browser.client.get("/approvals").text
+    assert "At stake at this third party, says Aletheia:" in page
+    assert "nothing is known: Aletheia has sent no record of it." in page
+
+    read(drafted, party_line(1, acme, breach_open=True))
+    page = browser.client.get("/approvals").text
+    assert "what rides on it and on the systems it serves is high" in page
+    assert "5 active risks reach it (1 name it, 3 through systems that depend on it" in page
+    assert "1 through third parties that belong to it" in page
+    assert "a breach is open on their scopes" in page
+    assert "Expected loss 182,000 GBP a year, expected shortfall at 95% 1,240,000." in page
+
+    read(drafted, party_line(1, acme, figures=False))  # no grant for the figures
+    page = browser.client.get("/approvals").text
+    assert "is high" in page and "Expected loss" not in page
+    done = browser.post(f"/entity-changes/{d['entity_change_id']}", decision="approve")
+    assert done.status_code == 303 and acme in done.headers["location"]

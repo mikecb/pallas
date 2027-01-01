@@ -1573,8 +1573,9 @@ read and changes no rule by it.
   the first time, then the changes after the cursor held, a page at a time.
   Pallas signs in as itself: `PALLAS_ALETHEIA_CLIENT_ID` and `_SECRET` where
   it has a client of its own for Aletheia, else the client it reads Nomos
-  with. A line of another feed or version, a record that is neither a system
-  nor an obligation, or a band Aletheia does not define, is refused whole.
+  with. A line of another feed or version, or a band Aletheia does not
+  define, is refused whole. A record of a kind Pallas does not know is
+  passed over (section 30).
 - **Keeping.** Each record is a versioned `risk_view`, keyed by system, or
   by system and sub-control for an obligation; one `risk_read` ledger entry
   for each read that changed something; the read's time in `feed_read`, so
@@ -1629,3 +1630,46 @@ before a person copied the agent's report into Pallas.
   governance function to end if the supplier is gone too.
 - **Platform test.** Nomos grants Pallas `inventory-changes`, and `pallas
   sync-connections` reads it from the real Nomos.
+
+## 30. Tier evidence and third parties, from Aletheia's risk feed, 2027-01-01
+
+Aletheia's `risk` feed (section 28) now carries `tier_evidence` on each
+system's record (its DESIGN 10.10) and a record per third party (its DESIGN
+10.11). Pallas keeps both and shows them to the governance function. It
+changes nothing by either: no tier, no wording, no fact of a third party,
+no rule.
+
+- **Reading.** `sync-risk` as before. A third party's record is keyed
+  `{"third_party": "ent_<key>"}`, the register's own identifier, and kept as
+  a `risk_view` with the id `third_party:ent_<key>`; an ended third party's
+  record is retired by Aletheia and ended here. `tier_evidence` is kept with
+  the rest of the system's record. A record of a kind Pallas does not know
+  is now passed over, where before the whole read was refused: the
+  convention asks it of a reader, and without it a kind added by Aletheia
+  would stop the feed being read at all. A snapshot's count still covers
+  every line.
+- **Tier evidence.** `list_tier_evidence` gives, to the governance function
+  and audit, each system whose record carries it: the tier asserted, the
+  tier its outages point to, how many outages it rests on and when the owner
+  last asserted; to anyone else, none. The Tiers page lists them under the
+  wording, and the `list_criticality_tiers` tool carries them as
+  `tier_evidence`. The owner asserts the tier in Nomos; only the wording is
+  the governance function's.
+- **Third parties.** Each third party in `list_entities` carries `risk`:
+  `known` (false where Aletheia has sent no record, which is not "no
+  risk"), the band (null where no risk reaches it or no budget is set),
+  `breach_open`, `active_risks` and how they reach it (`named`,
+  `through_systems`, `through_subsidiaries`, with `subsidiaries`), the
+  scopes, `figures` where Aletheia sent them, and `feed_read_at` and
+  `stale`. A parent's counts include what reaches the third parties that
+  belong to it, each risk once; that is Aletheia's doing, shown as read.
+  `list_entities` is for the governance function and audit, who see the
+  figures beside an exception too.
+- **Where a contract is decided.** Pallas has no page of its own for a
+  contract's renewal: a third party's contract dates and its ending are
+  facts, changed by a drafted change a person commits. That card under
+  Approvals, and each item of `list_entity_changes`, carries the same
+  `risk` for a third party already in the register, as read when shown and
+  not kept in the draft.
+- **Not built.** A web page for one third party: the register is read
+  through `list_entities`.

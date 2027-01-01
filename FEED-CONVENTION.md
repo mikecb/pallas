@@ -178,11 +178,12 @@ runs it here on every pull request and daily (`platform/README.md`).
 |---|---|---|
 | Expected controls (per system and sub-control) | Pallas | Nomos, Aletheia |
 | Acknowledgements | Pallas | Nomos |
-| Criticality tiers | Pallas | Nomos |
+| Criticality tiers | Pallas | Nomos, Aletheia |
 | Third parties (the register of suppliers) | Pallas | Nomos, Aletheia |
 | Catalog (systems, owners, attributes) | Nomos | Pallas |
 | Control results (per system and sub-control) | Nomos | Pallas, Aletheia |
 | Findings; inventory changes | Nomos | Aletheia |
+| Risk (per system, per obligation and per third party: what is at stake, as bands) | Aletheia | Pallas, Nomos |
 | Readings (counts about its posture) | Nomos | Aletheia |
 | Structure (relationships between items: what rests on what) | Nomos | Horae |
 | Readings; anomalies | Horae | Aletheia; Nomos (anomalies) |

@@ -33,7 +33,8 @@ READS = {
     RISK_FEED: (
         "aletheia",
         "risk",
-        "what is at stake on a system and an obligation, shown on exceptions",
+        "what is at stake on a system, an obligation and a third party, and the systems "
+        "whose outages point to another tier",
     ),
 }
 STALE_AFTER = timedelta(hours=2)

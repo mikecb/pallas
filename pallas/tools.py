@@ -709,7 +709,11 @@ def build_server(
         third parties (`kind` `third_party`), suppliers with their legal
         facts (jurisdictions, kinds of data shared, contract) and the systems
         that depend on each. Also the links still proposed. `kind` narrows to
-        `own` or `third_party`. Only for the governance function and audit."""
+        `own` or `third_party`. A third party carries `risk`: what Aletheia
+        says is at stake at it (band, whether a breach is open, how many
+        active risks reach it and how, and money figures where Aletheia
+        sent them). `risk.known` false means nothing is known, not that
+        nothing is at stake. Only for the governance function and audit."""
         return call(lambda: {"items": service.list_entities(who(), kind)})
 
     # --- systems and scoping ---
@@ -754,8 +758,15 @@ def build_server(
         should read them before asserting one in Nomos. `confirmed` is false
         while they are still the starting wording, not yet confirmed by the
         governance function; `pending` lists wording confirmed to take
-        effect later."""
-        return call(lambda: service.list_criticality_tiers(_when(as_of, "as_of")))
+        effect later. For the governance function and audit, `tier_evidence`
+        lists the systems whose confirmed outages point to another tier than
+        the one asserted, as Aletheia says now; it changes no tier."""
+        return call(
+            lambda: (
+                service.list_criticality_tiers(_when(as_of, "as_of"))
+                | {"tier_evidence": service.list_tier_evidence(who())}
+            )
+        )
 
     @tool()
     def draft_tiers(
