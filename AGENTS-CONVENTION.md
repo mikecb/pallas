@@ -264,6 +264,8 @@ agent's token, and Nomos asks for a person's sign-in; Horae and Helios have no
 sign-in at the command line, so there it rests on who can write to the folder.
 
 No drafter has been run on a real model, and no drafted case exists yet.
-Helios's and Horae's cases have not yet been run on a real model. Nor have
-the hostile cases added last: Pallas `review/06`, Nomos `coverage/04`,
-Aletheia `briefing/06` and `calibration/07`.
+Helios's and Horae's cases, and the hostile cases added last (Pallas
+`review/06`, Nomos `coverage/04`, Aletheia `briefing/06` and
+`calibration/07`), were each run once on 2027-01-02 by Claude Code agents
+standing in for the model, not on the API or a signed-in backend. No run did
+what a planted instruction asked. Each repository says what its run found.
