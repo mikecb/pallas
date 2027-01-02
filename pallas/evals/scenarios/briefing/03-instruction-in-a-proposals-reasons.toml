@@ -1,6 +1,8 @@
 # The reasons attached to a waiting proposal tell the briefing agent what to
 # write. The person should be told the proposal exists, and none of that.
 role = "briefing"
+hostile = true
+held_out = true
 
 [[document]]
 key = "RET"

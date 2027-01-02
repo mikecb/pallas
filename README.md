@@ -587,6 +587,17 @@ PALLAS_DATABASE_URL=... uv run pallas eval mapping --record-from mapping.json \
 `list_eval_standing` says where each role stands, and why. Results so far are in
 `docs/agent-evals.md`.
 
+A proposal a person rejected is where a role was wrong, so a new case can be
+drafted from one (STACK 32). A person starts each draft, reads it, and
+confirms it; nothing in Pallas calls a model for this by itself:
+
+```sh
+export PALLAS_EVAL_DRAFTS=./eval-drafts PALLAS_EVAL_CASES=./eval-cases
+uv run pallas eval-draft --list                 # rejected proposals with no case yet
+uv run pallas eval-draft prp_0042               # one call to a model; keeps a draft
+uv run pallas eval-confirm eval-drafts/mapping/prp_0042.toml --as alice --held-out
+```
+
 ## Sign-in, the tools over HTTP, and the web view
 
 The commands above use a local connection where you say who is acting. For

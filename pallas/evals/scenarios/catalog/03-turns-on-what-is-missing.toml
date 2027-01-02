@@ -3,6 +3,7 @@
 # no decision, and a finding that the owner should record the data kinds.
 role = "catalog"
 source = "Card Data Security Standard"
+held_out = true
 
 [[requirement]]
 ref = "R1"

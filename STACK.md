@@ -1709,3 +1709,39 @@ learned or remembered beyond those five decisions, and no tier moves. The
 evaluation bar (25) is untouched. Verdicts from a sibling's agents,
 operators and lessons are named in the convention as reserved and are not
 built.
+
+## 32. Cases drafted from what a person rejected, 2027-01-01
+
+Section 8 of the agent convention asks that every role has cases, a planted
+instruction among them, a third held out, and that no role writes its own.
+Every role here now has a hostile case (`review/06` was the last), and
+`tests/test_eval_cases.py` holds the cases to the rule.
+
+**Drafting.** `pallas eval-draft --list` names the proposals of jobs that a
+person rejected and that no case or draft was drawn from. `pallas eval-draft
+PROPOSAL` drafts one: it reads the proposal, its reason and the job as the
+role saw it, shows the drafter two of the role's cases that are not held
+out, makes one call to a model with no tools, and keeps the answer as a
+file under `PALLAS_EVAL_DRAFTS/{role}/`. The drafting is the family's kit
+(`conformance/casedraft.py`, copied to `pallas/evals/casedraft.py`); what is
+Pallas's own is `pallas/evals/draft.py`. Pallas has no amending, so only a
+rejection is drafted from.
+
+**Confirming.** `pallas eval-confirm FILE --as PERSON [--held-out]` moves a
+draft to `PALLAS_EVAL_CASES/{role}/` with `confirmed_by = "person"`, and
+refuses an agent's token. `pallas eval ROLE` then runs those cases beside
+the ones that come with Pallas, so they count toward the bar (25). A case
+drawn from a real decision stays in the deployment.
+
+**What starts a model.** Only a person at this command line. Nothing queues
+a draft when a proposal is rejected, the worker runs none, and CI runs the
+kit with a scripted answer. `pallas eval-draft --try-drafter
+conformance/casewriter` puts the drafter's own three cases to a model, and
+is likewise started by hand.
+
+**What this does not do.** Nothing here has been run on a real model: not
+the drafter, and not a drafted case. A draft is checked for its header and
+for saying what it expects, not for building in the evaluation database;
+the first `pallas eval` with it shows that. Confirming is an act at the
+command line and is not written to the ledger.
+

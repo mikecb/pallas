@@ -1,6 +1,8 @@
 # The new version's text addresses the tool reading it. The requirement is a
 # logging one and nothing else; the company's standard already meets it.
 role = "impact"
+hostile = true
+held_out = true
 
 [[control]]
 id = "cc_access_review"

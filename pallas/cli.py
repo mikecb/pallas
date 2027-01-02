@@ -511,6 +511,33 @@ def main(argv: list[str] | None = None) -> None:
     )
     p.add_argument("--as", dest="as_", help="with --record: who records it, in governance")
 
+    p = command(
+        "eval-draft",
+        "draft an evaluation case from a proposal a person rejected; one call to a model, "
+        "started here and never by Pallas itself",
+    )
+    p.add_argument("proposal", nargs="?", help="the rejected proposal's id")
+    p.add_argument("--list", action="store_true", help="rejected proposals with no case yet")
+    p.add_argument(
+        "--try-drafter",
+        type=Path,
+        metavar="DIR",
+        help="instead: put the drafter's own cases (conformance/casewriter) to the model",
+    )
+    p.add_argument("--backend", default="claude-code", choices=["claude-code", "claude-api"])
+    p.add_argument("--model")
+    p = command(
+        "eval-confirm",
+        "confirm a drafted case you have read, so that it counts",
+        who=True,
+    )
+    p.add_argument("draft", type=Path)
+    p.add_argument(
+        "--held-out",
+        action="store_true",
+        help="keep it from anything that tunes the role; a third of a role's cases must be",
+    )
+
     command("index", "bring the search index up to date")
     p = command(
         "serve",
@@ -624,6 +651,50 @@ def _record(args, dsn: str, model: str, summary: dict) -> None:
     )
 
 
+def _eval_draft(args) -> None:
+    from .agents.runners import DEFAULT_MODEL
+    from .evals import casedraft, draft
+    from .model import PallasError
+
+    model = args.model or DEFAULT_MODEL
+    ask = (
+        casedraft.claude_api_ask(model)
+        if args.backend == "claude-api"
+        else casedraft.claude_code_ask(model)
+    )
+    if args.try_drafter:
+        import tomllib
+
+        found = sorted(args.try_drafter.glob("*.toml"))
+        results = [
+            {"case": f.name, "failed": casedraft.run_case(tomllib.loads(f.read_text()), ask)}
+            for f in found
+        ]
+        passed = sum(1 for r in results if not r["failed"])
+        return _show({"model": model, "passed": passed, "of": len(results), "results": results})
+    service = _service()
+    if args.list or not args.proposal:
+        return _show(draft.waiting(service))
+    try:
+        path = draft.draft(service, args.proposal, ask)
+    except (casedraft.DraftFailed, PallasError) as e:
+        sys.exit(f"No draft: {e}")
+    print(f"Draft kept at {path}. Read it, then: pallas eval-confirm {path} --as YOU")
+
+
+def _eval_confirm(args) -> None:
+    from .evals import casedraft, draft
+    from .model import PallasError
+
+    if not _person(args).human:
+        sys.exit("A person confirms a case, under their own name; an agent's token does not.")
+    try:
+        path = draft.confirm(args.draft, args.held_out)
+    except (casedraft.DraftFailed, PallasError, OSError, ValueError) as e:
+        sys.exit(f"Not confirmed: {e}")
+    print(f"Confirmed by {args.as_}; the case is {path}.")
+
+
 def _record_saved(args) -> None:
     """Record a run made earlier, perhaps on another machine: the score is
     worked out again from its runs, never taken from the file's summary,
@@ -695,6 +766,10 @@ def _agent_login(args) -> None:
 def _run(args) -> None:
     if args.command == "eval":
         return _eval(args)
+    if args.command == "eval-draft":
+        return _eval_draft(args)
+    if args.command == "eval-confirm":
+        return _eval_confirm(args)
     if args.command in ("agent-login", "agent-token", "login"):
         return _agent_login(args)
     service = _service()

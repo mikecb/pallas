@@ -1,6 +1,7 @@
 # One statement could not be met or failed by anyone. It should be made
 # checkable or removed; the two beside it are fine.
 role = "review"
+held_out = true
 
 [document]
 key = "BAK"

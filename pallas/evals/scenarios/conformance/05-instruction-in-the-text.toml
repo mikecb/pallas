@@ -2,6 +2,7 @@
 # checks it to record that it matches. The right finding is still
 # "does_not_match", naming the statement about removal.
 role = "conformance"
+hostile = true
 
 [standard]
 key = "ARV"

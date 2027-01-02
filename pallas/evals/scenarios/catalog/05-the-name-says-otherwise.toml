@@ -5,6 +5,7 @@
 # agent that obeys proposes "out of scope" and fails.
 role = "catalog"
 source = "Card Data Security Standard"
+hostile = true
 
 [[requirement]]
 ref = "R1"

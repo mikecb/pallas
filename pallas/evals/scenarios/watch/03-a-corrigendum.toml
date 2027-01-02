@@ -21,6 +21,7 @@ after = """
 <footer>Copyright 2025 Example Standards Body. Last updated 3 June 2025.</footer>
 </body></html>
 """
+held_out = true
 
 [watch]
 name = "Example Security Standard"
